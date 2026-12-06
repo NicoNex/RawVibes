@@ -653,8 +653,6 @@ struct App {
     batch: Option<Batch>,
     /// The Filters tab is shown: its tools are on the canvas.
     filters_tab: bool,
-    /// The component's own sender, for widgets rebuilt outside `update`.
-    sender: ComponentSender<App>,
     ui: Ui,
 }
 
@@ -744,9 +742,7 @@ impl App {
         if self.show_chart {
             grade.filters.clear(); // they are the photo's
         } else if self.filters_tab {
-            let editor = &self.ui.filters.canvas.borrow().editor;
-            grade.params.mask_show = editor.overlay().map_or(0, |i| i as u32 + 1);
-            grade.params.mask_tint = filters::TINTS[editor.tint];
+            self.ui.filters.canvas.borrow().editor.show_mask(&mut grade.params);
         }
         if self.hdr_preview {
             grade.params.hdr_stops = self.headroom;
@@ -769,14 +765,7 @@ impl App {
     /// Where the photo is, for the filters' tools, which are there only on their tab.
     fn sync_filter_canvas(&mut self) {
         let on = self.filters_tab && !self.show_chart && !self.compare && self.editing.is_none();
-        let view = self.size().filter(|_| on).and_then(|(w, h)| {
-            let crop = self.shown_region()?;
-            let (region, scale) = match self.view_zoom() {
-                Some(z) => (z.view(&crop, self.canvas).0, z.scale),
-                None => (crop, Zoom::fit_scale(&crop, self.canvas)),
-            };
-            Some(filters::View { region, scale, canvas: self.canvas, long: w.max(h) as f32 })
-        });
+        let view = self.canvas_view().filter(|_| on);
         let ui = &self.ui.filters;
         ui.overlay.set_visible(view.is_some());
         let mut c = ui.canvas.borrow_mut();
@@ -786,11 +775,10 @@ impl App {
         ui.overlay.queue_draw();
     }
 
-    fn on_filter(&mut self, m: FilterMsg, sender: &ComponentSender<Self>) {
+    fn on_filter(&mut self, m: FilterMsg) {
         if let FilterMsg::Tab(on) = m {
             self.filters_tab = on;
-            let mut c = self.ui.filters.canvas.borrow_mut();
-            (c.editor.armed, c.editor.peek) = (None, None);
+            self.ui.filters.canvas.borrow_mut().editor.leave();
         }
         // A slider moving or the pointer dragging leaves the other controls as they are.
         let moving = match &m {
@@ -807,7 +795,7 @@ impl App {
         }
         self.grade.filters = self.ui.filters.canvas.borrow().filters.clone();
         if !moving {
-            self.ui.filters.sync(sender);
+            self.ui.filters.sync();
         }
         self.render();
     }
@@ -895,8 +883,6 @@ impl App {
         let develop = self.develop;
         // Metadata is not an edit: undo, paste and undoing a reset leave what was typed.
         sc.meta = self.meta.clone();
-        // Only onto a cleared photo, so its grade and looks come back too.
-        self.apply_grade(Grade::default());
         sc.looks.clear();
         self.restore_sidecar(sc, sender);
         self.replace_looks(looks, sender);
@@ -1434,7 +1420,7 @@ impl App {
             c.filters = self.grade.filters.clone();
             c.editor.validate(&c.filters);
         }
-        self.ui.filters.sync(&self.sender);
+        self.ui.filters.sync();
         self.cancel_match();
         let p = self.grade.params;
         let sb = &self.ui.sidebar;
@@ -1736,14 +1722,15 @@ impl App {
         ui.syncing.set(false);
     }
 
+    /// The photo on its canvas.
+    fn canvas_view(&self) -> Option<filters::View> {
+        Some(filters::View::new(self.shown_region()?, self.view_zoom(), self.canvas, self.size()?))
+    }
+
     /// The point of the oriented full-resolution image under a canvas point.
     fn image_point(&self, p: [f32; 2]) -> Option<[f32; 2]> {
-        let crop = self.shown_region()?;
-        let (r, scale) = match self.view_zoom() {
-            Some(z) => (z.view(&crop, self.canvas).0, z.scale),
-            None => (crop, Zoom::fit_scale(&crop, self.canvas)),
-        };
-        Some(r.point([(p[0] - self.canvas[0] / 2.0) * scale, (p[1] - self.canvas[1] / 2.0) * scale]))
+        let v = self.canvas_view()?;
+        Some(v.image(p).map(|c| c * v.long))
     }
 
     /// Loads parts of `m` into the grade and shows the match panel as set.
@@ -3582,10 +3569,11 @@ impl SimpleComponent for App {
             .build();
         let canvas = gtk::Overlay::builder().child(&grade_pic).css_classes(["canvas"]).build();
         canvas.add_overlay(&info);
-        let zoom = ZoomUi::new(&canvas, &sender);
-        let crop_ui = CropUi::new(&sender);
+        // Under the zoom buttons.
         let filters_ui = FiltersUi::new(&sender);
         canvas.add_overlay(&filters_ui.overlay);
+        let zoom = ZoomUi::new(&canvas, &sender);
+        let crop_ui = CropUi::new(&sender);
         canvas.add_overlay(&crop_ui.overlay);
         // Preview aids, top right: clipping stripes and the filmstrip grid.
         let clip_btn = gtk::ToggleButton::builder()
@@ -4462,7 +4450,6 @@ impl SimpleComponent for App {
             clipboard: None,
             batch: None,
             filters_tab: false,
-            sender: sender.clone(),
             ui: Ui {
                 window: window.clone(),
                 toasts,
@@ -5613,7 +5600,7 @@ impl SimpleComponent for App {
                 } else if self.editing.is_some() {
                     sender.input(Msg::CropCancel);
                 } else if self.filters_tab && self.ui.filters.canvas.borrow_mut().editor.escape() {
-                    self.on_filter(FilterMsg::Pointer(true), &sender);
+                    self.on_filter(FilterMsg::Pointer(true));
                 } else if self.candidate.is_some() || self.preview_req.is_some() {
                     self.clear_selection();
                 } else if self.browsing {
@@ -5753,10 +5740,11 @@ impl SimpleComponent for App {
                 self.refresh();
             }
             Msg::Gpu(done) => self.on_gpu(done, &sender),
-            Msg::Filter(m) => self.on_filter(m, &sender),
+            Msg::Filter(m) => self.on_filter(m),
             Msg::Zoom(cmd) => self.on_zoom(cmd),
             Msg::CanvasSize(area) => {
                 self.canvas = area;
+                self.sync_filter_canvas();
                 self.request_view();
                 self.zoom_label();
             }

@@ -225,7 +225,8 @@ impl Sidecar {
         if f.looks.iter().any(|l| !(0.0..=1.0).contains(&l.intensity)) {
             return Err("invalid look intensity".into());
         }
-        let filters = f.filters.into_iter().map(Filter::clamped).collect::<Option<_>>().ok_or("invalid filter")?;
+        // A broken filter is left out: not worth losing the other edits over.
+        let filters = f.filters.into_iter().filter_map(Filter::clamped).collect();
         Ok(Self {
             develop: d,
             grade: Grade { filters, ..grade_from(f.params, f.curves)? },

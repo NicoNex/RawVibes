@@ -61,11 +61,12 @@ pub struct GpuPhoto {
     pub(crate) height: u32,
 }
 
-/// Brush rasters, one after the other in `buf`; a raster no render needs gives its place to the next.
+/// Brush rasters, one after the other in `buf`; the one unused longest gives its place to the next.
 #[derive(Default)]
 struct Brushes {
     layers: Vec<crate::filters::Raster>,
     buf: Option<wgpu::Buffer>,
+    renders: u64,
 }
 
 /// Brush rasters kept (8 MB each on the CPU, 4 on the GPU) for the photos that use them in turn.
@@ -269,7 +270,8 @@ impl Gpu {
                 continue;
             }
             let free = |n: &usize| !places.contains(&Some(*n));
-            let spare = (b.layers.len() >= BRUSH_LAYERS).then(|| (0..b.layers.len()).find(free)).flatten();
+            let oldest = (0..b.layers.len()).filter(free).min_by_key(|&n| b.layers[n].used);
+            let spare = oldest.filter(|_| b.layers.len() >= BRUSH_LAYERS);
             let place = (0..b.layers.len()).filter(free).find(|&n| b.layers[n].continues(s)).or(spare);
             let place = place.unwrap_or_else(|| {
                 let mut enc = self.device.create_command_encoder(&Default::default());
@@ -287,6 +289,8 @@ impl Gpu {
             self.queue.write_buffer(b.buf.as_ref().expect("made with its layer"), LAYER * place as u64, &pixels);
             places[i] = Some(place);
         }
+        b.renders += 1;
+        places.iter().flatten().for_each(|&n| b.layers[n].used = b.renders);
         let mut places = places.into_iter();
         let packed = pack(filters, |_| places.next().flatten().expect("placed above"));
         (self.storage(bytemuck::cast_slice(&packed)), b.buf.clone().unwrap_or_else(|| self.no_lut.clone()))

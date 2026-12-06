@@ -654,6 +654,9 @@ fn local_controls(idx: u32, c: vec3<f32>) -> Local {
     }
     // Past the sliders' own reach the white balance would leave the daylight locus.
     l.temperature = clamp(l.temperature, -120.0, 120.0);
+    // Nor may the white and black points meet.
+    l.whites = clamp(l.whites, -200.0, 200.0);
+    l.blacks = clamp(l.blacks, -200.0, 200.0);
     return l;
 }
 

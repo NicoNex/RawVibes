@@ -69,14 +69,8 @@ fn kind_tip(k: Kind) -> String {
     }
 }
 
-fn kind_icon(k: Kind) -> &'static str {
-    match k {
-        Kind::Linear => "rawvibes-linear-symbolic",
-        Kind::Radial => "rawvibes-radial-symbolic",
-        Kind::Brush => "rawvibes-brush-symbolic",
-        Kind::Luminance => "rawvibes-tones-symbolic",
-        Kind::Color => "rawvibes-color-symbolic",
-    }
+fn kind_icon(k: Kind) -> String {
+    format!("{}-symbolic", k.icon())
 }
 
 fn mode_name(m: Mode) -> String {
@@ -87,12 +81,8 @@ fn mode_name(m: Mode) -> String {
     }
 }
 
-fn mode_icon(m: Mode) -> &'static str {
-    match m {
-        Mode::Add => "list-add-symbolic",
-        Mode::Subtract => "rawvibes-subtract-symbolic",
-        Mode::Intersect => "rawvibes-intersect-symbolic",
-    }
+fn mode_icon(m: Mode) -> String {
+    format!("{}-symbolic", m.icon())
 }
 
 /// Filter `i`'s name, its shape's if it has none of its own.
@@ -157,6 +147,9 @@ pub struct FiltersUi {
     adjust: Vec<Slider>,
     /// The controls are being set from the state: their echoes are not edits.
     syncing: Rc<Cell<bool>>,
+    sender: ComponentSender<App>,
+    /// What the two lists show: rebuilt only when it changes, not on a slider's every step.
+    listed: RefCell<[String; 2]>,
 }
 
 impl FiltersUi {
@@ -185,7 +178,7 @@ impl FiltersUi {
             .into_iter()
             .map(|k| {
                 let content = vbox(4);
-                content.append(&gtk::Image::from_icon_name(kind_icon(k)));
+                content.append(&gtk::Image::from_icon_name(&kind_icon(k)));
                 let label = gtk::Label::builder().label(kind_name(k)).css_classes(["caption"]).build();
                 label.set_ellipsize(gtk::pango::EllipsizeMode::End);
                 content.append(&label);
@@ -281,7 +274,7 @@ impl FiltersUi {
             let pop = gtk::Popover::builder().child(&menu).css_classes(["menu"]).build();
             for k in Kind::ALL {
                 let b =
-                    gtk::Button::builder().child(&row_box(kind_icon(k), &kind_name(k))).css_classes(["flat"]).build();
+                    gtk::Button::builder().child(&row_box(&kind_icon(k), &kind_name(k))).css_classes(["flat"]).build();
                 let (snd, p) = (send.clone(), pop.clone());
                 b.connect_clicked(move |_| {
                     p.popdown();
@@ -290,7 +283,7 @@ impl FiltersUi {
                 menu.append(&b);
             }
             let content = gtk::Box::builder().spacing(6).halign(gtk::Align::Center).build();
-            content.append(&gtk::Image::from_icon_name(mode_icon(mode)));
+            content.append(&gtk::Image::from_icon_name(&mode_icon(mode)));
             content.append(&gtk::Label::builder().label(mode_name(mode)).css_classes(["caption"]).build());
             combine.append(
                 &gtk::MenuButton::builder()
@@ -429,13 +422,15 @@ impl FiltersUi {
             amount,
             adjust,
             syncing,
+            sender: sender.clone(),
+            listed: Default::default(),
         };
-        ui.sync(sender);
+        ui.sync();
         ui
     }
 
     /// Every control as the filters and the tool in hand are.
-    pub fn sync(&self, sender: &ComponentSender<App>) {
+    pub fn sync(&self) {
         self.syncing.set(true);
         let c = self.canvas.borrow();
         let (e, filters) = (&c.editor, &c.filters[..]);
@@ -462,7 +457,8 @@ impl FiltersUi {
         self.show.set_active(e.show);
         self.show.set_icon_name(if e.show { "view-reveal-symbolic" } else { "view-conceal-symbolic" });
         self.tints[e.tint].set_active(true);
-        self.fill_list(filters, e.filter, sender);
+        self.list.set_visible(!filters.is_empty());
+        self.fill_list(filters, e.filter);
 
         let selected = e.filter.and_then(|i| Some((i, filters.get(i)?)));
         self.selected.set_visible(selected.is_some());
@@ -470,7 +466,7 @@ impl FiltersUi {
             if !self.name.is_editing() {
                 self.name.set_text(&name(filters, i));
             }
-            self.fill_parts(f, e.part, sender);
+            self.fill_parts(f, e.part);
             let shape = f.parts.get(e.part).map(|p| &p.shape);
             for (field, s) in &self.fields {
                 // One shape alone: its opacity would only be the filter's amount again.
@@ -499,11 +495,23 @@ impl FiltersUi {
         self.syncing.set(false);
     }
 
-    fn fill_list(&self, filters: &[Filter], selected: Option<usize>, sender: &ComponentSender<App>) {
+    /// Whether list `i` now shows something else than `key`.
+    fn relist(&self, i: usize, key: String) -> bool {
+        let shown = &mut self.listed.borrow_mut()[i];
+        let changed = *shown != key;
+        *shown = key;
+        changed
+    }
+
+    fn fill_list(&self, filters: &[Filter], selected: Option<usize>) {
+        let key: Vec<_> =
+            (0..filters.len()).map(|i| (name(filters, i), filters[i].parts[0].shape.kind(), filters[i].on)).collect();
+        if !self.relist(0, format!("{selected:?} {key:?}")) {
+            return;
+        }
         self.list.remove_all();
-        self.list.set_visible(!filters.is_empty());
         for (i, f) in filters.iter().enumerate() {
-            let b = row_box(kind_icon(f.parts[0].shape.kind()), &name(filters, i));
+            let b = row_box(&kind_icon(f.parts[0].shape.kind()), &name(filters, i));
             if !f.on {
                 b.add_css_class("bypassed");
             }
@@ -513,13 +521,13 @@ impl FiltersUi {
             ] {
                 let button = icon_button(icon, &tip);
                 button.add_css_class("filter-action");
-                let s = sender.clone();
+                let s = self.sender.clone();
                 button.connect_clicked(move |_| s.input(Msg::Filter(FilterMsg::Edit(msg.clone()))));
                 b.append(&button);
             }
             let icon = if f.on { "view-reveal-symbolic" } else { "view-conceal-symbolic" };
             let eye = icon_button(icon, &if f.on { gettext("Switch off") } else { gettext("Switch on") });
-            let (s, on) = (sender.clone(), f.on);
+            let (s, on) = (self.sender.clone(), f.on);
             eye.connect_clicked(move |_| s.input(Msg::Filter(FilterMsg::Edit(Edit::On(i, !on)))));
             b.append(&eye);
             let row = gtk::ListBoxRow::builder().child(&b).build();
@@ -530,25 +538,29 @@ impl FiltersUi {
         }
     }
 
-    fn fill_parts(&self, f: &Filter, selected: usize, sender: &ComponentSender<App>) {
+    fn fill_parts(&self, f: &Filter, selected: usize) {
+        let key: Vec<_> = f.parts.iter().map(|p| (p.shape.kind(), p.mode, p.invert)).collect();
+        if !self.relist(1, format!("{selected} {key:?}")) {
+            return;
+        }
         self.parts.remove_all();
         for (i, p) in f.parts.iter().enumerate() {
-            let b = row_box(kind_icon(p.shape.kind()), &kind_name(p.shape.kind()));
+            let b = row_box(&kind_icon(p.shape.kind()), &kind_name(p.shape.kind()));
             let invert = icon_toggle("rawvibes-invert-symbolic", &gettext("Invert"), p.invert);
-            let s = sender.clone();
+            let s = self.sender.clone();
             invert.connect_toggled(move |t| s.input(Msg::Filter(FilterMsg::Edit(Edit::PartInvert(i, t.is_active())))));
             // The first shape starts the mask; each after it says how it combines, and can go.
             if i > 0 {
-                let next = Mode::ALL[(Mode::ALL.iter().position(|m| *m == p.mode).unwrap_or(0) + 1) % 3];
-                let mode = icon_button(mode_icon(p.mode), &gettext!("{}: click to change", mode_name(p.mode)));
-                let s = sender.clone();
+                let next = p.mode.next();
+                let mode = icon_button(&mode_icon(p.mode), &gettext!("{}: click to change", mode_name(p.mode)));
+                let s = self.sender.clone();
                 mode.connect_clicked(move |_| s.input(Msg::Filter(FilterMsg::Edit(Edit::PartMode(i, next)))));
                 b.prepend(&mode);
             }
             b.append(&invert);
             if f.parts.len() > 1 {
                 let remove = icon_button("user-trash-symbolic", &gettext("Remove from the mask"));
-                let s = sender.clone();
+                let s = self.sender.clone();
                 remove.connect_clicked(move |_| s.input(Msg::Filter(FilterMsg::Edit(Edit::PartRemove(i)))));
                 b.append(&remove);
             }
@@ -583,15 +595,7 @@ fn add_pointer(overlay: &gtk::DrawingArea, canvas: &Rc<RefCell<Canvas>>, sender:
         let c = c.borrow();
         let Some(v) = c.view else { return };
         let (p, tol) = (v.image(to_area(&o, x, y)), tol(&o, &v));
-        let grip = || c.editor.current(&c.filters)?.shape.hit(p, tol).map(|g| g.cursor());
-        let pin = || c.editor.pin_at(&c.filters, p, tol).map(|_| "pointer");
-        o.set_cursor_from_name(if c.editor.armed.is_some() {
-            Some("crosshair")
-        } else if c.editor.painting(&c.filters) {
-            Some("none")
-        } else {
-            grip().or_else(pin)
-        });
+        o.set_cursor_from_name(c.editor.cursor(&c.filters, p, tol));
         o.queue_draw();
     };
     let m = moved.clone();

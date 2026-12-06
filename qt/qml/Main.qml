@@ -10,12 +10,18 @@ ApplicationWindow {
     width: 1480; height: 920
     minimumWidth: 960; minimumHeight: 600
     visible: true
-    title: (s.hasPhoto ? s.title + " — " : "") + "RawVibes"
+    // macOS draws the title over the header's left buttons: the header shows it already.
+    title: mac ? "" : (s.hasPhoto ? s.title + " — " : "") + "RawVibes"
     color: Theme.canvas
     // Linux: the header bar is the title bar, as in GTK. Qt draws no decorations on a Vulkan window
     // (the HDR swapchain needs Vulkan), and GNOME none of its own.
     readonly property bool ownFrame: Qt.platform.os === "linux"
-    flags: ownFrame ? Qt.Window | Qt.FramelessWindowHint : Qt.Window
+    // macOS: the header bar runs under the title bar, the traffic lights sit at its left end.
+    readonly property bool mac: Qt.platform.os === "osx"
+    flags: ownFrame ? Qt.Window | Qt.FramelessWindowHint
+         : mac ? Qt.Window | Qt.ExpandedClientAreaHint | Qt.NoTitleBarBackgroundHint
+         : Qt.Window
+    topPadding: 0  // ApplicationWindow pads by the safe area: the title bar's height on macOS
     readonly property bool maximized: visibility === Window.Maximized || visibility === Window.FullScreen
     function toggleMaximized() { if (win.maximized) win.showNormal(); else win.showMaximized() }
     // The header's Export and Ctrl+E: the photo, or in LUT Lab the Lab's LUT.
@@ -83,12 +89,12 @@ ApplicationWindow {
         // Under the buttons: dragging the bar moves the window, a double-click maximizes it.
         Item {
             anchors.fill: parent
-            enabled: win.ownFrame
+            enabled: win.ownFrame || win.mac
             DragHandler { target: null; onActiveChanged: if (active) win.startSystemMove() }
             TapHandler { onDoubleTapped: win.toggleMaximized() }
         }
         RowLayout {
-            anchors { fill: parent; leftMargin: 8; rightMargin: 8 }
+            anchors { fill: parent; leftMargin: win.mac ? 80 : 8; rightMargin: 8 }
             spacing: 2
             Icon { name: "document-open"; tip: Store.tr("Open Photo (Ctrl+O)"); onClicked: Store.cmd("open") }
             Item { width: 6 }

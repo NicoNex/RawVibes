@@ -99,7 +99,7 @@ jobs:
           msystem: UCRT64
           update: true
           install: >-
-            make zip unzip git
+            make unzip git
           pacboy: >-
             rust:p gcc:p cmake:p nasm:p pkgconf:p python:p gettext-tools:p libjxl:p lensfun:p
             qt6-base:p qt6-declarative:p qt6-svg:p qt6-tools:p
@@ -117,14 +117,25 @@ jobs:
             for t in "$d"/*.exe; do ldd "$t"; done | awk '$3 ~ /^\/ucrt64\// {print $3}' | sort -u | xargs -r cp -n -t "$d"
           done
           env -i "$(cygpath -u "$(qmake6 -query QT_HOST_LIBEXECS)")/moc.exe" -v
-      - name: Build the .zip
+      - name: Install Inno Setup
+        shell: pwsh
+        run: choco install innosetup -y --no-progress
+      - name: Build the installer
         run: |
           export GETTEXT_DIR=/ucrt64 PATH="/ucrt64/bin:$PATH"
-          bash tools/ci-make.sh zip-qt
+          bash tools/ci-make.sh setup-qt
+      - name: Install it and check that it starts
+        # No /ucrt64/bin in PATH: only the DLLs and QML modules installed. 124: still running after 20 s.
+        run: |
+          export MSYS2_ARG_CONV_EXCL='*' PATH="/usr/bin:/c/Windows/System32"
+          ./target/rawvibes-qt-*-windows-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART '/DIR=C:\RawVibesTest'
+          status=0
+          QT_QUICK_BACKEND=software QT_FORCE_STDERR_LOGGING=1 timeout 20 /c/RawVibesTest/bin/rawvibes-qt.exe || status=$?
+          [ "$status" -eq 124 ] || { echo "::error::rawvibes-qt.exe exited with $status"; exit 1; }
       - uses: actions/upload-artifact@v7
         with:
           name: rawvibes-windows
-          path: target/rawvibes-qt-*-windows.zip
+          path: target/rawvibes-qt-*-windows-setup.exe
           if-no-files-found: error
 
   release:
@@ -152,4 +163,4 @@ jobs:
 
           **macOS (Apple silicon):** open \`rawvibes-*.dmg\` (GTK) or \`rawvibes-qt-*.dmg\` (Qt), drag the app to Applications, then run \`xattr -cr /Applications/RawVibes.app\` (or \`RawVibes-Qt.app\`) once: the app is not signed with an Apple Developer ID.
 
-          **Windows (x64):** unzip \`rawvibes-qt-*-windows.zip\` and run \`RawVibes-Qt\\bin\\rawvibes-qt.exe\`."
+          **Windows (x64):** run \`rawvibes-qt-*-windows-setup.exe\`, then open RawVibes from the Start menu. The installer is not signed: if SmartScreen stops it, choose *More info*, then *Run anyway*."

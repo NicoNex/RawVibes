@@ -379,7 +379,7 @@ tools/   lensfun database converter, model converter
 ## Install
 
 Every push to `master` builds the Arch Linux packages, two macOS disk images (GTK
-and Qt) and a Windows zip, and publishes them in the
+and Qt) and a Windows installer, and publishes them in the
 [latest release](https://github.com/NicoNex/RawVibes/releases/latest). Once
 installed, RawVibes shows up under *Open With* when you right-click a photo or a RAW.
 
@@ -428,12 +428,13 @@ gettext dylibbundler lensfun` with Homebrew and run `make dmg-qt` or `make dmg`.
 
 ### Windows (x64)
 
-Unzip `rawvibes-qt-*-windows.zip` anywhere and run
-`RawVibes-Qt\bin\rawvibes-qt.exe`. For the HDR preview, switch on *Use HDR* in
+Run `rawvibes-qt-*-windows-setup.exe`, then open RawVibes from the Start menu. The
+installer is not signed: if SmartScreen stops it, choose *More info*, then
+*Run anyway*. For the HDR preview, switch on *Use HDR* in
 *Settings → System → Display*. To build it yourself, open an
 [MSYS2](https://www.msys2.org/) UCRT64 shell, install Rust, Qt 6 (base,
-declarative, svg, tools), libjxl, gettext, lensfun, cmake and nasm, and run
-`make zip-qt`.
+declarative, svg, tools), libjxl, gettext, lensfun, cmake and nasm, plus
+[Inno Setup](https://jrsoftware.org/isinfo.php), and run `make setup-qt`.
 
 ---
 
@@ -476,7 +477,7 @@ picks it up. Pull requests for new languages are welcome.
 ## FAQ
 
 **Does it run on Windows?**
-Yes, with the Qt interface: download the Windows zip from the latest release.
+Yes, with the Qt interface: download the Windows installer from the latest release.
 
 **Is RawVibes a free alternative to Lightroom on Linux?**
 For developing and grading single photos and shoots, yes: RAW development, lens

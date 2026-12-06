@@ -5,7 +5,7 @@
 #   make install PREFIX=~/.local     the GTK interface; install-qt the Qt one (both share install-data)
 #   make arch / arch-qt         build the Arch Linux package with makepkg: rawvibes (GTK) or rawvibes-qt (Qt)
 #   make dmg / dmg-qt           build a macOS .dmg, GTK or Qt (run on macOS; dylibbundler / macdeployqt)
-#   make zip-qt                 the Qt interface for Windows as a .zip (run in MSYS2 UCRT64, needs windeployqt6)
+#   make setup-qt               the Qt interface's Windows installer (run in MSYS2 UCRT64, needs windeployqt6 and Inno Setup)
 #   make pot                    refresh po/rawvibes.pot and merge it into po/*.po
 #   make models                 fetch and convert the AI denoise weights (needs curl, unzip, python3 + onnx, numpy)
 
@@ -28,7 +28,7 @@ DTMODEL    := target/models/rawdenoise-nind.dtmodel
 # macOS: shasum (its sha256sum -c reads no stdin); Linux: sha256sum.
 SHA256     := $(shell command -v shasum >/dev/null && echo shasum -a 256 || echo sha256sum)
 
-.PHONY: all build run release run-release qt run-qt qt-debug run-qt-debug test check fmt clean install install-data install-gtk install-qt uninstall arch arch-qt dmg dmg-qt zip-qt pot locale models lensfun
+.PHONY: all build run release run-release qt run-qt qt-debug run-qt-debug test check fmt clean install install-data install-gtk install-qt uninstall arch arch-qt dmg dmg-qt setup-qt pot locale models lensfun
 
 all: release
 
@@ -211,14 +211,16 @@ dmg-qt: release models target/RawVibes.icns
 	$(call dmg_image,target/dmg-qt,RawVibes Qt,target/$(BIN)-qt-$(VERSION).dmg)
 
 # The Qt interface for Windows, from an MSYS2 UCRT64 shell: windeployqt6 brings Qt and the QML
-# modules, ldd every other UCRT64 DLL (the MinGW runtime, libjxl, libintl…). Unzip and run
-# RawVibes-Qt/bin/rawvibes-qt.exe; the AI models go in models/rawnind first (`make models`).
+# modules, ldd every other UCRT64 DLL (the MinGW runtime, libjxl, libintl…), Inno Setup makes one .exe
+# of it all. The AI models go in models/rawnind first (`make models`).
 WINQT := target/RawVibes-Qt
-zip-qt: qt
-	rm -rf $(WINQT) target/$(BIN)-qt-$(VERSION)-windows.zip
+setup-qt: qt
+	rm -rf $(WINQT) target/$(BIN)-qt-$(VERSION)-windows-setup.exe
 	install -d $(WINQT)/bin
 	cp target/release/$(BIN)-qt.exe $(WINQT)/bin/
 	windeployqt6 --release --qmldir qt/qml --no-translations $(WINQT)/bin/$(BIN)-qt.exe
+	# MSYS2's Qt looks for QML modules in share/qt6/qml, windeployqt6 puts them in bin/qml.
+	printf '[Paths]\nQmlImports = qml\n' > $(WINQT)/bin/qt.conf
 	# The icons are SVG: Qt's SVG plugins, which no linked module pulls in.
 	p="$$(qtpaths6 --query QT_INSTALL_PLUGINS)"; for d in imageformats/qsvg iconengines/qsvgicon; do \
 	  install -Dm644 "$$p/$$d.dll" $(WINQT)/bin/$$d.dll; done
@@ -226,7 +228,7 @@ zip-qt: qt
 	  | sort -u | xargs -r cp -n -t $(WINQT)/bin
 	$(call share_data,$(WINQT))
 	install -m644 LICENSE $(WINQT)/LICENSE.txt
-	cd target && zip -qr $(BIN)-qt-$(VERSION)-windows.zip RawVibes-Qt
+	VERSION=$(VERSION) "$$(ls -d /c/Program\ Files*/Inno\ Setup*/ISCC.exe | tail -n1)" packaging/windows/setup.iss
 
 # Info.plist for a bundle: $(1) its name, $(2) its identifier, $(3) its executable.
 plist = sed -e 's/@VERSION@/$(VERSION)/g' -e 's/@NAME@/$(1)/g' -e 's/@ID@/$(2)/g' -e 's/@EXEC@/$(3)/g' packaging/macos/Info.plist

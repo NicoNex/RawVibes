@@ -495,6 +495,8 @@ pub struct ExportState {
 /// What one round of messages leaves QML to hear.
 pub struct Published {
     pub state: Option<String>,
+    /// The LUT browser's cards, when they changed: see `view::gallery`.
+    pub gallery: Option<String>,
     pub frames: Option<String>,
     /// The frames that change with every render (photo, HDR, scopes, lab), apart from the thumbnails.
     pub live: Option<String>,
@@ -595,6 +597,7 @@ pub struct App {
     next_roll_id: u64,
     /// The state as QML last got it: an unchanged one is not sent again.
     published: String,
+    published_gallery: String,
     /// Each frame's key in the image provider and its generation, as `image://rv/<key>/<generation>`.
     frames: std::collections::BTreeMap<String, u64>,
     frame_count: u64,
@@ -750,6 +753,7 @@ impl App {
             prefs: Prefs::load(),
             next_roll_id: 0,
             published: String::new(),
+            published_gallery: String::new(),
             frames: Default::default(),
             frame_count: 0,
             frames_dirty: false,
@@ -812,10 +816,16 @@ impl App {
             self.request_view_now();
         }
         let resync = std::mem::take(&mut self.resync);
-        let state = std::mem::take(&mut self.dirty)
+        let dirty = std::mem::take(&mut self.dirty);
+        let state = dirty
             .then(|| crate::view::state(self).to_string())
             .and_then(|s| state_to_send(s, &self.published, resync))
             .inspect(|s| self.published.clone_from(s));
+        // Built only while the browser shows it; opening it is a change, which builds it then.
+        let gallery = (dirty && self.browsing)
+            .then(|| crate::view::gallery(self).to_string())
+            .filter(|g| *g != self.published_gallery)
+            .inspect(|g| self.published_gallery.clone_from(g));
         let json = |live: bool| {
             let part: std::collections::HashMap<_, _> =
                 self.frames.iter().filter(|(k, _)| is_live(k) == live).collect();
@@ -825,6 +835,7 @@ impl App {
         let live = std::mem::take(&mut self.live_dirty).then(|| json(true));
         Published {
             state,
+            gallery,
             frames,
             live,
             toasts: std::mem::take(&mut self.toasts),

@@ -5,6 +5,8 @@ import RawVibes
 // The editor's state as Rust publishes it, and the one way to change it.
 QtObject {
     readonly property var s: JSON.parse(Backend.state || "{}")
+    // The LUT browser's cards: apart from `s`, which a slider tick publishes again.
+    readonly property var gallery: JSON.parse(Backend.gallery || "[]")
     // What never changes while RawVibes runs (names, colours, choices): parsed once.
     readonly property var c: JSON.parse(Backend.constants || "{}")
     // The image provider's frames (key → generation): a new frame touches only the images showing it.

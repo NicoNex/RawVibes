@@ -9,9 +9,8 @@ import RawVibes
 ColumnLayout {
     id: br
     readonly property var s: Store.s
-    // Through a string, so a publish that leaves the gallery alone (a hover publishes) rebuilds neither the filter nor the cards.
-    readonly property string cardsKey: JSON.stringify(br.s.gallery || [])
-    readonly property var cards: JSON.parse(cardsKey)
+    // Published apart from the state: a hover or a slider tick rebuilds neither the filter nor the cards.
+    readonly property var cards: Store.gallery
     spacing: 8
 
     RowLayout {

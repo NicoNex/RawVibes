@@ -53,6 +53,20 @@ pub fn constants() -> Value {
     })
 }
 
+/// The LUT browser's cards: apart from the state, which every slider tick publishes, as they run to thousands.
+pub fn gallery(app: &App) -> Value {
+    let cards = app.luts.iter().map(|l| {
+        let place = if l.group.is_empty() { String::new() } else { format!("{} · ", l.group) };
+        json!({
+            "title": l.title,
+            "badge": l.format.badge(),
+            "tip": format!("{place}{} · {} {}³", l.title, l.format.badge(), l.size),
+            "shown": app.gallery_shows(l),
+        })
+    });
+    Value::Array(cards.collect())
+}
+
 pub fn state(app: &App) -> Value {
     let p = app.grade.params;
     let wheels: Vec<Value> =
@@ -72,19 +86,6 @@ pub fn state(app: &App) -> Value {
                 "id": it.id,
                 "active": app.active == Some(i),
                 "shown": app.shows(it.rating, it.label),
-            })
-        })
-        .collect();
-    let gallery: Vec<Value> = app
-        .luts
-        .iter()
-        .map(|l| {
-            let place = if l.group.is_empty() { String::new() } else { format!("{} · ", l.group) };
-            json!({
-                "title": l.title,
-                "badge": l.format.badge(),
-                "tip": format!("{place}{} · {} {}³", l.title, l.format.badge(), l.size),
-                "shown": app.gallery_shows(l),
             })
         })
         .collect();
@@ -186,7 +187,6 @@ pub fn state(app: &App) -> Value {
         "labInput": app.lab_input,
         "labSummary": summary(&app.lab_layers, app.lab_blend, app.lab_input),
         "browsing": app.browsing,
-        "gallery": gallery,
         "groups": groups,
         "groupIndex": group,
         "selected": app.selected,

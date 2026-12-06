@@ -22,6 +22,8 @@ pub mod qobject {
         #[qml_singleton]
         #[qproperty(QString, state)]
         #[qproperty(QString, constants)]
+        /// The LUT browser's cards, as JSON: apart from `state`, which changes far more often.
+        #[qproperty(QString, gallery)]
         /// The frames in the image provider: key → generation, as JSON (apart from `state`: a frame changes nothing else).
         #[qproperty(QString, frames)]
         /// The same for the frames each render replaces (photo, HDR, scopes, lab): see `app::is_live`.
@@ -64,6 +66,7 @@ pub use qobject::{rv_drop, rv_install_images, rv_set_image};
 pub struct BackendRust {
     state: QString,
     constants: QString,
+    gallery: QString,
     frames: QString,
     live: QString,
     app: Option<Box<App>>,
@@ -87,10 +90,13 @@ impl cxx_qt::Initialize for qobject::Backend {
         let tx = Tx(self.qt_thread());
         let mut app = App::new(tx);
         // QML's first bindings read a whole state, not an empty one.
-        let state = app.publish().state;
+        let crate::app::Published { state, gallery, .. } = app.publish();
         self.as_mut().rust_mut().app = Some(Box::new(app));
         if let Some(state) = state {
             self.as_mut().set_state(QString::from(&state));
+        }
+        if let Some(gallery) = gallery {
+            self.as_mut().set_gallery(QString::from(&gallery));
         }
         self.set_constants(QString::from(&crate::view::constants().to_string()));
     }
@@ -137,12 +143,16 @@ impl qobject::Backend {
     /// Publishes the state and frames, and shows the toasts and dialogs, the last messages left.
     fn flush(mut self: Pin<&mut Self>) {
         self.as_mut().rust_mut().flush_queued = false;
-        let Some(crate::app::Published { state, frames, live, toasts, dialogs }) = self.as_mut().with_app(App::publish)
+        let Some(crate::app::Published { state, gallery, frames, live, toasts, dialogs }) =
+            self.as_mut().with_app(App::publish)
         else {
             return;
         };
         if let Some(state) = state {
             self.as_mut().set_state(QString::from(&state));
+        }
+        if let Some(gallery) = gallery {
+            self.as_mut().set_gallery(QString::from(&gallery));
         }
         if let Some(frames) = frames {
             self.as_mut().set_frames(QString::from(&frames));

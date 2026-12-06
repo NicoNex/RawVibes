@@ -183,7 +183,13 @@ dmg: release models target/RawVibes.icns
 	cp -R $(APP) target/dmg/
 	ln -s /Applications target/dmg/Applications
 	install -m644 packaging/macos/README.txt target/dmg/README.txt
-	hdiutil create -volname RawVibes -srcfolder target/dmg -ov -format UDZO target/$(BIN)-$(VERSION).dmg
+	$(call dmg_image,target/dmg,RawVibes,target/$(BIN)-$(VERSION).dmg)
+
+# A compressed .dmg of folder $(1), its volume named $(2), at $(3). macOS 26 deprecates hdiutil create
+# for diskutil image; older macOS (CI's runner may be one) has only hdiutil.
+dmg_image = rm -f "$(3)" && if diskutil image create from --help >/dev/null 2>&1; \
+	then diskutil image create from --format UDZO --volumeName "$(2)" $(1) "$(3)"; \
+	else hdiutil create -volname "$(2)" -srcfolder $(1) -format UDZO "$(3)"; fi
 
 # The Qt interface as a .app: macdeployqt brings Qt's frameworks and plugins, the QML modules
 # the UI imports, and every other Homebrew library it links. Needs Homebrew qt, gettext, jpeg-xl,
@@ -202,7 +208,7 @@ dmg-qt: release models target/RawVibes.icns
 	cp -R $(QTAPP) target/dmg-qt/
 	ln -s /Applications target/dmg-qt/Applications
 	sed 's/RawVibes\.app/RawVibes-Qt.app/g' packaging/macos/README.txt > target/dmg-qt/README.txt
-	hdiutil create -volname "RawVibes Qt" -srcfolder target/dmg-qt -ov -format UDZO target/$(BIN)-qt-$(VERSION).dmg
+	$(call dmg_image,target/dmg-qt,RawVibes Qt,target/$(BIN)-qt-$(VERSION).dmg)
 
 # The Qt interface for Windows, from an MSYS2 UCRT64 shell: windeployqt6 brings Qt and the QML
 # modules, ldd every other UCRT64 DLL (the MinGW runtime, libjxl, libintl…). Unzip and run

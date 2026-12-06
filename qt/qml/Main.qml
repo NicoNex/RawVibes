@@ -100,10 +100,12 @@ ApplicationWindow {
             TapHandler { onDoubleTapped: win.toggleMaximized() }
         }
         RowLayout {
-            anchors { fill: parent; leftMargin: win.lights ? win.lightsInset + 4 : 8; rightMargin: win.lights ? win.lightsEdge : 8 }
+            id: bar
+            // macOS: past the traffic lights by the gap between Open and Undo, the lights having no padding.
+            anchors { fill: parent; leftMargin: win.lights ? win.lightsInset + group.width + 2 * bar.spacing + (open.width - open.size) / 2 : 8; rightMargin: win.lights ? win.lightsEdge : 8 }
             spacing: 2
-            Icon { name: "document-open"; tip: Store.tr("Open Photo (Ctrl+O)"); onClicked: Store.cmd("open") }
-            Item { width: 6 }
+            Icon { id: open; name: "document-open"; tip: Store.tr("Open Photo (Ctrl+O)"); onClicked: Store.cmd("open") }
+            Item { id: group; width: 6 }
             Icon { name: "edit-undo"; tip: Store.tr("Undo (Ctrl+Z)"); enabled: s.undo === true; onClicked: Store.cmd("undo") }
             Icon { name: "edit-redo"; tip: Store.tr("Redo (Ctrl+Shift+Z)"); enabled: s.redo === true; onClicked: Store.cmd("redo") }
             Icon { name: "edit-copy"; tip: Store.tr("Copy edits (Ctrl+Shift+C)"); enabled: s.hasPhoto === true; onClicked: Store.cmd("copyEdits") }

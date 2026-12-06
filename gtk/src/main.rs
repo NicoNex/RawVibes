@@ -1060,6 +1060,7 @@ impl App {
         }
         self.send(Job::ExportPhoto(Box::new(PhotoExport {
             decoded,
+            source: self.path.clone().unwrap_or_default(),
             crop,
             develop: self.applied_develop(),
             profile: self.profile,

@@ -478,6 +478,8 @@ pub enum Job {
 pub struct PhotoExport {
     /// The open photo: a RAW is the one loaded on the GPU.
     pub decoded: Decoded,
+    /// Its file: read again if the GPU no longer holds the RAW.
+    pub source: PathBuf,
     /// The crop, in full-resolution pixels.
     pub crop: Region,
     pub develop: Develop,
@@ -801,6 +803,52 @@ impl Worker {
         }
     }
 
+    /// `data` becomes the RAW being edited.
+    /// Loaded uncorrected (fast); the first develop asking for CA correction reloads.
+    /// X-Trans becomes RGB here, once, so the AI and the reloads start from it too.
+    fn load_raw(&mut self, gpu: &Gpu, generation: u64, data: Arc<RawData>) -> Result<Decoded, String> {
+        let data = gpu.demosaiced(data)?;
+        let raw = gpu.load_raw(&data)?;
+        let size = raw.oriented_size();
+        let small = gpu.small(&raw, RAW_SMALL);
+        let decoded = Decoded::raw(small, raw.camera.clone(), size);
+        if let Decoded::Raw { camera, .. } = &decoded {
+            self.raw_camera = Some(camera.clone());
+        }
+        self.raw = Some(raw);
+        #[cfg(feature = "ai")]
+        {
+            self.ai = Ai { nets: std::mem::take(&mut self.ai.nets), generation, ..Ai::default() };
+        }
+        #[cfg(not(feature = "ai"))]
+        let _ = generation;
+        (self.raw_data, self.raw_ca, self.ca_data) = (Some(data), false, None);
+        Ok(decoded)
+    }
+
+    /// Reloads the RAW if it is not CA-corrected as `ca` asks.
+    fn sync_ca(&mut self, gpu: &Gpu, ca: bool) {
+        if ca != self.raw_ca
+            && let Some(data) = self.raw_data.clone().filter(|d| crate::ca::applies(d))
+        {
+            // Set even if the reload fails: a slider drag must not retry it every frame.
+            self.raw_ca = ca;
+            let src = match ca {
+                true => self.ca_data.get_or_insert_with(|| crate::ca::corrected(&data).map(Arc::new)).clone(),
+                false => None,
+            };
+            let data = src.unwrap_or(data);
+            if let Ok(raw) = gpu.load_raw(&data) {
+                self.raw = Some(raw);
+                // The AI result was made from the other mosaic: denoise this one.
+                #[cfg(feature = "ai")]
+                {
+                    (self.ai.run, self.ai.failed) = (None, None);
+                }
+            }
+        }
+    }
+
     /// `e`'s crop developed and graded at full resolution, in strips of at
     /// most `strip_bytes` of linear working buffer; `None` once cancelled.
     fn export_photo(
@@ -812,10 +860,16 @@ impl Worker {
     ) -> Result<Option<Exported>, String> {
         let cancelled = || e.cancel.load(Ordering::Relaxed);
         let raw = e.decoded.is_raw();
-        // A RAW exports from the GPU's copy: refuse if that is another photo (one opened since).
-        let loaded = |c: &Arc<crate::develop::Camera>| self.raw_camera.as_ref().is_some_and(|l| Arc::ptr_eq(l, c));
-        if matches!(&e.decoded, Decoded::Raw { camera, .. } if !loaded(camera)) {
-            return Err("the photo is still loading: export it again in a moment".into());
+        // A RAW exports from the GPU's copy. If that is gone (a GPU job failed) or is another photo
+        // (one opened since), the file is read again, apart from what is being edited.
+        if let Decoded::Raw { camera, .. } = &e.decoded {
+            if !self.raw_camera.as_ref().is_some_and(|l| Arc::ptr_eq(l, camera)) {
+                let mut other = Worker::default();
+                other.load_raw(gpu, 0, Arc::new(crate::raw::read_raw(&e.source)?))?;
+                other.raw_camera = Some(camera.clone());
+                return other.export_photo(gpu, e, strip_bytes, notify);
+            }
+            self.sync_ca(gpu, e.develop.detail.ca_correct);
         }
         // The AI result the preview shows, finished first if still running: the first half of the bar.
         let mut start = 0.0;
@@ -893,47 +947,11 @@ impl Worker {
             }
             Job::LoadRaw(generation, path, data) => {
                 // The previous RAW stays until this one loads: a failed open keeps editing it.
-                // Loaded uncorrected (fast); the first develop asking for CA correction reloads.
-                // X-Trans becomes RGB here, once, so the AI and the reloads start from it too.
-                let loaded = gpu.demosaiced(data).and_then(|data| {
-                    let raw = gpu.load_raw(&data)?;
-                    let size = raw.oriented_size();
-                    let small = gpu.small(&raw, RAW_SMALL);
-                    let decoded = Decoded::raw(small, raw.camera.clone(), size);
-                    if let Decoded::Raw { camera, .. } = &decoded {
-                        self.raw_camera = Some(camera.clone());
-                    }
-                    self.raw = Some(raw);
-                    #[cfg(feature = "ai")]
-                    {
-                        self.ai = Ai { nets: std::mem::take(&mut self.ai.nets), generation, ..Ai::default() };
-                    }
-                    (self.raw_data, self.raw_ca, self.ca_data) = (Some(data), false, None);
-                    Ok(decoded)
-                });
+                let loaded = self.load_raw(gpu, generation, data);
                 notify(Done::RawLoaded(generation, path, loaded));
             }
             Job::DevelopRaw { generation, region, width, height, develop, profile, view } => {
-                let ca = develop.detail.ca_correct;
-                if ca != self.raw_ca
-                    && let Some(data) = self.raw_data.clone().filter(|d| crate::ca::applies(d))
-                {
-                    // Set even if the reload fails: a slider drag must not retry it every frame.
-                    self.raw_ca = ca;
-                    let src = match ca {
-                        true => self.ca_data.get_or_insert_with(|| crate::ca::corrected(&data).map(Arc::new)).clone(),
-                        false => None,
-                    };
-                    let data = src.unwrap_or(data);
-                    if let Ok(raw) = gpu.load_raw(&data) {
-                        self.raw = Some(raw);
-                        // The AI result was made from the other mosaic: denoise this one.
-                        #[cfg(feature = "ai")]
-                        {
-                            (self.ai.run, self.ai.failed) = (None, None);
-                        }
-                    }
-                }
+                self.sync_ca(gpu, develop.detail.ca_correct);
                 #[cfg(feature = "ai")]
                 self.ai_begin(gpu, develop.detail.nr_ai, notify);
                 let Some(raw) = &self.raw else { return };
@@ -1076,7 +1094,7 @@ pub fn spawn(notify: impl Fn(Done) + Send + 'static) -> (mpsc::Sender<Job>, std:
     let handle = std::thread::Builder::new()
         .name("gpu".into())
         .spawn(move || {
-            let gpu = match Gpu::new() {
+            let mut gpu = match Gpu::new() {
                 Ok(g) => g,
                 Err(e) => return notify(Done::Failed(e)),
             };
@@ -1119,6 +1137,11 @@ pub fn spawn(notify: impl Fn(Done) + Send + 'static) -> (mpsc::Sender<Job>, std:
                         }
                         let why = e.downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| e.downcast_ref::<String>().cloned());
                         worker = Worker::default();
+                        // The device itself may be lost (Windows resets one that hangs): a new one.
+                        gpu = match Gpu::new() {
+                            Ok(g) => g,
+                            Err(e) => return notify(Done::Failed(e)),
+                        };
                         (thumbs_left, ai_left) = (false, false);
                         notify(Done::Failed(format!(
                             "GPU job failed ({}): open the photo again",
@@ -1327,10 +1350,11 @@ mod tests {
         };
         let mut grade = Grade::default();
         grade.params.vignette = -60.0;
-        // Another photo's Decoded (same camera, same size) is refused: the GPU holds this one.
+        // Another photo's Decoded (same camera, same size) never exports this one's pixels: its own file is read, missing here.
         let other = Decoded::raw(Photo { width: 4, height: 3, pixels: vec![[0.2; 4]; 12] }, crate::develop::Camera::neutral(), (w, h));
         let e = PhotoExport {
             decoded,
+            source: PathBuf::new(),
             crop: Region { center: [160.0, 120.0], size: [240.0, 160.0], angle: 5.0 },
             develop: Develop { detail, ..Develop::default() },
             profile: Profile::Standard,
@@ -1389,6 +1413,7 @@ mod tests {
         let detail = crate::develop::Detail { local_contrast: 40.0, shadows: 35.0, highlights: -30.0, sharpen: 30.0, usm: 70.0, ..Default::default() };
         let e = PhotoExport {
             decoded,
+            source: PathBuf::new(),
             crop: Region { center: size.map(|v| v / 2.0), size, angle: 0.0 },
             develop: Develop { detail, ..Develop::default() },
             profile: Profile::Standard,
@@ -1438,6 +1463,7 @@ mod tests {
                 crate::develop::Detail { nr_ai: true, nr_ai_strength: 100.0, sharpen: 30.0, ..Default::default() };
             let e = PhotoExport {
                 decoded: decoded.clone(),
+                source: path.clone(),
                 crop,
                 develop: Develop { detail, ..Develop::default() },
                 profile: Profile::Standard,
@@ -1464,10 +1490,13 @@ mod tests {
             };
             let t = std::time::Instant::now();
             let img = worker.export_photo(&gpu, &e, EXPORT_ROWS_BYTES, &notify).unwrap().unwrap();
-            let (w, h, dev) = (img.w, img.h, t.elapsed());
+            let (w, h, dev, rgb) = (img.w, img.h, t.elapsed(), img.rgb.clone());
             export::save(&e.path, img, format, 90, &e.tags, || false).unwrap();
             let size = std::fs::metadata(&e.path).unwrap().len();
             eprintln!("{format:?} {w}x{h}: develop {dev:.2?}, total {:.2?}, {} MB", t.elapsed(), size / 1_000_000);
+            // A worker that lost the RAW (a GPU job failed) exports the same from the file.
+            let again = Worker::default().export_photo(&gpu, &e, EXPORT_ROWS_BYTES, &notify).unwrap().unwrap();
+            assert!(rgb == again.rgb);
         }
     }
 

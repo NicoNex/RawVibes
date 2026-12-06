@@ -47,6 +47,15 @@ Rectangle {
     readonly property rect shown: Qt.rect(photo.x + (photo.width - photo.paintedWidth) / 2,
                                           photo.y + (photo.height - photo.paintedHeight) / 2,
                                           photo.paintedWidth, photo.paintedHeight)
+    // Where the HDR window goes: `shown`, but a change under a pixel is ignored. A draft frame's aspect
+    // differs from the full one's by a rounding, and each resize of a native window flashes on macOS.
+    property rect place
+    function settle() {
+        const s = shown, p = place
+        if (Math.abs(s.x - p.x) >= 1 || Math.abs(s.y - p.y) >= 1 || Math.abs(s.width - p.width) >= 1 || Math.abs(s.height - p.height) >= 1)
+            place = s
+    }
+    onShownChanged: settle()
 
     // Before | after: the ungraded side is on the left of the line.
     Rectangle {
@@ -102,7 +111,7 @@ Rectangle {
         }
         Image {
             y: -hdrView.cutTop
-            width: photoCanvas.shown.width; height: photoCanvas.shown.height
+            width: photoCanvas.place.width; height: photoCanvas.place.height
             // Only the HDR rendition: an SDR frame on an HDR10 swapchain would read as PQ.
             source: hdr.hdr ? Store.img("hdr") : ""
             fillMode: Image.Stretch
@@ -110,7 +119,7 @@ Rectangle {
             smooth: true
             retainWhileLoading: true
         }
-        CanvasPointer { anchors.fill: parent; canvas: photoCanvas; ox: photoCanvas.shown.x; oy: photoCanvas.shown.y + hdrView.cutTop }
+        CanvasPointer { anchors.fill: parent; canvas: photoCanvas; ox: photoCanvas.place.x; oy: photoCanvas.place.y + hdrView.cutTop }
         DropArea { anchors.fill: parent; onDropped: (drop) => Store.dropPaths(drop.urls) }
     }
     WindowContainer {
@@ -118,12 +127,12 @@ Rectangle {
         window: hdr
         // A native window covers every Qt Quick item: it stops short of the legend and the zoom bar.
         readonly property real gap: 6
-        readonly property real cutTop: legendBar.visible ? Math.max(0, legendBar.y + legendBar.height + gap - photoCanvas.shown.y) : 0
-        readonly property real cutBottom: zoomBar.visible && zoomBar.x < photoCanvas.shown.x + photoCanvas.shown.width
-            ? Math.max(0, photoCanvas.shown.y + photoCanvas.shown.height - zoomBar.y + gap) : 0
+        readonly property real cutTop: legendBar.visible ? Math.max(0, legendBar.y + legendBar.height + gap - photoCanvas.place.y) : 0
+        readonly property real cutBottom: zoomBar.visible && zoomBar.x < photoCanvas.place.x + photoCanvas.place.width
+            ? Math.max(0, photoCanvas.place.y + photoCanvas.place.height - zoomBar.y + gap) : 0
         readonly property bool cut: cutTop > 0 || cutBottom > 0
-        x: photoCanvas.shown.x; y: photoCanvas.shown.y + cutTop
-        width: photoCanvas.shown.width; height: Math.max(1, photoCanvas.shown.height - cutTop - cutBottom)
+        x: photoCanvas.place.x; y: photoCanvas.place.y + cutTop
+        width: photoCanvas.place.width; height: Math.max(1, photoCanvas.place.height - cutTop - cutBottom)
         // Shown while it checks its swapchain (one frame), then only with HDR frames to show:
         // an SDR swapchain steps aside for the SDR photo under it.
         visible: photoCanvas.s.hdrPreview && photoCanvas.s.canvas === "image" && (probe.running || (hdr.hdr && Store.gen("hdr") > 0))

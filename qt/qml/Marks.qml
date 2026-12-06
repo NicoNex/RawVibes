@@ -9,7 +9,7 @@ Row {
     Repeater {
         model: 5
         AbstractButton {
-            width: 20; height: 30
+            width: 20; height: labelBtn.height
             Accessible.name: Store.tr("Stars") + " " + (index + 1)
             onClicked: Store.cmd("rate", { n: index + 1, toggle: true })
             contentItem: Text {
@@ -23,14 +23,14 @@ Row {
     }
     AbstractButton {
         id: labelBtn
-        width: 30; height: 30
+        width: Theme.control; height: Theme.control
         Accessible.name: Store.tr("Colour label: {}").replace("{}", s.labelName || "")
         ToolTip.visible: hovered; ToolTip.text: Accessible.name; ToolTip.delay: 600
         onClicked: labelMenu.popup(labelBtn, 0, labelBtn.height)
         contentItem: Item {
-            Rectangle { anchors.centerIn: parent; width: 12; height: 12; radius: 6; color: Theme.labels[s.label] || Theme.line; border.color: Theme.dim; border.width: s.label === "None" ? 1 : 0 }
+            Rectangle { anchors.centerIn: parent; width: 12; height: 12; radius: width / 2; color: Theme.labels[s.label] || Theme.line; border.color: Theme.dim; border.width: s.label === "None" ? 1 : 0 }
         }
-        background: Rectangle { radius: 15; color: labelBtn.hovered ? Theme.raised : "transparent" }
+        background: Rectangle { radius: height / 2; color: labelBtn.hovered ? Theme.raised : "transparent" }
         Menu {
             id: labelMenu
             Repeater {

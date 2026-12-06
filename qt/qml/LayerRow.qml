@@ -12,7 +12,7 @@ Rectangle {
     property string which: "look"
     property bool flash: false
     Layout.fillWidth: true
-    implicitHeight: col.implicitHeight + 16
+    implicitHeight: col.implicitHeight + 2 * col.anchors.margins
     radius: Theme.radius
     color: flash ? Qt.rgba(0.88, 0.63, 0.25, 0.25) : Theme.raised
     Behavior on color { ColorAnimation { duration: 600 } }
@@ -32,7 +32,7 @@ Rectangle {
             }
             Label {
                 text: entry.badge || ""
-                color: Theme.dim; font.pixelSize: 9; font.weight: Font.Bold
+                color: Theme.dim; font.pixelSize: Theme.tiny; font.weight: Font.Bold
                 padding: 2; leftPadding: 4; rightPadding: 4
                 background: Rectangle { color: Theme.canvas; radius: 3 }
             }

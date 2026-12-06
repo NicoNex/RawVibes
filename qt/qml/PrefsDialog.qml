@@ -9,14 +9,14 @@ DialogShell {
     readonly property var s: Store.s
     readonly property var pr: s.prefs || ({})
     title: Store.tr("Preferences")
-    width: Math.min(560, parent ? parent.width - 40 : 560)
-    height: Math.min(680, parent ? parent.height - 40 : 680)
+    width: Math.min(560, parent ? parent.width - Theme.dialogMargin : 560)
+    height: Math.min(680, parent ? parent.height - Theme.dialogMargin : 680)
     padding: 0
     header: ColumnLayout {
         spacing: 0
-        Label { text: dlg.title; color: Theme.text; font.pixelSize: 17; font.weight: Font.DemiBold; padding: 20; bottomPadding: 8 }
+        Label { id: heading; text: dlg.title; color: Theme.text; font.pixelSize: Theme.title; font.weight: Font.DemiBold; padding: 20; bottomPadding: 8 }
         Toggles {
-            Layout.fillWidth: true; Layout.leftMargin: 20; Layout.rightMargin: 20
+            Layout.fillWidth: true; Layout.leftMargin: heading.padding; Layout.rightMargin: heading.padding
             model: [Store.tr("General"), Store.tr("Metadata")]
             current: pages.currentIndex
             onPicked: (i) => pages.currentIndex = i
@@ -40,7 +40,7 @@ DialogShell {
     ScrollView {
         id: prefsScroll
         anchors.fill: parent
-        anchors.margins: 20
+        anchors.margins: heading.padding
         contentWidth: availableWidth
         StackLayout {
             id: pages

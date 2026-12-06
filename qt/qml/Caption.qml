@@ -7,7 +7,7 @@ import RawVibes
 Label {
     Layout.fillWidth: true
     color: Theme.dim
-    font.pixelSize: Theme.small + 1
+    font.pixelSize: Theme.caption
     wrapMode: Text.Wrap
     lineHeight: 1.15
 }

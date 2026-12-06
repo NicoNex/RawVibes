@@ -6,7 +6,7 @@ import RawVibes
 // A themed dropdown of strings.
 ComboBox {
     id: c
-    implicitHeight: 30
+    implicitHeight: Theme.control
     font.pixelSize: Theme.body
     contentItem: Label {
         leftPadding: 10; rightPadding: 24

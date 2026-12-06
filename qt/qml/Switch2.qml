@@ -29,13 +29,13 @@ RowLayout {
         Accessible.name: r.title
         onToggled: r.toggled(checked)
         indicator: Rectangle {
-            implicitWidth: 34; implicitHeight: 18; radius: 9
+            implicitWidth: 34; implicitHeight: 18; radius: height / 2
             x: sw.leftPadding; y: sw.height / 2 - height / 2
             color: sw.checked ? Theme.accent : Theme.line
             border.color: sw.visualFocus ? Theme.text : "transparent"
             Rectangle {
-                x: sw.checked ? parent.width - width - 2 : 2; y: 2
-                width: 14; height: 14; radius: 7
+                x: sw.checked ? parent.width - width - y : y; y: 2
+                width: parent.height - 2 * y; height: width; radius: width / 2
                 color: sw.checked ? Theme.accentInk : Theme.text
                 Behavior on x { NumberAnimation { duration: 100 } }
             }

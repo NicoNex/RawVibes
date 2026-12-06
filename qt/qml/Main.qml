@@ -119,8 +119,8 @@ ApplicationWindow {
             Item { Layout.fillWidth: true }
             ColumnLayout {
                 spacing: 0
-                Label { Layout.alignment: Qt.AlignHCenter; text: s.hasPhoto ? s.title : "RawVibes"; color: Theme.text; font.weight: Font.DemiBold; elide: Text.ElideMiddle; Layout.maximumWidth: 360 }
-                Label { Layout.alignment: Qt.AlignHCenter; visible: (s.photoInfo || "") !== ""; text: s.photoInfo || ""; color: Theme.dim; font.pixelSize: Theme.small; elide: Text.ElideRight; Layout.maximumWidth: 360 }
+                Label { id: photoTitle; Layout.alignment: Qt.AlignHCenter; text: s.hasPhoto ? s.title : "RawVibes"; color: Theme.text; font.weight: Font.DemiBold; elide: Text.ElideMiddle; Layout.maximumWidth: 360 }
+                Label { Layout.alignment: Qt.AlignHCenter; visible: (s.photoInfo || "") !== ""; text: s.photoInfo || ""; color: Theme.dim; font.pixelSize: Theme.small; elide: Text.ElideRight; Layout.maximumWidth: photoTitle.Layout.maximumWidth }
             }
             Marks { visible: s.hasPhoto === true }
             Item { Layout.fillWidth: true }
@@ -284,7 +284,7 @@ ApplicationWindow {
             SplitView.preferredWidth: layout.sidebar
             SplitView.minimumWidth: 300
             SplitView.maximumWidth: 720
-            onWidthChanged: if (visible && width >= 300) layout.sidebar = width
+            onWidthChanged: if (visible && width >= SplitView.minimumWidth) layout.sidebar = width
             color: Theme.panel
             Sidebar { anchors.fill: parent; pinned: layout.scopesPinned; onPinToggled: layout.scopesPinned = !layout.scopesPinned }
         }

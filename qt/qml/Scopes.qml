@@ -63,7 +63,7 @@ ColumnLayout {
         Layout.fillWidth: true
         height: 8
         color: "transparent"
-        Rectangle { anchors.centerIn: parent; width: 36; height: 3; radius: 1.5; color: grip.containsMouse || grip.pressed ? Theme.dim : Theme.line }
+        Rectangle { anchors.centerIn: parent; width: 36; height: 3; radius: height / 2; color: grip.containsMouse || grip.pressed ? Theme.dim : Theme.line }
         MouseArea {
             id: grip
             anchors.fill: parent

@@ -9,7 +9,7 @@ AbstractButton {
     property string name
     property string tip
     property int size: 16
-    implicitWidth: 30; implicitHeight: 30
+    implicitWidth: Theme.control; implicitHeight: Theme.control
     hoverEnabled: true
     focusPolicy: Qt.StrongFocus
     Accessible.name: tip

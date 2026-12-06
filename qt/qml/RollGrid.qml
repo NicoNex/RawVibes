@@ -29,13 +29,14 @@ Rectangle {
                 border.color: it.active ? Theme.accent : (h.hovered ? Theme.line : "transparent")
                 border.width: 2
                 Image {
-                    anchors { fill: parent; margins: 4; bottomMargin: 22 }
+                    anchors { fill: parent; margins: 4; bottomMargin: parent.height - caption.y + anchors.margins }
                     source: Store.img("roll/" + it.id)
                     fillMode: Image.PreserveAspectFit
                     cache: false
                     retainWhileLoading: true
                 }
                 Label {
+                    id: caption
                     anchors { left: parent.left; right: parent.right; bottom: parent.bottom; margins: 5 }
                     text: (it.name || "") + (it.rating ? "  " + "★".repeat(it.rating) : "")
                     color: Theme.dim; font.pixelSize: Theme.small; elide: Text.ElideMiddle

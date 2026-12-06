@@ -51,13 +51,13 @@ Rectangle {
     // Before | after: the ungraded side is on the left of the line.
     Rectangle {
         visible: s.compare && s.canvas === "image"
-        x: canvas.shown.x + s.split * canvas.shown.width - 1
+        x: canvas.shown.x + s.split * canvas.shown.width - width / 2
         y: canvas.shown.y; width: 2; height: canvas.shown.height
         color: Theme.text
         opacity: 0.9
         Rectangle {
             anchors.centerIn: parent
-            width: 22; height: 22; radius: 11
+            width: 22; height: 22; radius: width / 2
             color: Theme.panel; border.color: Theme.text
             Text { anchors.centerIn: parent; text: "⇔"; color: Theme.text; font.pixelSize: 12 }
         }
@@ -117,9 +117,10 @@ Rectangle {
         id: hdrView
         window: hdr
         // A native window covers every Qt Quick item: it stops short of the legend and the zoom bar.
-        readonly property real cutTop: legendBar.visible ? Math.max(0, legendBar.y + legendBar.height + 6 - canvas.shown.y) : 0
+        readonly property real gap: 6
+        readonly property real cutTop: legendBar.visible ? Math.max(0, legendBar.y + legendBar.height + gap - canvas.shown.y) : 0
         readonly property real cutBottom: zoomBar.visible && zoomBar.x < canvas.shown.x + canvas.shown.width
-            ? Math.max(0, canvas.shown.y + canvas.shown.height - zoomBar.y + 6) : 0
+            ? Math.max(0, canvas.shown.y + canvas.shown.height - zoomBar.y + gap) : 0
         readonly property bool cut: cutTop > 0 || cutBottom > 0
         x: canvas.shown.x; y: canvas.shown.y + cutTop
         width: canvas.shown.width; height: Math.max(1, canvas.shown.height - cutTop - cutBottom)
@@ -180,8 +181,8 @@ Rectangle {
         Repeater {
             model: [[0, 0], [0.5, 0], [1, 0], [0, 0.5], [1, 0.5], [0, 1], [0.5, 1], [1, 1]]
             Rectangle {
-                x: crop.box.x + crop.box.width * modelData[0] - 4
-                y: crop.box.y + crop.box.height * modelData[1] - 4
+                x: crop.box.x + crop.box.width * modelData[0] - width / 2
+                y: crop.box.y + crop.box.height * modelData[1] - height / 2
                 width: 8; height: 8; color: "white"; border.color: "#80000000"
             }
         }
@@ -225,7 +226,7 @@ Rectangle {
         id: legendBar
         visible: s.overlay && s.canvas === "image"
         anchors { horizontalCenter: parent.horizontalCenter; top: parent.top; topMargin: 12 }
-        width: legend.implicitWidth + 24; height: 32; radius: 16
+        width: legend.implicitWidth + 24; height: 32; radius: height / 2
         color: "#e0202020"
         Row {
             id: legend
@@ -247,14 +248,14 @@ Rectangle {
         id: zoomBar
         visible: s.canvas === "image" && !s.chart
         anchors { right: parent.right; bottom: parent.bottom; margins: 12 }
-        width: zoomRow.implicitWidth + 8; height: 34; radius: 17
+        width: zoomRow.implicitWidth + 8; height: zoomRow.implicitHeight + 4; radius: height / 2
         color: "#e0202020"
         Row {
             id: zoomRow
             anchors.centerIn: parent
-            Icon { name: "zoom-out"; tip: Store.tr("Zoom out (Ctrl+−)"); onClicked: Store.cmd("zoom", { cmd: "out" }) }
+            Icon { id: zoomOut; name: "zoom-out"; tip: Store.tr("Zoom out (Ctrl+−)"); onClicked: Store.cmd("zoom", { cmd: "out" }) }
             Label {
-                width: 48; height: 30
+                width: 48; height: zoomOut.height
                 horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
                 text: (s.zoomPercent || 0) + "%"; color: Theme.text; font.features: { "tnum": 1 }
             }

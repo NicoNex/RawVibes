@@ -10,7 +10,7 @@ DialogShell {
     property var table: []
     title: Store.tr("Keyboard Shortcuts")
     width: 560
-    height: Math.min(640, parent ? parent.height - 40 : 640)
+    height: Math.min(640, parent ? parent.height - Theme.dialogMargin : 640)
     standardButtons: Dialog.Close
     ListView {
         anchors.fill: parent

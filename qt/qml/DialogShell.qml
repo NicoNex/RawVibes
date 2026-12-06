@@ -7,11 +7,11 @@ Dialog {
     id: shell
     modal: true
     anchors.centerIn: Overlay.overlay
-    background: Rectangle { color: Theme.panel; radius: 12; border.color: Theme.line }
+    background: Rectangle { color: Theme.panel; radius: Theme.radiusDialog; border.color: Theme.line }
     header: Label {
         text: shell.title
         visible: text !== ""
-        color: Theme.text; font.pixelSize: 17; font.weight: Font.DemiBold
+        color: Theme.text; font.pixelSize: Theme.title; font.weight: Font.DemiBold
         padding: 20; bottomPadding: 8
     }
 }

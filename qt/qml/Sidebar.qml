@@ -72,11 +72,13 @@ ColumnLayout {
         contentWidth: availableWidth
         clip: true
         ColumnLayout {
-            width: scroll.availableWidth - 24
-            x: 12
+            // Inset as the pinned scopes, so the scopes do not shift when pinned.
+            x: pinnedScopes.Layout.margins
+            width: scroll.availableWidth - 2 * x
             spacing: 6
             WheelScroll { flick: scroll.contentItem }
-            Item { height: 6 }
+            // With the spacing, the pinned scopes' top margin below the tabs.
+            Item { height: pinnedScopes.Layout.margins - parent.spacing }
             ColumnLayout {
                 id: looseScopes
                 Layout.fillWidth: true

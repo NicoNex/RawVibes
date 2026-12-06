@@ -85,9 +85,10 @@ Item {
         onAccepted: name.text.trim() !== "" ? dl.answer({ name: name.text }) : dl.cancel()
         onRejected: dl.cancel()
         Column {
+            width: 320
             spacing: 10
-            Label { width: 320; wrapMode: Text.Wrap; color: Theme.dim; text: Store.tr("The grade is saved with all its settings and can be applied to any photo.") }
-            TextField { id: name; width: 320; Accessible.name: Store.tr("Preset name"); onAccepted: ask.accept() }
+            Label { width: parent.width; wrapMode: Text.Wrap; color: Theme.dim; text: Store.tr("The grade is saved with all its settings and can be applied to any photo.") }
+            TextField { id: name; width: parent.width; Accessible.name: Store.tr("Preset name"); onAccepted: ask.accept() }
         }
         onOpened: { name.forceActiveFocus(); name.selectAll() }
     }

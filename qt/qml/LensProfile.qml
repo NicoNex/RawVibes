@@ -10,6 +10,7 @@ ColumnLayout {
     readonly property var dev: Store.s.develop || ({})
     spacing: 6
     RowLayout {
+        id: head
         Layout.fillWidth: true
         ColumnLayout {
             Layout.fillWidth: true
@@ -49,7 +50,7 @@ ColumnLayout {
     Popup {
         id: pop
         width: lp.width; height: 320
-        y: 40
+        y: head.height
         padding: 8
         background: Rectangle { color: Theme.panel; border.color: Theme.line; radius: Theme.radius }
         ColumnLayout {

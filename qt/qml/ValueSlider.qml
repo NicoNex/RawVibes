@@ -20,7 +20,8 @@ Item {
     signal moved(real value)
     function reset() { send(neutral) }
 
-    implicitHeight: 38
+    // The two rows and a 2 px gap.
+    implicitHeight: header.height + 2 + slider.height
     implicitWidth: 240
     opacity: enabled ? 1 : 0.4
 
@@ -31,6 +32,7 @@ Item {
     }
 
     RowLayout {
+        id: header
         anchors { left: parent.left; right: parent.right; top: parent.top }
         height: 18
         Label {
@@ -43,7 +45,7 @@ Item {
         // Shown once the slider has moved off neutral, as in the GTK interface.
         Icon {
             name: "edit-undo"; size: 12
-            implicitWidth: 18; implicitHeight: 18
+            implicitWidth: implicitHeight; implicitHeight: parent.height
             tip: Store.tr("Reset")
             Accessible.name: Store.tr("Reset") + " " + root.label
             // Hidden by opacity, not visibility: the label never shifts.
@@ -83,10 +85,10 @@ Item {
 
         background: Item {
             x: slider.leftPadding; width: slider.availableWidth
-            y: slider.topPadding + slider.availableHeight / 2 - 2; height: 4
+            y: slider.topPadding + slider.availableHeight / 2 - height / 2; height: 4
             Rectangle {
                 anchors.fill: parent
-                radius: 2
+                radius: height / 2
                 color: Theme.line
                 visible: root.track.length === 0
             }
@@ -115,7 +117,7 @@ Item {
                 x: Math.min(a, b) * parent.width
                 width: Math.abs(b - a) * parent.width
                 height: parent.height
-                radius: 2
+                radius: height / 2
                 color: Theme.accent
             }
         }

@@ -26,7 +26,7 @@ ColumnLayout {
             Layout.alignment: Qt.AlignHCenter
             implicitWidth: Math.min(640, row.implicitWidth + 32)
             implicitHeight: row.implicitHeight + 20
-            radius: 10
+            radius: Theme.radiusLarge
             color: "#f0303030"
             border.color: Theme.line
             opacity: 0
@@ -36,7 +36,7 @@ ColumnLayout {
             RowLayout {
                 id: row
                 anchors.centerIn: parent
-                width: Math.min(implicitWidth, 608)
+                width: t.width - 32
                 spacing: 12
                 Label { text: t.text; color: Theme.text; wrapMode: Text.Wrap; Layout.maximumWidth: 480 }
                 Btn {

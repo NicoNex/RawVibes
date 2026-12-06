@@ -65,7 +65,7 @@ ColumnLayout {
         Layout.fillWidth: true
         text: s.labSummary || ""
         wrapMode: Text.Wrap
-        color: Theme.text; font.pixelSize: Theme.small + 1
+        color: Theme.text; font.pixelSize: Theme.caption
         padding: 8
         background: Rectangle { color: Theme.canvas; radius: Theme.radius }
     }

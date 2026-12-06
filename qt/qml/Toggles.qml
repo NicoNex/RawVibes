@@ -10,7 +10,7 @@ Rectangle {
     property int current: 0
     signal picked(int index)
     implicitHeight: 28
-    implicitWidth: row.implicitWidth + 4
+    implicitWidth: row.implicitWidth + 2 * row.anchors.margins
     radius: Theme.radius
     color: Theme.canvas
     border.color: Theme.line
@@ -32,12 +32,12 @@ Rectangle {
                     horizontalAlignment: Text.AlignHCenter
                     verticalAlignment: Text.AlignVCenter
                     color: parent.checked ? Theme.accentInk : Theme.dim
-                    font.pixelSize: Theme.small + 1
+                    font.pixelSize: Theme.caption
                     font.weight: parent.checked ? Font.DemiBold : Font.Normal
                     leftPadding: 8; rightPadding: 8
                 }
                 background: Rectangle {
-                    radius: Theme.radius - 2
+                    radius: Theme.radius - row.anchors.margins
                     color: parent.checked ? Theme.accent : (parent.hovered ? Theme.raised : "transparent")
                     border.color: parent.visualFocus ? Theme.text : "transparent"
                 }

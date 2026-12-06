@@ -41,8 +41,8 @@ ColumnLayout {
     // The shot card.
     Rectangle {
         Layout.fillWidth: true
-        implicitHeight: card.implicitHeight + 24
-        radius: 10
+        implicitHeight: card.implicitHeight + 2 * card.anchors.margins
+        radius: Theme.radiusLarge
         gradient: Gradient {
             orientation: Gradient.Vertical
             GradientStop { position: 0; color: Qt.rgba(0.88, 0.63, 0.25, 0.16) }
@@ -109,7 +109,7 @@ ColumnLayout {
         Layout.topMargin: 6
         textFormat: Text.StyledText
         wrapMode: Text.Wrap
-        color: Theme.dim; font.pixelSize: Theme.small + 1
+        color: Theme.dim; font.pixelSize: Theme.caption
         linkColor: Theme.accent
         text: s.policyNote
         onLinkActivated: Store.prefsRequested()

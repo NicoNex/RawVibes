@@ -45,9 +45,9 @@ Item {
         onHeightChanged: requestPaint()
     }
     Rectangle {
-        width: 12; height: 12; radius: 6
-        x: w.width / 2 + w.px * w.r - 6
-        y: w.height / 2 - w.py * w.r - 6
+        width: 12; height: width; radius: width / 2
+        x: w.width / 2 + w.px * w.r - width / 2
+        y: w.height / 2 - w.py * w.r - height / 2
         color: "white"; border.color: "#b3000000"; border.width: 1.5
     }
     function place(x, y) {

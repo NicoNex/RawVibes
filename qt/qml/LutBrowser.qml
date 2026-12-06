@@ -110,7 +110,7 @@ ColumnLayout {
                         Label {
                             anchors { top: parent.top; right: parent.right; margins: 4 }
                             text: card.badge
-                            color: Theme.text; font.pixelSize: 9; font.weight: Font.Bold
+                            color: Theme.text; font.pixelSize: Theme.tiny; font.weight: Font.Bold
                             padding: 2; leftPadding: 4; rightPadding: 4
                             background: Rectangle { color: "#b0000000"; radius: 3 }
                         }

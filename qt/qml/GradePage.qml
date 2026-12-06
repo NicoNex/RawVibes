@@ -18,14 +18,14 @@ ColumnLayout {
         onMoved: (v) => Store.cmd("set", { key: key, v: v })
     }
 
-    Label { text: Store.tr("In the exported LUT"); color: Theme.faint; font.pixelSize: Theme.small; Layout.leftMargin: 6 }
+    Label { id: lutNote; text: Store.tr("In the exported LUT"); color: Theme.faint; font.pixelSize: Theme.small; Layout.leftMargin: 6 }
     Label {
         Layout.fillWidth: true
-        Layout.leftMargin: 6
+        Layout.leftMargin: lutNote.Layout.leftMargin
         textFormat: Text.StyledText
         wrapMode: Text.Wrap
         color: Theme.dim
-        font.pixelSize: Theme.small + 1
+        font.pixelSize: Theme.caption
         linkColor: Theme.accent
         text: Store.tr("Exported LUT input: <b>{}</b>. <a href=\"photo\">Change in Photo</a>").replace("{}", s.profileName || "")
         onLinkActivated: Store.cmd("tab", { tab: "photo" })
@@ -90,7 +90,7 @@ ColumnLayout {
                     Label { text: modelData; color: Theme.dim; font.pixelSize: Theme.small; font.weight: Font.DemiBold; Layout.alignment: Qt.AlignHCenter }
                     ColorWheel {
                         Layout.alignment: Qt.AlignHCenter
-                        Layout.preferredWidth: Math.min(150, page.width / 2 - 30); Layout.preferredHeight: Layout.preferredWidth
+                        Layout.preferredWidth: Math.min(implicitWidth, page.width / 2 - 30); Layout.preferredHeight: Layout.preferredWidth
                         name: modelData
                         px: parent.w.x; py: parent.w.y
                         onMoved: (x, y) => Store.cmd("wheel", { i: index, x: x, y: y })
@@ -132,7 +132,7 @@ ColumnLayout {
                     ToolTip.visible: hovered; ToolTip.text: Accessible.name; ToolTip.delay: 500
                     onClicked: Store.cmd("band", { i: index })
                     background: Rectangle {
-                        radius: 11; color: modelData.swatch
+                        radius: width / 2; color: modelData.swatch
                         border.color: parent.checked ? Theme.text : (parent.visualFocus ? Theme.accent : "transparent")
                         border.width: 2
                     }

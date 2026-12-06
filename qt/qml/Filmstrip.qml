@@ -59,12 +59,13 @@ Rectangle {
                     retainWhileLoading: true
                 }
                 Rectangle {
+                    id: dot
                     width: 6; height: 6; radius: 3
                     anchors { left: parent.left; bottom: parent.bottom; margins: 7 }
                     color: Theme.labels[card.it.label] || "transparent"
                 }
                 Label {
-                    anchors { left: parent.left; right: stars.left; bottom: parent.bottom; leftMargin: 18; bottomMargin: 3 }
+                    anchors { left: dot.right; right: stars.left; bottom: parent.bottom; leftMargin: 5; bottomMargin: 3 }
                     text: card.it.name || ""
                     color: card.it.active ? Theme.text : Theme.dim
                     font.pixelSize: 10; elide: Text.ElideMiddle
@@ -73,7 +74,7 @@ Rectangle {
                     id: stars
                     anchors { right: parent.right; bottom: parent.bottom; rightMargin: 6; bottomMargin: 3 }
                     text: card.it.rating ? "★".repeat(card.it.rating) : ""
-                    color: Theme.accent; font.pixelSize: 9
+                    color: Theme.accent; font.pixelSize: Theme.tiny
                 }
                 HoverHandler { id: hover }
                 TapHandler { onTapped: Store.cmd("rollSelect", { i: card.at }) }

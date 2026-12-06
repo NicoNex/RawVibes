@@ -20,7 +20,14 @@ QtObject {
     readonly property var tintTrack: ["#4cbf5a", "#e8e8e8", "#d85bd0"]
 
     readonly property int radius: 6
+    readonly property int radiusLarge: 10   // cards, toasts
+    readonly property int radiusDialog: 12  // dialogs, popups
+    readonly property int control: 30       // a compact control's height (Icon, Choice)
+    readonly property int dialogMargin: 40  // what a large dialog leaves of the window, both sides
+    readonly property int tiny: 9           // badges
     readonly property int small: 11
+    readonly property int caption: 12       // explanatory text
     readonly property int body: 13
     readonly property int heading: 14
+    readonly property int title: 17         // a dialog's title
 }

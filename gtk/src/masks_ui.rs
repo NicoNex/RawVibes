@@ -6,8 +6,9 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
 
+use rawvibes_core::gpu::AiMasks;
 use rawvibes_core::masks::{
-    BrushField, DetailField, Edit, Editor, Kind, Mask, Mode, PartField, Shape, TINTS, Target, View, color_at,
+    BrushField, Concept, DetailField, Edit, Editor, Kind, Mask, Mode, PartField, Shape, TINTS, Target, View, color_at,
 };
 use rawvibes_core::photo::Photo;
 use rawvibes_core::profiles::Profile;
@@ -26,6 +27,8 @@ pub enum MaskMsg {
     /// The pointer changed the masks on the canvas; `true` also when they are others, or a drag ended.
     Pointer(bool),
     Edit(Edit),
+    /// Download a network, or stop.
+    Model(bool),
 }
 
 /// What the pointer works on.
@@ -49,6 +52,55 @@ impl Canvas {
 /// Grab distance of the handles, in logical pixels.
 const GRAB: f64 = 12.0;
 
+/// What an AI mask finds.
+pub fn concept_name(c: Concept) -> String {
+    match c {
+        Concept::Sky => gettext("Sky"),
+        Concept::Subject => gettext("Subject"),
+        Concept::Background => gettext("Background"),
+        Concept::People => gettext("People"),
+        Concept::Face => gettext("Faces"),
+        Concept::Skin => gettext("Skin"),
+        Concept::Hair => gettext("Hair"),
+        Concept::Eyes => gettext("Eyes"),
+        Concept::Lips => gettext("Lips"),
+        Concept::Clothes => gettext("Clothes"),
+        Concept::Vegetation => gettext("Vegetation"),
+        Concept::Water => gettext("Water"),
+        Concept::Buildings => gettext("Buildings"),
+        Concept::Mountains => gettext("Mountains"),
+        Concept::Ground => gettext("Ground"),
+        Concept::Animals => gettext("Animals"),
+        Concept::Vehicles => gettext("Vehicles"),
+        Concept::Snow => gettext("Snow"),
+    }
+}
+
+fn concept_names(all: &[Concept]) -> String {
+    all.iter().map(|c| concept_name(*c)).collect::<Vec<_>>().join(", ")
+}
+
+/// What the AI masks are up to, if it needs saying.
+fn ai_text(s: &AiMasks) -> Option<String> {
+    Some(match s {
+        AiMasks::Missing(m) => {
+            let (licence, at) = m.licence();
+            gettext!(
+                "This mask needs the {} network: {} MB to download once, free under the <a href=\"{}\">{}</a>. Photos stay on this computer.",
+                m.name(),
+                m.megabytes(),
+                at,
+                licence
+            )
+        }
+        AiMasks::Downloading(m, _) => gettext!("Downloading {}…", m.name()),
+        AiMasks::Looking(c) => gettext!("Looking for: {}…", concept_names(c)),
+        AiMasks::NotFound(c) => gettext!("Not found in this photo: {}", concept_names(c)),
+        AiMasks::Failed(e) => gettext!("AI masks unavailable: {}", glib::markup_escape_text(e)),
+        AiMasks::Ready => return None,
+    })
+}
+
 fn kind_name(k: Kind) -> String {
     match k {
         Kind::Linear => gettext("Linear"),
@@ -56,6 +108,7 @@ fn kind_name(k: Kind) -> String {
         Kind::Brush => gettext("Brush"),
         Kind::Luminance => gettext("Tones"),
         Kind::Color => gettext("Colour"),
+        Kind::Ai(c) => concept_name(c),
     }
 }
 
@@ -66,6 +119,7 @@ fn kind_tip(k: Kind) -> String {
         Kind::Brush => gettext("Brush: paint where the mask acts"),
         Kind::Luminance => gettext("Tones: acts on the shadows, midtones or highlights"),
         Kind::Color => gettext("Colour: click a colour on the photo to act on it"),
+        Kind::Ai(c) => gettext!("{}: found in the photo by AI", concept_name(c)),
     }
 }
 
@@ -124,6 +178,31 @@ fn row_box(icon: &str, label: &str) -> gtk::Box {
     b
 }
 
+/// A menu of shapes to make for `target`.
+fn kinds_menu(kinds: &[Kind], target: Target, send: &(impl Fn(Edit) + Clone + 'static)) -> gtk::Popover {
+    let menu = vbox(0);
+    let scroll = gtk::ScrolledWindow::builder()
+        .child(&menu)
+        .hscrollbar_policy(gtk::PolicyType::Never)
+        .propagate_natural_height(true)
+        .propagate_natural_width(true)
+        .max_content_height(420)
+        .build();
+    let pop = gtk::Popover::builder().child(&scroll).css_classes(["menu"]).build();
+    for &k in kinds {
+        let b = gtk::Button::builder().child(&row_box(&kind_icon(k), &kind_name(k))).css_classes(["flat"]).build();
+        let (send, pop) = (send.clone(), pop.downgrade());
+        b.connect_clicked(move |_| {
+            if let Some(p) = pop.upgrade() {
+                p.popdown();
+            }
+            send(Edit::Arm(k, target));
+        });
+        menu.append(&b);
+    }
+    pop
+}
+
 pub struct MasksUi {
     /// The tab's panel, and the layer of the canvas its tools work on.
     pub root: gtk::Box,
@@ -133,6 +212,13 @@ pub struct MasksUi {
     tints: Vec<gtk::ToggleButton>,
     tools: Vec<(Kind, gtk::ToggleButton)>,
     hint: gtk::Label,
+    /// What the AI masks are up to, and how it shows.
+    pub ai: RefCell<Option<AiMasks>>,
+    ai_box: gtk::Box,
+    ai_text: gtk::Label,
+    ai_bar: gtk::ProgressBar,
+    ai_get: gtk::Button,
+    ai_stop: gtk::Button,
     list: gtk::ListBox,
     /// The sections of the selected mask.
     selected: gtk::Box,
@@ -187,14 +273,41 @@ impl MasksUi {
 
         // ---------------- the tools and the photo's masks
         let tool_row = gtk::Box::builder().homogeneous(true).spacing(4).css_classes(["slider-row"]).build();
+        let tool = |icon: &str, name: &str| {
+            let content = vbox(4);
+            content.append(&gtk::Image::from_icon_name(icon));
+            let label = gtk::Label::builder().label(name).css_classes(["caption"]).build();
+            label.set_ellipsize(gtk::pango::EllipsizeMode::End);
+            content.append(&label);
+            content
+        };
+        // What AI finds, the most asked for at hand.
+        let ai_row = gtk::Box::builder().homogeneous(true).spacing(4).css_classes(["slider-row"]).build();
+        let (main, more) = Concept::ALL.split_at(Concept::MAIN);
+        for &c in main {
+            let k = Kind::Ai(c);
+            let b = gtk::Button::builder()
+                .child(&tool(&kind_icon(k), &kind_name(k)))
+                .tooltip_text(kind_tip(k))
+                .css_classes(["mask-tool"])
+                .build();
+            b.update_property(&[gtk::accessible::Property::Label(&kind_tip(k))]);
+            let send = send.clone();
+            b.connect_clicked(move |_| send(Edit::Arm(k, Target::New)));
+            ai_row.append(&b);
+        }
+        let more: Vec<_> = more.iter().map(|c| Kind::Ai(*c)).collect();
+        let more_button = gtk::MenuButton::builder()
+            .child(&tool("rawvibes-ai-symbolic", &gettext("More")))
+            .popover(&kinds_menu(&more, Target::New, &send))
+            .tooltip_text(gettext("More things AI finds in the photo"))
+            .css_classes(["mask-more"])
+            .build();
+        ai_row.append(&more_button);
         let tools: Vec<_> = Kind::ALL
             .into_iter()
             .map(|k| {
-                let content = vbox(4);
-                content.append(&gtk::Image::from_icon_name(&kind_icon(k)));
-                let label = gtk::Label::builder().label(kind_name(k)).css_classes(["caption"]).build();
-                label.set_ellipsize(gtk::pango::EllipsizeMode::End);
-                content.append(&label);
+                let content = tool(&kind_icon(k), &kind_name(k));
                 let b = gtk::ToggleButton::builder()
                     .child(&content)
                     .tooltip_text(kind_tip(k))
@@ -260,7 +373,24 @@ impl MasksUi {
         mask_row.append(&swatches);
         mask_row.append(&show);
         let top = vbox(8);
+        let ai_text = gtk::Label::builder().wrap(true).xalign(0.0).use_markup(true).css_classes(["caption"]).build();
+        let ai_bar = gtk::ProgressBar::builder().build();
+        ai_bar.update_property(&[gtk::accessible::Property::Label(&gettext("Download progress"))]);
+        let ai_get = gtk::Button::builder().label(gettext("Download")).css_classes(["suggested-action"]).build();
+        let ai_stop = gtk::Button::builder().label(gettext("Cancel")).build();
+        let ai_box = vbox(8);
+        ai_box.add_css_class("mask-ai");
+        ai_box.append(&ai_text);
+        ai_box.append(&ai_bar);
+        ai_box.append(&ai_get);
+        ai_box.append(&ai_stop);
+        for (b, get) in [(&ai_get, true), (&ai_stop, false)] {
+            let snd = sender.clone();
+            b.connect_clicked(move |_| snd.input(Msg::Mask(MaskMsg::Model(get))));
+        }
         top.append(&tool_row);
+        top.append(&ai_row);
+        top.append(&ai_box);
         top.append(&hint);
         top.append(&list);
         top.append(&mask_row);
@@ -284,19 +414,9 @@ impl MasksUi {
             }
         });
         let combine = gtk::Box::builder().homogeneous(true).css_classes(["linked", "slider-row"]).build();
+        let every: Vec<_> = Kind::ALL.into_iter().chain(Concept::ALL.map(Kind::Ai)).collect();
         for mode in Mode::ALL {
-            let menu = vbox(0);
-            let pop = gtk::Popover::builder().child(&menu).css_classes(["menu"]).build();
-            for k in Kind::ALL {
-                let b =
-                    gtk::Button::builder().child(&row_box(&kind_icon(k), &kind_name(k))).css_classes(["flat"]).build();
-                let (snd, p) = (send.clone(), pop.clone());
-                b.connect_clicked(move |_| {
-                    p.popdown();
-                    snd(Edit::Arm(k, Target::Part(mode)));
-                });
-                menu.append(&b);
-            }
+            let pop = kinds_menu(&every, Target::Part(mode), &send);
             let content = gtk::Box::builder().spacing(6).halign(gtk::Align::Center).build();
             content.append(&gtk::Image::from_icon_name(&mode_icon(mode)));
             content.append(&gtk::Label::builder().label(mode_name(mode)).css_classes(["caption"]).build());
@@ -369,6 +489,8 @@ impl MasksUi {
         mask.append(&pick);
         mask.append(&brush_box);
         let fields: Vec<_> = [
+            (PartField::Grow, gettext("Expand or contract"), 0.0),
+            (PartField::Soft, gettext("Feather"), 0.0),
             (PartField::Low, gettext("Darkest tone"), 60.0),
             (PartField::High, gettext("Brightest tone"), 100.0),
             (PartField::Range, gettext("Range"), 25.0),
@@ -377,7 +499,8 @@ impl MasksUi {
         ]
         .into_iter()
         .map(|(f, label, default)| {
-            let s = slider(label, 0.0, 100.0, default, 0, None, Box::new(move |v| Edit::Field(f, v)));
+            let min = if f == PartField::Grow { -100.0 } else { 0.0 };
+            let s = slider(label, min, 100.0, default, 0, None, Box::new(move |v| Edit::Field(f, v)));
             mask.append(&s.root);
             (f, s)
         })
@@ -451,6 +574,12 @@ impl MasksUi {
             tints,
             tools,
             hint,
+            ai: Default::default(),
+            ai_box,
+            ai_text,
+            ai_bar,
+            ai_get,
+            ai_stop,
             list,
             selected,
             name,
@@ -474,8 +603,36 @@ impl MasksUi {
         ui
     }
 
+    /// The AI masks are up to something else.
+    pub fn set_ai(&self, s: AiMasks) {
+        self.ai.replace(Some(s));
+        self.show_ai();
+    }
+
+    /// Another photo: what was said of the last one is no more; a download goes on.
+    pub fn forget_ai(&self) {
+        self.ai.borrow_mut().take_if(|s| !matches!(s, AiMasks::Downloading(..)));
+        self.show_ai();
+    }
+
+    fn show_ai(&self) {
+        let s = self.ai.borrow();
+        let downloading = matches!(*s, Some(AiMasks::Downloading(..)));
+        let wanted = !rawvibes_core::masks::concepts(&self.canvas.borrow().masks, false).is_empty();
+        let text = s.as_ref().filter(|_| wanted || downloading).and_then(ai_text);
+        self.ai_box.set_visible(text.is_some());
+        self.ai_text.set_markup(&text.unwrap_or_default());
+        self.ai_bar.set_visible(downloading);
+        if let Some(AiMasks::Downloading(_, f)) = *s {
+            self.ai_bar.set_fraction(f as f64);
+        }
+        self.ai_stop.set_visible(downloading);
+        self.ai_get.set_visible(matches!(*s, Some(AiMasks::Missing(_))));
+    }
+
     /// Every control as the masks and the tool in hand are.
     pub fn sync(&self) {
+        self.show_ai();
         self.syncing.set(true);
         let c = self.canvas.borrow();
         let (e, masks) = (&c.editor, &c.masks[..]);

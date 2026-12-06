@@ -1,4 +1,6 @@
-# AI denoise models
+# AI models
+
+## Noise reduction
 
 `rawnind/` holds the RawNIND UtNet2 denoisers RawVibes runs on the GPU
 (`core/src/ai/`): a Bayer variant (packed RGGB in, demosaiced camera RGB
@@ -17,3 +19,18 @@ out) and a linear Rec.2020 variant for other sensors.
   converts it with `tools/convert_rawnind.py` (`make models`) into flat
   f32 weights plus a tensor list. That script, with the sources above, is
   how these files are rebuilt.
+
+## Masks
+
+The networks of the AI masks (`core/src/segment.rs`) are not in this repository or in the packages: the app
+downloads each the first time a mask needs it, into `~/.local/share/rawvibes/models` (`%LOCALAPPDATA%\rawvibes`
+on Windows), and checks its SHA-256. ONNX Runtime (MIT) runs them.
+
+| Network | For | Size | Licence |
+|---|---|---|---|
+| [BiRefNet](https://github.com/ZhengPeng7/BiRefNet) HR matting, [ONNX export](https://huggingface.co/PinkPixel/birefnet-hr-matting-onnx) | Subject, background | 471 MB | MIT |
+| [SAM 3](https://github.com/facebookresearch/sam3), [ONNX export](https://huggingface.co/xuckless/pixl-sam3-onnx) | Sky, people, vegetation and all else | 1.04 GB | [SAM License](sam3/LICENSE) |
+
+`sam3/prompts.bin` is what SAM 3's text encoder makes of the words the masks look for (`WORDS` in
+`core/src/segment.rs`): three tokens of 256 little-endian `f32` each. As a derivative of SAM 3 it is under the
+SAM License in `sam3/LICENSE`, not under RawVibes' GPL; the app reads it as data.

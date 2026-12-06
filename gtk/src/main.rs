@@ -48,7 +48,7 @@ use rawvibes_core::chart::test_chart;
 use rawvibes_core::crop::{self, Crop, PRESETS, Ratio};
 use rawvibes_core::develop::{Camera, Detail, DevPart, Develop, KELVIN, WB_PRESETS};
 use rawvibes_core::export::{self, PhotoFormat};
-use rawvibes_core::gpu::{self, Done, Job, PhotoExport, ThumbBase};
+use rawvibes_core::gpu::{self, AiMasks, Done, Job, PhotoExport, ThumbBase};
 use rawvibes_core::grade::{
     BAND_HUE_RANGE, BAND_HUES, CURVES, Curve, Grade, HUE_HUE, HUE_SAT, LUM_SAT, LUMA, MASTER, Params, Stage,
     neutral_curve,
@@ -788,6 +788,13 @@ impl App {
     }
 
     fn on_mask(&mut self, m: MaskMsg) {
+        if let MaskMsg::Model(get) = m {
+            let missing = match *self.ui.masks.ai.borrow() {
+                Some(AiMasks::Missing(m)) => Some(m),
+                _ => None,
+            };
+            return self.send(missing.filter(|_| get).map_or(Job::StopModel, Job::GetModel));
+        }
         if let MaskMsg::Tab(on) = m {
             self.masks_tab = on;
             let sb = &self.ui.sidebar;
@@ -2546,6 +2553,8 @@ scale.track-temp trough highlight, scale.track-tint trough highlight { backgroun
 .mask-tools .bypassed { opacity: 1; }
 .mask-tool { padding: 8px 2px; border-radius: 9px; }
 .mask-tool:checked { background-color: var(--accent-bg-color); color: var(--accent-fg-color); }
+.mask-more > button { padding: 8px 2px; border-radius: 9px; }
+.mask-ai { margin: 0 6px; padding: 10px; border-radius: 9px; background-color: alpha(currentColor, 0.07); }
 .mask-hint { opacity: 0.75; margin: 0 6px; }
 .mask-list { background: none; padding: 0; }
 .mask-list > row { margin: 1px 0; padding: 0 4px 0 8px; min-height: 36px; border-radius: 8px; }
@@ -4938,7 +4947,8 @@ impl SimpleComponent for App {
                 self.ui.window.set_title(Some(&format!("{} — RawVibes", file_label(&path))));
                 self.zoom = None;
                 self.reset_crop();
-                self.send(Job::SetDecoded(decoded.clone()));
+                self.send(Job::SetDecoded(decoded.clone(), path.clone()));
+                self.ui.masks.forget_ai();
                 self.decoded = Some(decoded);
                 self.path = Some(path);
                 self.develop = Develop::default();
@@ -6212,6 +6222,14 @@ impl App {
                 ui.ai_busy.set_visible(false);
                 ui.ai_msg.set_label(&gettext!("AI noise reduction unavailable: {}", e));
                 ui.ai_msg.set_visible(self.develop.detail.nr_ai);
+            }
+            Done::AiMasks(s) => {
+                let again = matches!(s, AiMasks::Ready | AiMasks::NotFound(_));
+                self.ui.masks.set_ai(s);
+                if again {
+                    (self.sent, self.roll_sent) = (None, None);
+                    self.render();
+                }
             }
             Done::AiProgress(..) | Done::AiReady(_) | Done::AiFailed(..) => {}
             Done::Sampled(c) => match self.camera().and_then(|cam| cam.neutral_for(c)) {

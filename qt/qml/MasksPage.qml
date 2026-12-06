@@ -1,7 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
-import QtQuick.Controls.impl
 import QtQuick.Layouts
 import RawVibes
 
@@ -11,6 +10,7 @@ ColumnLayout {
     id: pg
     readonly property var f: Store.s.masks || ({ list: [], parts: [], brush: {} })
     readonly property var kinds: Store.c.maskKinds || []
+    readonly property var concepts: Store.c.maskAi || []
     readonly property bool has: pg.f.selected !== null && pg.f.selected !== undefined
     // The mask pointed at in the list (the next row's enter may come before this one's leave).
     property int over: -1
@@ -27,32 +27,73 @@ ColumnLayout {
             spacing: 4
             Repeater {
                 model: pg.kinds
-                AbstractButton {
-                    id: tool
+                MaskTool {
                     required property var modelData
-                    Layout.fillWidth: true
-                    Layout.preferredWidth: 1
-                    implicitHeight: 54
-                    hoverEnabled: true
-                    focusPolicy: Qt.StrongFocus
-                    Accessible.name: modelData.tip
-                    ToolTip.visible: hovered; ToolTip.text: modelData.tip; ToolTip.delay: 600
-                    readonly property bool held: pg.f.armedNew === true && pg.f.armed === modelData.key
+                    icon.name: modelData.icon
+                    text: modelData.name
+                    tip: modelData.tip
+                    held: pg.f.armedNew === true && pg.f.armed === modelData.key
                     onClicked: pg.edit({ Arm: [modelData.key, "New"] })
-                    contentItem: IconLabel {
-                        icon.source: "qrc:/icons/" + tool.modelData.icon + "-symbolic.svg"
-                        icon.width: 16; icon.height: 16
-                        icon.color: tool.held ? Theme.accentInk : Theme.text
-                        text: tool.modelData.name; display: AbstractButton.TextUnderIcon; spacing: 4
-                        color: tool.held ? Theme.accentInk : Theme.text
-                        font.pixelSize: Theme.small
-                    }
-                    background: Rectangle {
-                        radius: Theme.radius
-                        color: tool.held ? Theme.accent : (tool.down || tool.hovered ? Theme.line : Theme.raised)
-                        border.color: tool.visualFocus ? Theme.accent : "transparent"
+                }
+            }
+        }
+        // What AI finds, the most asked for at hand.
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 4
+            Repeater {
+                model: pg.concepts.slice(0, Store.c.maskAiMain || 0)
+                MaskTool {
+                    required property var modelData
+                    icon.name: modelData.icon
+                    text: modelData.name
+                    tip: modelData.tip
+                    onClicked: pg.edit({ Arm: [modelData.key, "New"] })
+                }
+            }
+            MaskTool {
+                id: more
+                icon.name: "rawvibes-ai"
+                text: Store.tr("More")
+                tip: Store.tr("More things AI finds in the photo")
+                onClicked: concepts.popup(more, 0, more.height)
+                Menu {
+                    id: concepts
+                    Repeater {
+                        model: pg.concepts.slice(Store.c.maskAiMain || 0)
+                        MenuItem {
+                            required property var modelData
+                            text: modelData.name
+                            icon.source: "qrc:/icons/" + modelData.icon + "-symbolic.svg"; icon.width: 16; icon.height: 16; icon.color: Theme.text
+                            onTriggered: pg.edit({ Arm: [modelData.key, "New"] })
+                        }
                     }
                 }
+            }
+        }
+        // What it is up to: a network to download, the download, the search.
+        Rectangle {
+            id: ai
+            readonly property var s: pg.f.ai || null
+            visible: s !== null
+            Layout.fillWidth: true
+            implicitHeight: aiColumn.implicitHeight + 20
+            radius: Theme.radius
+            color: Theme.raised
+            ColumnLayout {
+                id: aiColumn
+                anchors { left: parent.left; right: parent.right; top: parent.top; margins: 10 }
+                spacing: 8
+                Label {
+                    Layout.fillWidth: true
+                    text: ai.s ? ai.s.text : ""
+                    wrapMode: Text.Wrap; textFormat: Text.StyledText
+                    color: Theme.text; linkColor: Theme.accent; font.pixelSize: Theme.small
+                    onLinkActivated: (link) => Qt.openUrlExternally(link)
+                }
+                ProgressBar { visible: !!ai.s && ai.s.fraction !== null; Layout.fillWidth: true; value: ai.s ? ai.s.fraction || 0 : 0; Accessible.name: Store.tr("Download progress") }
+                Btn { visible: !!ai.s && ai.s.missing; Layout.fillWidth: true; highlighted: true; text: Store.tr("Download"); onClicked: Store.cmd("maskModel", { get: true }) }
+                Btn { visible: !!ai.s && ai.s.fraction !== null; Layout.fillWidth: true; text: Store.tr("Cancel"); onClicked: Store.cmd("maskModel", { get: false }) }
             }
         }
         Caption {

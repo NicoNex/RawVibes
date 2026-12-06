@@ -3,18 +3,21 @@
 # `make arch-qt` builds rawvibes-qt (Qt 6). RAWVIBES_UI picks which (gtk by default).
 _ui=${RAWVIBES_UI:-gtk}
 pkgbase=rawvibes
+# The AI masks run on the CPU with onnxruntime-cpu, far slower.
+_gpu=('onnxruntime-cuda: AI masks on an NVIDIA GPU' 'onnxruntime-rocm: AI masks on an AMD GPU')
 if [[ $_ui == qt ]]; then
   pkgname=rawvibes-qt
   _crate=rawvibes-qt
   pkgdesc="RAW photo editor with color grading, 3D LUT export and HDR preview, GPU accelerated (Qt 6)"
-  depends=('qt6-base' 'qt6-declarative' 'qt6-svg' 'vulkan-icd-loader' 'libjxl')
-  optdepends=('qt6-wayland: native Wayland windows')
+  depends=('qt6-base' 'qt6-declarative' 'qt6-svg' 'vulkan-icd-loader' 'libjxl' 'onnxruntime' 'curl')
+  optdepends=('qt6-wayland: native Wayland windows' "${_gpu[@]}")
   _uideps=('qt6-base' 'qt6-declarative')
 else
   pkgname=rawvibes
   _crate=rawvibes
   pkgdesc="RAW photo editor with color grading and 3D LUT export, GPU accelerated (GTK 4)"
-  depends=('gtk4' 'libadwaita' 'vulkan-icd-loader' 'libjxl')
+  depends=('gtk4' 'libadwaita' 'vulkan-icd-loader' 'libjxl' 'onnxruntime' 'curl')
+  optdepends=("${_gpu[@]}")
   _uideps=('gtk4' 'libadwaita')
 fi
 # Both carry the same translations, icons, lens database and models; the old shared package goes.

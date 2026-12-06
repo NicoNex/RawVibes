@@ -3,10 +3,11 @@
 use rawvibes_core::crop::PRESETS;
 use rawvibes_core::develop::{KELVIN, WB_PRESETS};
 use rawvibes_core::export::PhotoFormat;
+use rawvibes_core::gpu::AiMasks;
 use rawvibes_core::grade::{BAND_HUE_RANGE, BAND_HUES};
 use rawvibes_core::grain::Film;
 use rawvibes_core::lab::{Blend, oklch_to_srgb};
-use rawvibes_core::masks::{Grip, Kind, Mask, Mode, PartField, TINTS, Target};
+use rawvibes_core::masks::{Concept, Grip, Kind, Mask, Mode, PartField, TINTS, Target};
 use rawvibes_core::meta::{self, Exif, Policy, RawMetadata};
 use rawvibes_core::profiles::Profile;
 use rawvibes_core::sidecar::{Label, Meta};
@@ -48,7 +49,9 @@ pub fn constants() -> Value {
         "formatNames": PhotoFormat::ALL.iter().map(|&f| format_label(f)).collect::<Vec<_>>(),
         "policies": policies,
         "policyNames": Policy::ALL.iter().map(|&p| policy_name(p)).collect::<Vec<_>>(),
-        "maskKinds": Kind::ALL.map(|k| json!({ "key": k, "name": kind_name(k), "tip": kind_tip(k), "icon": k.icon() })),
+        "maskKinds": Kind::ALL.map(kind),
+        "maskAi": Concept::ALL.map(|c| kind(Kind::Ai(c))),
+        "maskAiMain": Concept::MAIN,
         "maskModes": Mode::ALL.map(|m| json!({ "key": m, "name": mode_name(m), "icon": m.icon() })),
         "maskTints": TINTS.map(|c| {
             let [r, g, b] = c.map(|v| (v * 255.0).round() as u8);
@@ -254,6 +257,55 @@ fn film_name(f: Film) -> String {
     }
 }
 
+/// What an AI mask finds.
+fn concept_name(c: Concept) -> String {
+    match c {
+        Concept::Sky => gettext("Sky"),
+        Concept::Subject => gettext("Subject"),
+        Concept::Background => gettext("Background"),
+        Concept::People => gettext("People"),
+        Concept::Face => gettext("Faces"),
+        Concept::Skin => gettext("Skin"),
+        Concept::Hair => gettext("Hair"),
+        Concept::Eyes => gettext("Eyes"),
+        Concept::Lips => gettext("Lips"),
+        Concept::Clothes => gettext("Clothes"),
+        Concept::Vegetation => gettext("Vegetation"),
+        Concept::Water => gettext("Water"),
+        Concept::Buildings => gettext("Buildings"),
+        Concept::Mountains => gettext("Mountains"),
+        Concept::Ground => gettext("Ground"),
+        Concept::Animals => gettext("Animals"),
+        Concept::Vehicles => gettext("Vehicles"),
+        Concept::Snow => gettext("Snow"),
+    }
+}
+
+fn concept_names(all: &[Concept]) -> String {
+    all.iter().map(|c| concept_name(*c)).collect::<Vec<_>>().join(", ")
+}
+
+/// What the AI masks are up to, if it needs saying.
+fn ai_text(s: &AiMasks) -> Option<String> {
+    Some(match s {
+        AiMasks::Missing(m) => {
+            let (licence, at) = m.licence();
+            gettext!(
+                "This mask needs the {} network: {} MB to download once, free under the <a href=\"{}\">{}</a>. Photos stay on this computer.",
+                m.name(),
+                m.megabytes(),
+                at,
+                licence
+            )
+        }
+        AiMasks::Downloading(m, _) => gettext!("Downloading {}…", m.name()),
+        AiMasks::Looking(c) => gettext!("Looking for: {}…", concept_names(c)),
+        AiMasks::NotFound(c) => gettext!("Not found in this photo: {}", concept_names(c)),
+        AiMasks::Failed(e) => gettext!("AI masks unavailable: {}", e),
+        AiMasks::Ready => return None,
+    })
+}
+
 fn kind_name(k: Kind) -> String {
     match k {
         Kind::Linear => gettext("Linear"),
@@ -261,6 +313,7 @@ fn kind_name(k: Kind) -> String {
         Kind::Brush => gettext("Brush"),
         Kind::Luminance => gettext("Tones"),
         Kind::Color => gettext("Colour"),
+        Kind::Ai(c) => concept_name(c),
     }
 }
 
@@ -271,6 +324,7 @@ fn kind_tip(k: Kind) -> String {
         Kind::Brush => gettext("Brush: paint where the mask acts"),
         Kind::Luminance => gettext("Tones: acts on the shadows, midtones or highlights"),
         Kind::Color => gettext("Colour: click a colour on the photo to act on it"),
+        Kind::Ai(c) => gettext!("{}: found in the photo by AI", concept_name(c)),
     }
 }
 
@@ -280,6 +334,20 @@ fn mode_name(m: Mode) -> String {
         Mode::Subtract => gettext("Subtract"),
         Mode::Intersect => gettext("Intersect"),
     }
+}
+
+fn kind(k: Kind) -> Value {
+    json!({ "key": k, "name": kind_name(k), "tip": kind_tip(k), "icon": k.icon() })
+}
+
+/// What the AI masks are up to, with the download's progress, or whether there is one to start.
+fn ai(app: &App) -> Option<Value> {
+    let s = app.ai_masks.as_ref()?;
+    let fraction = if let AiMasks::Downloading(_, f) = s { Some(f) } else { None };
+    if fraction.is_none() && rawvibes_core::masks::concepts(&app.grade.masks, false).is_empty() {
+        return None;
+    }
+    Some(json!({ "text": ai_text(s)?, "fraction": fraction, "missing": matches!(s, AiMasks::Missing(_)) }))
 }
 
 /// The Masks tab, and its handles on the canvas in device pixels.
@@ -336,6 +404,8 @@ fn masks(app: &App) -> Value {
         "kind": part.map(|p| p.shape.kind()),
         "low": field(PartField::Low),
         "high": field(PartField::High),
+        "grow": field(PartField::Grow),
+        "soft": field(PartField::Soft),
         "range": field(PartField::Range),
         "feather": field(PartField::Feather),
         "opacity": field(PartField::Opacity),
@@ -348,6 +418,7 @@ fn masks(app: &App) -> Value {
         "brush": { "size": e.brush.size(), "feather": e.brush.feather, "flow": e.brush.flow, "erase": e.brush.erase, "follow": e.brush.follow, "edges": e.brush.edges },
         "grain": selected.map(|f| f.adjust.grain),
         "canvas": canvas,
+        "ai": ai(app),
         "cursor": app.mask_cursor,
     })
 }

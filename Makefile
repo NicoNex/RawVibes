@@ -25,6 +25,21 @@ MODELS_URL := https://github.com/darktable-org/darktable-ai/releases/download/re
 MODELS_SHA := d71b5f1e727c85a359e6f74dca9e2016c9d8fc3e2f7ac3e9b347d80ceca969af
 MODELS     := $(foreach v,bayer linear,models/rawnind/$(v).bin models/rawnind/$(v).json)
 DTMODEL    := target/models/rawdenoise-nind.dtmodel
+# What SAM 3 makes of the AI masks' words, under its own licence.
+SAM3       := models/sam3/prompts.bin models/sam3/LICENSE
+# ONNX Runtime (MIT), which runs the AI masks' networks, for the macOS and Windows bundles: Linux has it as a
+# package. On Windows the DirectML build, for any GPU, with the DirectML it needs.
+ORT        := target/onnxruntime
+ORT_MAC    := onnxruntime-osx-arm64-1.32.0.tgz
+ORT_MAC_URL := https://github.com/microsoft/onnxruntime/releases/download/v1.32.0/$(ORT_MAC)
+ORT_MAC_SHA := 8ddca23f532b9d4fbb279ba9b08dab6c0ac94fdc9aec2eb44a1db7049216c043
+NUGET      := https://api.nuget.org/v3-flatcontainer
+ORT_WIN    := microsoft.ml.onnxruntime.directml.1.24.4.nupkg
+ORT_WIN_URL := $(NUGET)/microsoft.ml.onnxruntime.directml/1.24.4/$(ORT_WIN)
+ORT_WIN_SHA := 57e9f11b73437bef7a309496135d4c1f96b1a8e9ddba60013fa27bfc1d788681
+DML        := microsoft.ai.directml.1.15.4.nupkg
+DML_URL    := $(NUGET)/microsoft.ai.directml/1.15.4/$(DML)
+DML_SHA    := 4e7cb7ddce8cf837a7a75dc029209b520ca0101470fcdf275c1f49736a3615b9
 # macOS: shasum (its sha256sum -c reads no stdin); Linux: sha256sum.
 SHA256     := $(shell command -v shasum >/dev/null && echo shasum -a 256 || echo sha256sum)
 
@@ -105,6 +120,25 @@ $(MODELS) &: $(DTMODEL)
 	unzip -o -q $(DTMODEL) -d target/models
 	python3 tools/convert_rawnind.py target/models/rawdenoise-nind models/rawnind || { rm -rf models/rawnind; exit 1; }
 
+# $(1) downloaded from $(2) and checked against $(3).
+fetch = mkdir -p $(dir $(1)) && curl -LsS --fail -o $(1).part $(2) && \
+	test "$$($(SHA256) $(1).part | cut -d' ' -f1)" = $(3) && mv $(1).part $(1) || { echo "$(1): cannot download"; exit 1; }
+
+$(ORT)/$(ORT_MAC):
+	$(call fetch,$@,$(ORT_MAC_URL),$(ORT_MAC_SHA))
+$(ORT)/$(ORT_WIN):
+	$(call fetch,$@,$(ORT_WIN_URL),$(ORT_WIN_SHA))
+$(ORT)/$(DML):
+	$(call fetch,$@,$(DML_URL),$(DML_SHA))
+
+# ONNX Runtime and its licence into the .app $(1), before it is signed.
+define ort_mac
+	tar xzf $(ORT)/$(ORT_MAC) -C $(ORT)
+	install -d $(1)/Contents/Frameworks $(1)/Contents/share/licenses/onnxruntime
+	install -m755 $(ORT)/$(ORT_MAC:.tgz=)/lib/libonnxruntime.dylib $(1)/Contents/Frameworks/
+	install -m644 $(ORT)/$(ORT_MAC:.tgz=)/LICENSE $(ORT)/$(ORT_MAC:.tgz=)/ThirdPartyNotices.txt $(1)/Contents/share/licenses/onnxruntime/
+endef
+
 # install-gtk and install-qt take the binaries as built (`make release` builds both).
 install: release install-data install-gtk
 
@@ -157,7 +191,7 @@ arch arch-qt:
 APP  := target/RawVibes.app
 BREW  = $(shell brew --prefix)
 PIXBUF = lib/gdk-pixbuf-2.0/2.10.0
-dmg: release models target/RawVibes.icns
+dmg: release models target/RawVibes.icns $(ORT)/$(ORT_MAC)
 	rm -rf $(APP) target/dmg target/$(BIN)-$(VERSION).dmg
 	install -d $(APP)/Contents/MacOS $(APP)/Contents/libs $(APP)/Contents/Resources $(APP)/Contents/share/glib-2.0/schemas
 	install -m755 target/release/$(BIN) $(APP)/Contents/MacOS/$(BIN)-bin
@@ -177,6 +211,7 @@ dmg: release models target/RawVibes.icns
 	yes quit | dylibbundler -of -b -s $(BREW)/lib -d $(APP)/Contents/libs -p @executable_path/../libs/ -x $(APP)/Contents/MacOS/$(BIN)-bin \
 	  $(foreach f,$(wildcard $(BREW)/$(PIXBUF)/loaders/*.so),-x $(APP)/Contents/$(PIXBUF)/loaders/$(notdir $(f)))
 	cp target/RawVibes.icns $(APP)/Contents/Resources/
+	$(call ort_mac,$(APP))
 	# dylibbundler's install_name_tool edits break signatures; arm64 refuses to run unsigned code.
 	codesign --force --deep -s - $(APP)
 	install -d target/dmg
@@ -195,7 +230,7 @@ dmg_image = rm -f "$(3)" && if diskutil image create from --help >/dev/null 2>&1
 # the UI imports, and every other Homebrew library it links. Needs Homebrew qtdeclarative, qtsvg, gettext, jpeg-xl,
 # cmake, nasm, librsvg and lensfun.
 QTAPP := target/RawVibes-Qt.app
-dmg-qt: qt models target/RawVibes.icns
+dmg-qt: qt models target/RawVibes.icns $(ORT)/$(ORT_MAC)
 	rm -rf $(QTAPP) target/dmg-qt target/$(BIN)-qt-$(VERSION).dmg
 	install -d $(QTAPP)/Contents/MacOS $(QTAPP)/Contents/Resources
 	install -m755 target/release/$(BIN)-qt $(QTAPP)/Contents/MacOS/$(BIN)-qt
@@ -203,6 +238,7 @@ dmg-qt: qt models target/RawVibes.icns
 	cp target/RawVibes.icns $(QTAPP)/Contents/Resources/
 	$(call share_data,$(QTAPP)/Contents)
 	macdeployqt $(QTAPP) -qmldir=qt/qml
+	$(call ort_mac,$(QTAPP))
 	codesign --force --deep -s - $(QTAPP)
 	install -d target/dmg-qt
 	cp -R $(QTAPP) target/dmg-qt/
@@ -214,7 +250,7 @@ dmg-qt: qt models target/RawVibes.icns
 # modules, ldd every other UCRT64 DLL (the MinGW runtime, libjxl, libintl…), Inno Setup makes one .exe
 # of it all. The AI models go in models/rawnind first (`make models`).
 WINQT := target/RawVibes-Qt
-setup-qt: qt
+setup-qt: qt $(ORT)/$(ORT_WIN) $(ORT)/$(DML)
 	rm -rf $(WINQT) target/$(BIN)-qt-$(VERSION)-windows-setup.exe
 	install -d $(WINQT)/bin
 	cp target/release/$(BIN)-qt.exe $(WINQT)/bin/
@@ -226,6 +262,12 @@ setup-qt: qt
 	  install -Dm644 "$$p/$$d.dll" $(WINQT)/bin/$$d.dll; done
 	ldd $(WINQT)/bin/*.exe $$(find $(WINQT)/bin -name '*.dll') | awk '$$3 ~ /^\/ucrt64\// {print $$3}' \
 	  | sort -u | xargs -r cp -n -t $(WINQT)/bin
+	# Extracted, not in the ldd above: opened when an AI mask is first made.
+	unzip -o -q -j $(ORT)/$(ORT_WIN) 'runtimes/win-x64/native/*.dll' -d $(WINQT)/bin
+	unzip -o -q -j $(ORT)/$(DML) bin/x64-win/DirectML.dll -d $(WINQT)/bin
+	install -d $(WINQT)/licenses/onnxruntime $(WINQT)/licenses/directml
+	unzip -o -q -j $(ORT)/$(ORT_WIN) LICENSE ThirdPartyNotices.txt -d $(WINQT)/licenses/onnxruntime
+	unzip -o -q -j $(ORT)/$(DML) LICENSE.txt ThirdPartyNotices.txt -d $(WINQT)/licenses/directml
 	$(call share_data,$(WINQT))
 	install -m644 LICENSE $(WINQT)/LICENSE.txt
 	VERSION=$(VERSION) "$$(ls -d /c/Program\ Files*/Inno\ Setup*/ISCC.exe | tail -n1)" packaging/windows/setup.iss
@@ -236,7 +278,7 @@ plist = sed -e 's/@VERSION@/$(VERSION)/g' -e 's/@NAME@/$(1)/g' -e 's/@ID@/$(2)/g
 # What both interfaces read, into a bundle's share/ under $(1): the AI models (when fetched),
 # the translations and the lens database.
 define share_data
-	for f in $(MODELS) models/README.md; do [ -f $$f ] || continue; install -d $(1)/share/$(BIN)/$$(dirname $$f) && \
+	for f in $(MODELS) $(SAM3) models/README.md; do [ -f $$f ] || continue; install -d $(1)/share/$(BIN)/$$(dirname $$f) && \
 	  install -m644 $$f $(1)/share/$(BIN)/$$f; done
 	for l in $(LINGUAS); do install -d $(1)/share/locale/$$l/LC_MESSAGES && \
 	  install -m644 target/locale/$$l/LC_MESSAGES/$(BIN).mo $(1)/share/locale/$$l/LC_MESSAGES/; done

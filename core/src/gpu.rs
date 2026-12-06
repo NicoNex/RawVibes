@@ -12,12 +12,15 @@ use crate::export::{self, Exported, PhotoFormat};
 use crate::grade::{CURVE_RES, CURVES, Grade, Params};
 use crate::lab::{self, Blend, Layer, Source, Stack};
 use crate::lut::{Format, Lut3d};
-use crate::masks::{BRUSH_RES, Guide, LocalDetail, Mask, Shape, details, need_guide, pack};
+use crate::masks::{
+    BRUSH_RES, Concept, Guide, LocalDetail, MAX, Mask, Raster, Shape, concepts, details, need_guide, pack,
+};
 use crate::matching::{self, Match};
 use crate::photo::{Decoded, Photo, RAW_SMALL, THUMB_MAX};
 use crate::profiles::Profile;
 use crate::raw::{GpuRaw, RawData};
 use crate::scopes::Scopes;
+use crate::segment::{self, Model, Segment};
 use crate::view::{Pyramid, Region};
 
 pub struct Gpu {
@@ -87,16 +90,23 @@ pub struct GpuPhoto {
     pub(crate) scene: std::cell::Cell<bool>,
     /// The same RAW developed with the details its masks ask for, one after the other, and which those are.
     alts: std::cell::RefCell<Option<(wgpu::Buffer, Vec<LocalDetail>)>>,
-    /// What its masks' brushes follow the edges of.
-    guide: std::cell::RefCell<Option<Arc<Guide>>>,
+    /// What its masks need of the photo.
+    seen: std::cell::RefCell<Seen>,
     pub(crate) width: u32,
     pub(crate) height: u32,
+}
+
+/// What masks need of a photo: what brushes follow the edges of, and where the concepts they ask for are.
+#[derive(Clone, Default)]
+struct Seen {
+    guide: Option<Arc<Guide>>,
+    segments: Vec<(Concept, Arc<Segment>)>,
 }
 
 /// Brush rasters, one after the other in `buf`; the one unused longest gives its place to the next.
 #[derive(Default)]
 struct Brushes {
-    layers: Vec<crate::masks::Raster>,
+    layers: Vec<Raster>,
     buf: Option<wgpu::Buffer>,
     renders: u64,
 }
@@ -304,7 +314,7 @@ impl Gpu {
                 hdr: Default::default(),
                 scene: Default::default(),
                 alts: Default::default(),
-                guide: Default::default(),
+                seen: Default::default(),
                 width: w,
                 height: h,
             });
@@ -392,31 +402,29 @@ impl Gpu {
     }
 
     /// The masks for `grade.wgsl`, and their brush rasters.
-    fn mask_buffers(
-        &self,
-        masks: &[Mask],
-        developed: &[LocalDetail],
-        guide: Option<&Guide>,
-    ) -> (wgpu::Buffer, wgpu::Buffer) {
+    fn mask_buffers(&self, masks: &[Mask], developed: &[LocalDetail], seen: &Seen) -> (wgpu::Buffer, wgpu::Buffer) {
         const LAYER: u64 = (BRUSH_RES * BRUSH_RES) as u64;
         let b = &mut *self.brushes.borrow_mut();
-        let strokes = || {
-            masks.iter().flat_map(|f| &f.parts).filter_map(|p| match &p.shape {
-                Shape::Brush { strokes } => Some(&strokes[..]),
-                _ => None,
-            })
+        let guide = seen.guide.as_deref();
+        let segment = |c: Concept| seen.segments.iter().find(|s| s.0 == c).map(|s| &*s.1);
+        let shapes = || masks.iter().take(MAX).flat_map(|f| &f.parts).map(|p| &p.shape).filter(|s| s.is_raster());
+        let holds = |l: &Raster, s: &Shape| match s {
+            Shape::Brush { strokes } => l.holds(strokes, guide),
+            Shape::Ai { what, grow, feather } => segment(*what).is_some_and(|s| l.holds_segment(s.id, *grow, *feather)),
+            _ => false,
         };
-        // Where each brush goes: where it is, where it was being painted, a place no other needs, a new one.
-        let mut places: Vec<Option<usize>> =
-            strokes().map(|s| b.layers.iter().position(|l| l.holds(s, guide))).collect();
-        for (i, s) in strokes().enumerate() {
-            if places[i].is_some() {
+        // Where each raster goes: where it is, where it was being painted, a place no other needs, a new one.
+        // Nowhere for a concept still being looked for.
+        let mut places: Vec<Option<usize>> = shapes().map(|s| b.layers.iter().position(|l| holds(l, s))).collect();
+        for (i, s) in shapes().enumerate() {
+            if places[i].is_some() || matches!(s, Shape::Ai { what, .. } if segment(*what).is_none()) {
                 continue;
             }
             let free = |n: &usize| !places.contains(&Some(*n));
             let oldest = (0..b.layers.len()).filter(free).min_by_key(|&n| b.layers[n].used);
             let spare = oldest.filter(|_| b.layers.len() >= BRUSH_LAYERS);
-            let place = (0..b.layers.len()).filter(free).find(|&n| b.layers[n].continues(s, guide)).or(spare);
+            let continues = |l: &Raster| matches!(s, Shape::Brush { strokes } if l.continues(strokes, guide));
+            let place = (0..b.layers.len()).filter(free).find(|&n| continues(&b.layers[n])).or(spare);
             let place = place.unwrap_or_else(|| {
                 let mut enc = self.device.create_command_encoder(&Default::default());
                 let usage = wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::COPY_SRC;
@@ -429,14 +437,20 @@ impl Gpu {
                 b.layers.push(Default::default());
                 b.layers.len() - 1
             });
-            let pixels = b.layers[place].paint(s, guide);
+            let pixels = match s {
+                Shape::Ai { what, grow, feather } => {
+                    let s = segment(*what).expect("checked above");
+                    b.layers[place].outline(s, *grow, *feather)
+                }
+                Shape::Brush { strokes } => b.layers[place].paint(strokes, guide),
+                _ => unreachable!("not a raster"),
+            };
             self.queue.write_buffer(b.buf.as_ref().expect("made with its layer"), LAYER * place as u64, &pixels);
             places[i] = Some(place);
         }
         b.renders += 1;
         places.iter().flatten().for_each(|&n| b.layers[n].used = b.renders);
-        let mut places = places.into_iter();
-        let packed = pack(masks, developed, |_| places.next().flatten().expect("placed above"));
+        let packed = pack(masks, developed, &places);
         (self.storage(bytemuck::cast_slice(&packed)), b.buf.clone().unwrap_or_else(|| self.no_lut.clone()))
     }
 
@@ -562,7 +576,7 @@ impl Gpu {
         let alts = photo.alts.borrow();
         let buffers = masked.then(|| {
             let developed = alts.as_ref().map_or(&[][..], |a| &a.1);
-            self.mask_buffers(&grade.masks, developed, photo.guide.borrow().as_deref())
+            self.mask_buffers(&grade.masks, developed, &photo.seen.borrow())
         });
         if let Some((masks, brushes)) = &buffers {
             entries.extend([(7, masks), (8, brushes), (9, alts.as_ref().map_or(&self.no_lut, |a| &a.0))]);
@@ -649,8 +663,11 @@ fn after(base: &Lut3d, lut: &Lut3d) -> Lut3d {
 }
 
 pub enum Job {
-    /// The photo opened: what brushes that follow edges look at.
-    SetDecoded(Decoded),
+    /// The photo opened and its file: what brushes that follow edges and AI masks look at.
+    SetDecoded(Decoded, PathBuf),
+    /// Downloads the network of some AI masks, or stops doing it; answered by `Done::AiMasks`.
+    GetModel(Model),
+    StopModel,
     SetPhoto(Arc<Photo>),
     /// A RAW to develop on the GPU from now on (replaces the previous one);
     /// answered by `Done::RawLoaded` with the same generation.
@@ -841,6 +858,68 @@ pub enum Done {
     AiProgress(u64, f32),
     AiReady(u64),
     AiFailed(u64, String),
+    AiMasks(AiMasks),
+}
+
+/// What the AI masks are up to.
+#[derive(Debug)]
+pub enum AiMasks {
+    /// The photo's masks need a network that is not here.
+    Missing(Model),
+    Downloading(Model, f32),
+    /// Looking for these.
+    Looking(Vec<Concept>),
+    /// Done, or stopped: render again.
+    Ready,
+    /// As `Ready`; but these are not in the photo.
+    NotFound(Vec<Concept>),
+    Failed(String),
+}
+
+/// The concepts looked for in a photo.
+#[derive(Clone)]
+struct Look {
+    decoded: Decoded,
+    path: PathBuf,
+    geometry: crate::develop::Detail,
+    concepts: Vec<Concept>,
+}
+
+impl Look {
+    /// What it finds in `photo`; a network that panics has failed.
+    fn run(&self, photo: &Photo) -> segment::Found {
+        let look = || segment::look(photo, &self.path, &self.geometry, &self.concepts);
+        catch_unwind(AssertUnwindSafe(look)).unwrap_or_else(|_| Err("the network failed".into()))
+    }
+}
+
+/// A network being downloaded: the fraction done, then how it ended. Dropped, it stops.
+struct Download {
+    model: Model,
+    said: mpsc::Receiver<Result<f32, Result<(), String>>>,
+    cancel: Arc<AtomicBool>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+impl Download {
+    fn start(model: Model) -> Self {
+        let (tx, said) = mpsc::channel();
+        let cancel = Arc::new(AtomicBool::new(false));
+        let stop = cancel.clone();
+        let thread = std::thread::spawn(move || {
+            let end = segment::download(model, &stop, |f| drop(tx.send(Ok(f))));
+            let _ = tx.send(Err(end));
+        });
+        Self { model, said, cancel, thread: Some(thread) }
+    }
+}
+
+impl Drop for Download {
+    fn drop(&mut self) {
+        // Waited for: the app may be quitting, and `curl` would go on without it.
+        self.cancel.store(true, Ordering::Relaxed);
+        let _ = self.thread.take().map(|t| t.join());
+    }
 }
 
 /// A filmstrip photo on the GPU and the grade its frame was last rendered with.
@@ -864,9 +943,16 @@ struct Worker {
     /// The CA-corrected data, computed once per photo (`None` inside: not a Bayer RAW).
     ca_data: Option<Option<Arc<RawData>>>,
     /// The photo open, the detail it is shown with, and what brushes follow of it.
-    decoded: Option<Decoded>,
+    decoded: Option<(Decoded, PathBuf)>,
     detail: crate::develop::Detail,
     guide: Option<(Decoded, crate::develop::Detail, Arc<Guide>)>,
+    /// The concepts found in the photo open, and with which geometry; `None`: it failed.
+    segments: Vec<(Concept, crate::develop::Detail, Option<Arc<Segment>>)>,
+    /// The networks the front-end was told it needs.
+    told: Vec<Model>,
+    /// The concepts being looked for, and the network being downloaded.
+    looking: Option<(Look, mpsc::Receiver<segment::Found>)>,
+    downloading: Option<Download>,
     /// The whole (cropped) uploaded photo — a raster or the test chart — and its pixels.
     fit: Option<GpuPhoto>,
     source: Option<Arc<Photo>>,
@@ -1178,10 +1264,143 @@ impl Worker {
         Some(guide)
     }
 
-    /// [`Worker::guide`] for the photo open.
-    fn shown_guide(&mut self, gpu: &Gpu, masks: &[Mask]) -> Option<Arc<Guide>> {
+    /// What `masks` need of the photo open. Concepts not looked for yet are from now on.
+    fn seen(&mut self, gpu: &Gpu, masks: &[Mask], notify: &impl Fn(Done)) -> Seen {
+        let Some((decoded, path)) = self.decoded.clone() else { return Seen::default() };
         let detail = self.detail;
-        self.decoded.clone().and_then(|d| self.guide(gpu, masks, &d, &detail))
+        let guide = self.guide(gpu, masks, &decoded, &detail);
+        let geometry = detail.geometry();
+        let mut concepts = concepts(masks, false);
+        let wanted = concepts.clone();
+        concepts.retain(|c| !self.segments.iter().any(|s| (s.0, s.1) == (*c, geometry)));
+        concepts.retain(|&c| match segment::read_cache(&path, decoded.size(), &geometry, c) {
+            Some(found) => {
+                self.set_segment(c, geometry, Some(Arc::new(found)));
+                false
+            }
+            None => true,
+        });
+        concepts.retain(|c| {
+            let model = Model::of(*c);
+            if !model.ready() && !self.told.contains(&model) {
+                self.told.push(model);
+                notify(Done::AiMasks(AiMasks::Missing(model)));
+            }
+            model.ready()
+        });
+        if !concepts.is_empty()
+            && self.looking.is_none()
+            && let Some(photo) = self.reference(gpu, &decoded, &geometry, segment::look_size(decoded.size()))
+        {
+            notify(Done::AiMasks(AiMasks::Looking(concepts.clone())));
+            let look = Look { decoded, path, geometry, concepts };
+            let (tx, rx) = mpsc::channel();
+            let thread = look.clone();
+            std::thread::spawn(move || tx.send(thread.run(&photo)));
+            self.looking = Some((look, rx));
+        }
+        // While one is looked for again as the lens correction moved it: where it was.
+        let all = self.segments.iter().filter(|s| wanted.contains(&s.0));
+        let segments = all.filter_map(|(c, _, s)| Some((*c, s.clone()?))).collect();
+        Seen { guide, segments }
+    }
+
+    fn set_segment(&mut self, c: Concept, geometry: crate::develop::Detail, s: Option<Arc<Segment>>) {
+        self.segments.retain(|s| s.0 != c);
+        self.segments.push((c, geometry, s));
+    }
+
+    /// What the threads of the AI masks have to say; true while there are any.
+    fn hear(&mut self, notify: &impl Fn(Done)) -> bool {
+        if let Some(found) = self.looking.as_ref().and_then(|l| l.1.try_recv().ok()) {
+            self.looked(found, notify);
+        }
+        let said = self.downloading.as_ref().and_then(|d| Some((d.model, d.said.try_iter().last()?)));
+        match said {
+            Some((model, Ok(f))) => notify(Done::AiMasks(AiMasks::Downloading(model, f))),
+            Some((_, Err(end))) => {
+                self.downloading = None;
+                self.told.clear();
+                notify(Done::AiMasks(match end {
+                    // Empty: stopped by the user. The render asked for says what is still missing.
+                    Err(e) if !e.is_empty() => AiMasks::Failed(e),
+                    _ => AiMasks::Ready,
+                }));
+            }
+            None => {}
+        }
+        self.looking.is_some() || self.downloading.is_some()
+    }
+
+    /// The concepts being looked for were `found`, or not.
+    fn looked(&mut self, found: segment::Found, notify: &impl Fn(Done)) {
+        let Some((look, _)) = self.looking.take() else { return };
+        // The filmstrip shows them too, and a network still missing is said again.
+        let stale = |f: &mut RollFrame| f.last.take_if(|l| !concepts(&l.0.masks, true).is_empty());
+        self.roll.1.iter_mut().for_each(|f| drop(stale(f)));
+        self.told.clear();
+        // Of a photo closed since: in the cache, for when it is opened again.
+        if !self.decoded.as_ref().is_some_and(|d| d.0.is(&look.decoded)) {
+            return notify(Done::AiMasks(AiMasks::Ready));
+        }
+        let say = match found {
+            Ok(found) => {
+                let none: Vec<_> = found.iter().filter(|f| !f.1.found()).map(|f| f.0).collect();
+                found.into_iter().for_each(|(c, s)| self.set_segment(c, look.geometry, Some(Arc::new(s))));
+                if none.is_empty() { AiMasks::Ready } else { AiMasks::NotFound(none) }
+            }
+            Err(e) => {
+                look.concepts.iter().for_each(|c| self.set_segment(*c, look.geometry, None));
+                AiMasks::Failed(e)
+            }
+        };
+        notify(Done::AiMasks(say));
+    }
+
+    /// The concepts `e`'s masks need, looked for now if they were not yet.
+    fn export_segments(
+        &mut self,
+        gpu: &Gpu,
+        e: &PhotoExport,
+        notify: &impl Fn(Done),
+    ) -> Result<Vec<(Concept, Arc<Segment>)>, String> {
+        let wanted = concepts(&e.grade.masks, true);
+        if wanted.is_empty() {
+            return Ok(Vec::new());
+        }
+        // Being looked for already.
+        if let Some((look, rx)) = &self.looking
+            && look.decoded.is(&e.decoded)
+            && let Ok(found) = rx.recv()
+        {
+            self.looked(found, notify);
+        }
+        let (geometry, size) = (e.develop.detail.geometry(), e.decoded.size());
+        let shown = self.decoded.as_ref().is_some_and(|d| d.0.is(&e.decoded));
+        let (mut out, mut missing) = (Vec::new(), Vec::new());
+        for c in wanted {
+            let had = self.segments.iter().find(|s| shown && (s.0, s.1) == (c, geometry)).and_then(|s| s.2.clone());
+            match had.or_else(|| segment::read_cache(&e.source, size, &geometry, c).map(Arc::new)) {
+                Some(s) => out.push((c, s)),
+                None if !Model::of(c).ready() => {
+                    return Err(format!("its AI masks need {}: download it in the Masks tab", Model::of(c).name()));
+                }
+                None => missing.push(c),
+            }
+        }
+        if !missing.is_empty() {
+            let look_size = segment::look_size(size);
+            let photo = self.reference(gpu, &e.decoded, &geometry, look_size).ok_or("the photo is not loaded")?;
+            let found = segment::look(&photo, &e.source, &geometry, &missing)?;
+            out.extend(found.into_iter().map(|(c, s)| (c, Arc::new(s))));
+        }
+        Ok(out)
+    }
+
+    /// What `e`'s masks need of its photo.
+    fn export_seen(&mut self, gpu: &Gpu, e: &PhotoExport, notify: &impl Fn(Done)) -> Result<Seen, String> {
+        let guide = self.guide(gpu, &e.grade.masks, &e.decoded, &e.develop.detail);
+        Ok(Seen { guide, segments: self.export_segments(gpu, e, notify)? })
     }
 
     /// Frees the previews' working buffers: the next develop makes them again.
@@ -1238,20 +1457,18 @@ impl Worker {
             }
         }
         let (w, h) = Decoded::fit_size(&e.crop, u32::MAX);
-        let mut guide =
-            || catch_unwind(AssertUnwindSafe(|| self.guide(gpu, &e.grade.masks, &e.decoded, &e.develop.detail)));
-        let guide = match guide() {
-            Ok(g) => g,
+        let seen = match catch_unwind(AssertUnwindSafe(|| self.export_seen(gpu, e, notify))) {
+            Ok(seen) => seen?,
             Err(p) if out_of_memory(&*p) => {
                 gpu.recover();
                 self.trim();
-                self.guide(gpu, &e.grade.masks, &e.decoded, &e.develop.detail)
+                self.export_seen(gpu, e, notify)?
             }
             Err(p) => resume_unwind(p),
         };
-        // Rows developed past a strip's own: brushes that follow edges read around each pixel.
-        let around =
-            if guide.is_some() { e.decoded.size().0.max(e.decoded.size().1) * 2 / BRUSH_RES as u32 + 2 } else { 0 };
+        // Rows developed past a strip's own: rasters refined along the photo's edges read around each pixel.
+        let refined = seen.guide.is_some() || !seen.segments.is_empty();
+        let around = if refined { e.decoded.size().0.max(e.decoded.size().1) * 2 / BRUSH_RES as u32 + 2 } else { 0 };
         let look = (!e.look.layers.is_empty())
             .then(|| gpu.upload_lut(&lab::compose(&e.look, EXPORT_LOOK, &|g| self.bake_cached(gpu, g))));
         let limits = gpu.device.limits();
@@ -1302,7 +1519,7 @@ impl Worker {
                     grade.params.hdr_stops = 0.0;
                 }
                 let photo = slot.as_ref().expect("developed above");
-                photo.guide.replace(guide.clone());
+                photo.seen.replace(seen.clone());
                 let (mut rgb, mut gain) = (Vec::new(), Vec::new());
                 gpu.render16(photo, &grade, look.as_ref(), &mut rgb, &mut gain);
                 let own = ((y0 - top) * w) as usize..((y1 - top) * w) as usize;
@@ -1340,7 +1557,20 @@ impl Worker {
 
     fn handle(&mut self, gpu: &Gpu, job: Job, notify: &impl Fn(Done)) {
         match job {
-            Job::SetDecoded(d) => (self.decoded, self.guide) = (Some(d), None),
+            Job::SetDecoded(d, path) => {
+                (self.decoded, self.guide) = (Some((d, path)), None);
+                self.segments.clear();
+                self.told.clear();
+            }
+            Job::GetModel(model) => {
+                notify(Done::AiMasks(AiMasks::Downloading(model, 0.0)));
+                self.downloading.get_or_insert_with(|| Download::start(model));
+            }
+            Job::StopModel => {
+                if let Some(d) = &self.downloading {
+                    d.cancel.store(true, Ordering::Relaxed);
+                }
+            }
             Job::SetPhoto(p) => {
                 // Always back to the whole photo; same pixels (e.g. only the input
                 // profile changed, or a zoom-out): keep the upload.
@@ -1419,9 +1649,9 @@ impl Worker {
                 });
             }
             Job::Render(grade, split) => {
-                let guide = self.shown_guide(gpu, &grade.masks);
+                let seen = self.seen(gpu, &grade.masks, notify);
                 let Some(ph) = self.shown() else { return };
-                ph.guide.replace(guide);
+                ph.seen.replace(seen);
                 // shortcut: the scopes read the SDR rendition; give them a stops scale above SDR white for HDR.
                 let (rgba, hdr) = if grade.params.hdr_stops > 0.0 {
                     let (rgba, hdr) = gpu.render_hdr(ph, &grade, self.look.as_ref(), split);
@@ -1448,7 +1678,7 @@ impl Worker {
                 self.roll = (generation, roll);
             }
             Job::RenderRoll(grades, active) => {
-                let shown = active.and_then(|i| self.shown_guide(gpu, &grades.get(i)?.masks));
+                let shown = active.and_then(|i| Some(self.seen(gpu, &grades.get(i)?.masks, notify)));
                 let generation = self.roll.0;
                 for ((index, f), grade) in self.roll.1.iter_mut().enumerate().zip(grades) {
                     // shortcut: other photos' looks are not loaded, so their frames show the grade only.
@@ -1457,17 +1687,19 @@ impl Worker {
                     if f.last.as_ref() != Some(&key) {
                         let ph = &f.gpu;
                         // The open photo's own, its rasters already made; the others' from what the strip has of them.
-                        let guide = shown.clone().filter(|_| active == Some(index));
-                        ph.guide.replace(guide.or_else(|| {
-                            need_guide(&key.0.masks).then(|| {
+                        let seen = shown.clone().filter(|_| active == Some(index));
+                        ph.seen.replace(seen.unwrap_or_else(|| {
+                            // shortcut: concepts are not looked for in them, so their masks wait until they are opened.
+                            let guide = need_guide(&key.0.masks).then(|| {
                                 let (w, h) = Guide::size((ph.width, ph.height));
                                 let large = Pyramid::new((*f.photo).clone());
                                 let region = Region::whole(ph.width, ph.height);
                                 Arc::new(Guide::new(&large.resample(&region, w, h), Profile::Standard))
-                            })
+                            });
+                            Seen { guide, segments: Vec::new() }
                         }));
                         let rgba = gpu.render(ph, &key.0, look, 0.0);
-                        ph.guide.take();
+                        ph.seen.take();
                         notify(Done::RollFrame { generation, index, width: ph.width, height: ph.height, rgba });
                         f.last = Some(key);
                     }
@@ -1506,9 +1738,9 @@ impl Worker {
                 notify(Done::PhotoExported(r));
             }
             Job::ExportFrame(grade) => {
-                let guide = self.shown_guide(gpu, &grade.masks);
+                let seen = self.seen(gpu, &grade.masks, notify);
                 let Some(ph) = self.whole() else { return };
-                ph.guide.replace(guide);
+                ph.seen.replace(seen);
                 let (mut rgb, mut gains) = (Vec::new(), Vec::new());
                 gpu.render16(ph, &grade, self.look.as_ref(), &mut rgb, &mut gains);
                 let headroom = grade.params.hdr_stops;
@@ -1537,7 +1769,7 @@ pub fn spawn(notify: impl Fn(Done) + Send + 'static) -> (mpsc::Sender<Job>, std:
                 Err(e) => return notify(Done::Failed(e)),
             };
             let mut worker = Worker::default();
-            let (mut thumbs_left, mut ai_left, mut failures) = (false, false, 0);
+            let (mut thumbs_left, mut ai_left, mut listening, mut failures) = (false, false, false, 0);
             loop {
                 // Block for work only when no thumbnail pass or AI run is pending.
                 let first = if thumbs_left || ai_left {
@@ -1545,6 +1777,12 @@ pub fn spawn(notify: impl Fn(Done) + Send + 'static) -> (mpsc::Sender<Job>, std:
                         Ok(job) => Some(job),
                         Err(mpsc::TryRecvError::Empty) => None,
                         Err(mpsc::TryRecvError::Disconnected) => return,
+                    }
+                } else if listening {
+                    match rx.recv_timeout(std::time::Duration::from_millis(100)) {
+                        Ok(job) => Some(job),
+                        Err(mpsc::RecvTimeoutError::Timeout) => None,
+                        Err(mpsc::RecvTimeoutError::Disconnected) => return,
                     }
                 } else {
                     match rx.recv() {
@@ -1565,6 +1803,7 @@ pub fn spawn(notify: impl Fn(Done) + Send + 'static) -> (mpsc::Sender<Job>, std:
                     batch.into_iter().for_each(|job| worker.handle(&gpu, job, &notify));
                     thumbs_left = worker.gallery_step(&gpu, &notify);
                     ai_left = worker.ai_step(&gpu, &notify);
+                    listening = worker.hear(&notify);
                 }));
                 match ok {
                     Ok(()) => failures = 0,
@@ -1572,6 +1811,9 @@ pub fn spawn(notify: impl Fn(Done) + Send + 'static) -> (mpsc::Sender<Job>, std:
                         failures += 1;
                         if failures >= 3 {
                             return notify(Done::Failed("GPU error, restart the application".into()));
+                        }
+                        if worker.downloading.is_some() {
+                            notify(Done::AiMasks(AiMasks::Ready)); // it stops
                         }
                         worker = Worker::default();
                         // The device itself may be lost (Windows resets one that hangs): a new one.
@@ -1581,7 +1823,7 @@ pub fn spawn(notify: impl Fn(Done) + Send + 'static) -> (mpsc::Sender<Job>, std:
                             g.low_memory.set(low || g.low_memory.get());
                             gpu = g;
                         }
-                        (thumbs_left, ai_left) = (false, false);
+                        (thumbs_left, ai_left, listening) = (false, false, false);
                         notify(Done::Failed(format!(
                             "GPU job failed ({}): open the photo again",
                             panic_text(&*e).unwrap_or("unknown error")
@@ -2135,6 +2377,32 @@ mod tests {
         let px = gpu.render(&photo, &g, None, 0.0);
         let rgb = |x: usize| &px[(16 * 64 + x) * 4..][..3];
         assert!(rgb(48)[0] > rgb(48)[1] + 80 && rgb(16) == [128; 3]);
+    }
+
+    /// A mask of a concept does nothing until it is found, not even inverted, and leaves the others alone.
+    #[test]
+    fn concepts_wait_to_be_found() {
+        let Ok(gpu) = Gpu::new() else { return eprintln!("no GPU, skipped") };
+        let photo = gpu.upload(&grey(64, 32));
+        let sky = Shape::Ai { what: Concept::Sky, grow: 0.0, feather: 0.0 };
+        let stroke = crate::masks::Stroke {
+            points: vec![[0.75, 0.25]],
+            radius: 0.1,
+            feather: 0.0,
+            flow: 100.0,
+            erase: false,
+            edges: 0.0,
+        };
+        let mut masks = vec![Mask::new(sky), Mask::new(Shape::Brush { strokes: vec![stroke] })];
+        masks.iter_mut().for_each(|m| m.adjust.exposure = 1.0);
+        masks[0].parts[0].invert = true;
+        let g = Grade { masks, ..Default::default() };
+        let at = |x: usize| gpu.render(&photo, &g, None, 0.0)[(16 * 64 + x) * 4];
+        assert_eq!(at(16), 128);
+        assert!(at(48) > 160);
+        // Found nowhere: all of the photo is not it.
+        photo.seen.borrow_mut().segments = vec![(Concept::Sky, Arc::new(Segment::empty((64, 32))))];
+        assert!(at(16) > 160);
     }
 
     /// Every control and curve of a mask over the whole photo does what the grade's own does.

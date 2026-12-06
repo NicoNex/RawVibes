@@ -1,0 +1,766 @@
+//! AI masks: what in a photo is sky, the subject, a person, … Two networks, run by the ONNX Runtime of the
+//! system (or next to the app) on whatever it can use, downloaded when first asked for:
+//!
+//! - the subject: BiRefNet HR matting (Zheng et al. 2024), an alpha matte at 2048 × 2048;
+//! - all else: SAM 3 (Meta 2025), by words. It sees 1008 × 1008 pixels and draws 288 × 288, so it looks at the
+//!   whole photo, then closer at the tiles the outline crosses.
+
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::time::Duration;
+
+use ort::environment::Environment;
+use ort::session::Session;
+use ort::value::{DynValue, Tensor};
+use rayon::prelude::*;
+use sha2::{Digest, Sha256};
+
+use crate::develop::Detail;
+use crate::masks::{BRUSH_RES, Concept, Guide, unlike, with_long_side};
+use crate::photo::Photo;
+use crate::profiles::Profile;
+use crate::view::{Pyramid, Region};
+
+/// What a concept covers of a photo: a byte a pixel of the brush raster.
+pub struct Segment {
+    /// Told apart by it.
+    pub id: u64,
+    /// Of the photo, in the raster's top left corner.
+    pub size: (usize, usize),
+    pub px: Vec<u8>,
+}
+
+impl Segment {
+    /// Of nothing in a photo of `size`.
+    #[cfg(test)]
+    pub(crate) fn empty(size: (u32, u32)) -> Self {
+        Self::new(vec![0; BRUSH_RES * BRUSH_RES], size)
+    }
+
+    fn new(px: Vec<u8>, photo: (u32, u32)) -> Self {
+        static IDS: AtomicU64 = AtomicU64::new(1);
+        let (w, h) = Guide::size(photo);
+        Self { id: IDS.fetch_add(1, Ordering::Relaxed), size: (w as usize, h as usize), px }
+    }
+
+    /// It covers something to speak of.
+    pub(crate) fn found(&self) -> bool {
+        self.px.par_iter().filter(|v| **v > 127).count() > 64
+    }
+}
+
+// ------------------------------------------------------------------ models
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Model {
+    BiRefNet,
+    Sam3,
+}
+
+struct File {
+    name: &'static str,
+    url: &'static str,
+    size: u64,
+    sha256: &'static str,
+}
+
+const BIREFNET: [File; 1] = [File {
+    name: "birefnet-hr-matting.onnx",
+    url: "https://huggingface.co/PinkPixel/birefnet-hr-matting-onnx/resolve/792518b9d4dfe9793891712677de25e554f948c6/model_fp16.onnx",
+    size: 471_320_622,
+    sha256: "c0216070c15542b7197bcf13eb3ea07af0fc5595c591037b7c9766c3cc6470f0",
+}];
+
+const SAM3: [File; 2] = [
+    File {
+        name: "sam3-encoder.onnx",
+        url: "https://huggingface.co/xuckless/pixl-sam3-onnx/resolve/cca349774d14ab6913245305e64d2d9c0817126e/sam3_image_encoder_fp16.onnx",
+        size: 908_717_454,
+        sha256: "709e68c56ba6c1e40c0cfa3381b06b29fc358b1281c706e02c1ff45d71dead8c",
+    },
+    File {
+        name: "sam3-decoder.onnx",
+        url: "https://huggingface.co/xuckless/pixl-sam3-onnx/resolve/cca349774d14ab6913245305e64d2d9c0817126e/sam3_decoder.onnx",
+        size: 129_868_227,
+        sha256: "f6749e7b7a558ab3b16b0ba75075ebe7086003d86d129f8fa831dea727f01a28",
+    },
+];
+
+impl Model {
+    pub fn of(c: Concept) -> Self {
+        if matches!(c, Concept::Subject | Concept::Background) { Model::BiRefNet } else { Model::Sam3 }
+    }
+
+    fn files(self) -> &'static [File] {
+        match self {
+            Model::BiRefNet => &BIREFNET,
+            Model::Sam3 => &SAM3,
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Model::BiRefNet => "BiRefNet",
+            Model::Sam3 => "SAM 3",
+        }
+    }
+
+    /// Its licence, and where that is.
+    pub fn licence(self) -> (&'static str, &'static str) {
+        match self {
+            Model::BiRefNet => ("MIT", "https://github.com/ZhengPeng7/BiRefNet/blob/main/LICENSE"),
+            Model::Sam3 => ("SAM License", "https://github.com/facebookresearch/sam3/blob/main/LICENSE"),
+        }
+    }
+
+    /// What it downloads, in MB.
+    pub fn megabytes(self) -> u64 {
+        self.files().iter().map(|f| f.size).sum::<u64>() / 1_000_000
+    }
+
+    /// It is here.
+    pub fn ready(self) -> bool {
+        self.files().iter().all(|f| f.ready())
+    }
+}
+
+impl File {
+    fn path(&self) -> Option<PathBuf> {
+        Some(data_dir("XDG_DATA_HOME", ".local/share")?.join("models").join(self.name))
+    }
+
+    fn ready(&self) -> bool {
+        self.path().and_then(|p| p.metadata().ok()).is_some_and(|m| m.len() == self.size)
+    }
+}
+
+/// A model file that comes with the app: in `RAWVIBES_MODELS`, then the install's `share/rawvibes/models`, then
+/// this checkout's `models` (development).
+pub(crate) fn shipped(file: &str) -> Option<PathBuf> {
+    let installed =
+        std::env::current_exe().ok().and_then(|e| Some(e.parent()?.parent()?.join("share/rawvibes/models")));
+    let dev = Path::new(env!("CARGO_MANIFEST_DIR")).join("../models");
+    let dirs = std::env::var_os("RAWVIBES_MODELS").map(PathBuf::from).into_iter().chain(installed).chain([dev]);
+    dirs.map(|d| d.join(file)).find(|f| f.is_file())
+}
+
+/// RawVibes' folder in the one `var` names, `home` in the user's without it.
+fn data_dir(var: &str, home: &str) -> Option<PathBuf> {
+    let set = |v: &str| std::env::var_os(v).filter(|d| !d.is_empty()).map(PathBuf::from);
+    let dir = set(var).or_else(|| if cfg!(windows) { set("LOCALAPPDATA") } else { Some(set("HOME")?.join(home)) });
+    Some(dir?.join("rawvibes"))
+}
+
+/// Downloads `model`, or the rest of it; `progress` hears the fraction done.
+pub fn download(model: Model, cancel: &AtomicBool, progress: impl Fn(f32)) -> Result<(), String> {
+    let total: u64 = model.files().iter().map(|f| f.size).sum();
+    let mut before = 0;
+    for f in model.files() {
+        if !f.ready() {
+            fetch(f, cancel, &|n| progress((before + n) as f32 / total as f32))?;
+        }
+        before += f.size;
+    }
+    Ok(())
+}
+
+/// `curl`, which all the systems RawVibes runs on come with, into a `.part` file that becomes `f` once checked.
+fn fetch(f: &File, cancel: &AtomicBool, progress: &dyn Fn(u64)) -> Result<(), String> {
+    let path = f.path().ok_or("no folder for the models")?;
+    let part = path.with_extension("part");
+    let dir = path.parent().expect("a file in a folder");
+    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    // One RawVibes at a time.
+    let lock = std::fs::File::create(dir.join("lock")).map_err(|e| e.to_string())?;
+    lock.try_lock().map_err(|_| "it is being downloaded already")?;
+    let size = || part.metadata().map_or(0, |m| m.len());
+    if size() < f.size {
+        let mut curl = Command::new("curl");
+        curl.args(["-sSfL", "--proto", "=https", "--retry", "3", "-C", "-", "-o"]).arg(&part).arg(f.url);
+        #[cfg(windows)]
+        std::os::windows::process::CommandExt::creation_flags(&mut curl, 0x0800_0000); // no console window
+        let mut curl =
+            curl.stdin(Stdio::null()).stderr(Stdio::piped()).spawn().map_err(|e| format!("cannot run curl: {e}"))?;
+        let status = loop {
+            if cancel.load(Ordering::Relaxed) {
+                let _ = curl.kill();
+                let _ = curl.wait();
+                return Err(String::new());
+            }
+            progress(size());
+            match curl.try_wait().map_err(|e| e.to_string())? {
+                Some(s) => break s,
+                None => std::thread::sleep(Duration::from_millis(200)),
+            }
+        };
+        if !status.success() {
+            let mut why = String::new();
+            let _ = curl.stderr.take().map(|mut e| e.read_to_string(&mut why));
+            return Err(why.trim().to_owned());
+        }
+    }
+    let mut hash = Sha256::new();
+    std::io::copy(&mut std::fs::File::open(&part).map_err(|e| e.to_string())?, &mut hash).map_err(|e| e.to_string())?;
+    let hex: String = hash.finalize().iter().map(|b| format!("{b:02x}")).collect();
+    if hex != f.sha256 {
+        let _ = std::fs::remove_file(&part);
+        return Err(format!("{}: the download is damaged", f.name));
+    }
+    std::fs::rename(&part, &path).map_err(|e| e.to_string())
+}
+
+// ----------------------------------------------------------------- runtime
+
+/// The ONNX Runtime, opened on first use.
+fn runtime() -> Result<&'static Environment, String> {
+    static RUNTIME: OnceLock<Result<Environment, String>> = OnceLock::new();
+    let open = || {
+        // Arch's ONNX Runtime does not say that its CUDA half needs cuDNN: there for it to find.
+        #[cfg(target_os = "linux")]
+        {
+            use libloading::os::unix::{Library, RTLD_GLOBAL, RTLD_LAZY};
+            // SAFETY: NVIDIA's library, whose initialisers have no requirements; never closed.
+            std::mem::forget(unsafe { Library::open(Some("libcudnn.so.9"), RTLD_LAZY | RTLD_GLOBAL) });
+        }
+        let file = format!("{}onnxruntime{}", std::env::consts::DLL_PREFIX, std::env::consts::DLL_SUFFIX);
+        let beside = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_owned));
+        let mut places: Vec<PathBuf> = std::env::var_os("ORT_DYLIB_PATH").map(PathBuf::from).into_iter().collect();
+        places.extend(beside.iter().flat_map(|d| [d.join(&file), d.join("../Frameworks").join(&file)]));
+        places.retain(|p| p.exists());
+        places.push(file.clone().into());
+        places.push(format!("{file}.1").into());
+        places.push(Path::new("/opt/homebrew/lib").join(&file));
+        let mut why = String::new();
+        for p in places {
+            match ort::init_from(&p) {
+                Ok(b) => return b.with_telemetry(false).build().map_err(|e| e.to_string()),
+                Err(e) => why = e.to_string(),
+            }
+        }
+        Err(format!("ONNX Runtime 1.24 or later is not installed ({why})"))
+    };
+    RUNTIME.get_or_init(open).as_ref().map_err(Clone::clone)
+}
+
+/// A network, on the GPU if the runtime can use it.
+struct Net {
+    session: Session,
+    file: &'static File,
+    gpu: bool,
+}
+
+impl Net {
+    fn load(file: &'static File, gpu: bool) -> Result<Self, String> {
+        let runtime = runtime()?;
+        let path = file.path().ok_or("no folder for the models")?;
+        // The GPU's, whichever there is; each refuses where it cannot run.
+        let cuda = ort::ep::CUDA::default().with_arena_extend_strategy(ort::ep::ArenaExtendStrategy::SameAsRequested);
+        let gpus = [cuda.build(), ort::ep::MIGraphX::default().build(), ort::ep::DirectML::default().build()];
+        for ep in gpus.into_iter().filter(|_| gpu) {
+            let open = || -> ort::Result<Session> {
+                Session::builder(runtime)?.with_execution_providers([ep.error_on_failure()])?.commit_from_file(&path)
+            };
+            if let Ok(session) = open() {
+                return Ok(Self { session, file, gpu: true });
+            }
+        }
+        let open = || Session::builder(runtime)?.commit_from_file(&path);
+        Ok(Self { session: open().map_err(|e: ort::Error| e.to_string())?, file, gpu: false })
+    }
+
+    /// `outputs` of the network; once more on the CPU if the GPU cannot (too little memory).
+    fn run(&mut self, inputs: &[(&str, &DynValue)], outputs: &[&str]) -> Result<Vec<DynValue>, String> {
+        let run = |s: &mut Session| -> ort::Result<Vec<DynValue>> {
+            let inputs: Vec<_> = inputs.iter().map(|(n, v)| (*n, ort::session::SessionInputValue::from(*v))).collect();
+            let mut out = s.run(inputs)?;
+            Ok(outputs.iter().filter_map(|n| out.remove(*n)).collect())
+        };
+        match run(&mut self.session) {
+            Err(_) if self.gpu => {
+                *self = Self::load(self.file, false)?;
+                run(&mut self.session).map_err(|e| e.to_string())
+            }
+            r => r.map_err(|e| e.to_string()),
+        }
+    }
+}
+
+fn tensor<const N: usize>(shape: [usize; N], data: Vec<f32>) -> Result<DynValue, String> {
+    Tensor::from_array((shape, data)).map(|t| t.into_dyn()).map_err(|e| e.to_string())
+}
+
+fn floats(v: &DynValue) -> Result<&[f32], String> {
+    v.try_extract_tensor::<f32>().map(|t| t.1).map_err(|e| e.to_string())
+}
+
+/// `region` of the photo stretched over `side` × `side`, a plane a channel, each value through `f`.
+fn planes(photo: &Pyramid, region: &Region, side: usize, f: impl Fn(usize, f32) -> f32 + Sync) -> Vec<f32> {
+    let p = photo.resample(region, side as u32, side as u32);
+    (0..3)
+        .into_par_iter()
+        .flat_map_iter(|c| p.pixels.iter().map(move |v| (c, v[c].clamp(0.0, 1.0))))
+        .map(|(c, v)| f(c, v))
+        .collect()
+}
+
+fn sigmoid(x: f32) -> f32 {
+    1.0 / (1.0 + (-x).exp())
+}
+
+// ---------------------------------------------------------------- segments
+
+/// Pixels along the long side of the photo the networks look at.
+const LOOK: u32 = 3072;
+
+/// What was found of some concepts, or why they could not be looked for.
+pub type Found = Result<Vec<(Concept, Segment)>, String>;
+
+/// The size of a photo to look for concepts in.
+pub(crate) fn look_size(photo: (u32, u32)) -> (u32, u32) {
+    with_long_side(photo, LOOK)
+}
+
+/// What each of `concepts` covers of `photo` (whole, [`look_size`]); nothing for what is not there.
+pub fn segment(photo: &Photo, concepts: &[Concept]) -> Found {
+    let size = (photo.width, photo.height);
+    let pyramid = Pyramid::new(photo.clone());
+    let (subject, by_word): (Vec<Concept>, Vec<Concept>) =
+        concepts.iter().partition(|c| Model::of(**c) == Model::BiRefNet);
+    let mut out = Vec::new();
+    if !subject.is_empty() {
+        let matte = Segment::new(matte(&pyramid)?, size);
+        for c in subject {
+            let mut px = matte.px.clone();
+            // With no subject, no background either.
+            if c == Concept::Background && matte.found() {
+                let (w, h) = matte.size;
+                let rows = px.par_chunks_mut(BRUSH_RES).take(h);
+                rows.for_each(|row| row[..w].iter_mut().for_each(|v| *v = 255 - *v));
+            }
+            out.push((c, Segment::new(px, size)));
+        }
+    }
+    if !by_word.is_empty() {
+        let mut sam = Sam::load()?;
+        for c in by_word {
+            out.push((c, Segment::new(sam.segment(&pyramid, c)?, size)));
+        }
+    }
+    Ok(out)
+}
+
+/// [`segment`], kept for the next time the photo in `file`, shown with `geometry`, is opened.
+pub(crate) fn look(photo: &Photo, file: &Path, geometry: &Detail, concepts: &[Concept]) -> Found {
+    let found = segment(photo, concepts)?;
+    found.iter().for_each(|(c, s)| write_cache(file, geometry, *c, s));
+    Ok(found)
+}
+
+/// A raster from what it is at each point of the photo, (0, 0) to (1, 1).
+fn raster(photo: &Pyramid, at: impl Fn(f32, f32) -> f32 + Sync) -> Vec<u8> {
+    let (w, h) = Guide::size((photo.full().width, photo.full().height));
+    let mut px = vec![0; BRUSH_RES * BRUSH_RES];
+    px.par_chunks_mut(BRUSH_RES).take(h as usize).enumerate().for_each(|(y, row)| {
+        for (x, o) in row[..w as usize].iter_mut().enumerate() {
+            let v = at((x as f32 + 0.5) / w as f32, (y as f32 + 0.5) / h as f32);
+            *o = (v * 255.0 + 0.5) as u8;
+        }
+    });
+    px
+}
+
+/// A square `side` × `side` image at (u, v) from 0 to 1, bilinear.
+fn sample(img: &[f32], side: usize, u: f32, v: f32) -> f32 {
+    let x = (u * side as f32 - 0.5).clamp(0.0, side as f32 - 1.0);
+    let y = (v * side as f32 - 0.5).clamp(0.0, side as f32 - 1.0);
+    let (x0, y0) = (x as usize, y as usize);
+    let (x1, y1) = ((x0 + 1).min(side - 1), (y0 + 1).min(side - 1));
+    let (fx, fy) = (x - x0 as f32, y - y0 as f32);
+    let row = |y: usize| img[y * side + x0] * (1.0 - fx) + img[y * side + x1] * fx;
+    row(y0) * (1.0 - fy) + row(y1) * fy
+}
+
+/// The subject's matte.
+fn matte(photo: &Pyramid) -> Result<Vec<u8>, String> {
+    const SIDE: usize = 2048;
+    const MEAN: [f32; 3] = [0.485, 0.456, 0.406];
+    const STD: [f32; 3] = [0.229, 0.224, 0.225];
+    let whole = Region::whole(photo.full().width, photo.full().height);
+    let image = planes(photo, &whole, SIDE, |c, v| (v - MEAN[c]) / STD[c]);
+    let image = tensor([1, 3, SIDE, SIDE], image)?;
+    let out = Net::load(&BIREFNET[0], true)?.run(&[("image", &image)], &["alpha"])?;
+    let alpha = floats(out.first().ok_or("BiRefNet gave no matte")?)?;
+    Ok(raster(photo, |u, v| sample(alpha, SIDE, u, v).clamp(0.0, 1.0)))
+}
+
+/// What SAM 3's text encoder makes of each word: three tokens of 256 values. A file of its own, under SAM 3's
+/// licence, not the app's.
+fn prompts() -> Result<Vec<f32>, String> {
+    let bytes = shipped("sam3/prompts.bin").and_then(|f| std::fs::read(f).ok());
+    let prompts: Vec<f32> = bytemuck::pod_collect_to_vec(&bytes.unwrap_or_default());
+    let whole = prompts.len() == WORDS.len() * 3 * 256;
+    whole.then_some(prompts).ok_or_else(|| "models/sam3/prompts.bin is missing or damaged".into())
+}
+
+const WORDS: [&str; 22] = [
+    "sky",
+    "vegetation",
+    "tree",
+    "grass",
+    "plant",
+    "person",
+    "face",
+    "skin",
+    "hair",
+    "eye",
+    "lips",
+    "clothes",
+    "water",
+    "sea",
+    "river",
+    "building",
+    "mountain",
+    "ground",
+    "road",
+    "animal",
+    "vehicle",
+    "snow",
+];
+
+/// The words that find `c`.
+fn words(c: Concept) -> &'static [&'static str] {
+    match c {
+        Concept::Subject | Concept::Background => &[],
+        Concept::Sky => &["sky"],
+        Concept::People => &["person"],
+        Concept::Face => &["face"],
+        Concept::Skin => &["skin"],
+        Concept::Hair => &["hair"],
+        Concept::Eyes => &["eye"],
+        Concept::Lips => &["lips"],
+        Concept::Clothes => &["clothes"],
+        Concept::Vegetation => &["vegetation", "tree", "grass", "plant"],
+        Concept::Water => &["water", "sea", "river"],
+        Concept::Buildings => &["building"],
+        Concept::Mountains => &["mountain"],
+        Concept::Ground => &["ground", "road"],
+        Concept::Animals => &["animal"],
+        Concept::Vehicles => &["vehicle"],
+        Concept::Snow => &["snow"],
+    }
+}
+
+/// SAM 3's input and mask sides.
+const SEES: usize = 1008;
+const DRAWS: usize = 288;
+
+struct Sam {
+    encoder: Net,
+    decoder: Net,
+    prompts: Vec<f32>,
+    /// The photo as last looked at whole: one look serves several concepts.
+    whole: Option<Vec<DynValue>>,
+}
+
+impl Sam {
+    fn load() -> Result<Self, String> {
+        Ok(Self {
+            encoder: Net::load(&SAM3[0], true)?,
+            decoder: Net::load(&SAM3[1], true)?,
+            prompts: prompts()?,
+            whole: None,
+        })
+    }
+
+    /// The photo's `region`, as the decoder takes it.
+    fn see(&mut self, photo: &Pyramid, region: &Region) -> Result<Vec<DynValue>, String> {
+        let image = tensor([1, 3, SEES, SEES], planes(photo, region, SEES, |_, v| v * 2.0 - 1.0))?;
+        let seen = self.encoder.run(&[("image", &image)], &["fpn_0", "fpn_1", "fpn_2", "pos_2"])?;
+        if seen.len() == 4 { Ok(seen) } else { Err("SAM 3 gave no features".into()) }
+    }
+
+    /// Where `words` are in what was `seen`, 0–1: all it is surer of than `sure`.
+    fn find(&mut self, seen: &[DynValue], words: &[&str], sure: f32) -> Result<Vec<f32>, String> {
+        let mut out = vec![f32::NEG_INFINITY; DRAWS * DRAWS];
+        for word in words {
+            let i = WORDS.iter().position(|w| w == word).expect("a word there is a prompt for");
+            let mut text = self.prompts[i * 3 * 256..][..3 * 256].to_vec();
+            text.resize(32 * 256, 0.0);
+            let padding = (0..32).map(|t| if t < 3 { 0.0 } else { 1.0 }).collect();
+            let text = tensor([32, 1, 256], text)?;
+            let padding = tensor([1, 32], padding)?;
+            // No example boxes.
+            let boxes = tensor([8, 1, 4], vec![0.0; 32])?;
+            let labels = Tensor::from_array(([8usize, 1], vec![0i64; 8])).map_err(|e| e.to_string())?.into_dyn();
+            let none = tensor([1, 8], vec![1.0; 8])?;
+            let found = self.decoder.run(
+                &[
+                    ("fpn_0", &seen[0]),
+                    ("fpn_1", &seen[1]),
+                    ("fpn_2", &seen[2]),
+                    ("pos_2", &seen[3]),
+                    ("language_features", &text),
+                    ("language_padding", &padding),
+                    ("exemplar_boxes", &boxes),
+                    ("exemplar_labels", &labels),
+                    ("exemplar_mask", &none),
+                ],
+                &["pred_logits", "pred_masks", "presence_logit"],
+            )?;
+            let [scores, masks, presence] = &found[..] else { return Err("SAM 3 gave no masks".into()) };
+            let there = sigmoid(floats(presence)?[0]);
+            let masks = floats(masks)?;
+            for (score, mask) in floats(scores)?.iter().zip(masks.as_chunks::<{ DRAWS * DRAWS }>().0) {
+                if sigmoid(*score) * there > sure {
+                    out.iter_mut().zip(mask).for_each(|(o, m)| *o = o.max(*m));
+                }
+            }
+        }
+        Ok(out.into_iter().map(sigmoid).collect())
+    }
+
+    fn segment(&mut self, photo: &Pyramid, c: Concept) -> Result<Vec<u8>, String> {
+        let words = words(c);
+        let [w, h] = [photo.full().width, photo.full().height];
+        let seen = match self.whole.take() {
+            Some(seen) => seen,
+            None => self.see(photo, &Region::whole(w, h))?,
+        };
+        let coarse = self.find(&seen, words, 0.4)?;
+        let mut trees = Vec::new();
+        if c == Concept::Sky {
+            trees = self.find(&seen, &["tree", "vegetation"], 0.4)?;
+            // And the sky the network took with them.
+            // Not the pale walls behind them.
+            trees = spread(&spread(&trees, f32::max), f32::max);
+            let walls = self.find(&seen, &["building"], 0.4)?;
+            trees.iter_mut().zip(spread(&walls, f32::max)).for_each(|(t, w)| *t *= 1.0 - w);
+        }
+        self.whole = Some(seen);
+        // On a CPU a look takes many seconds: only the first.
+        let closer = if self.encoder.gpu { self.closer(photo, &coarse, words)? } else { Vec::new() };
+        let px = raster(photo, |u, v| {
+            let (mut sum, mut weight) = (0.0, 0.0);
+            for t in &closer {
+                let [x, y] = [(u - t.at[0]) / t.size[0], (v - t.at[1]) / t.size[1]];
+                if (0.0..1.0).contains(&x) && (0.0..1.0).contains(&y) {
+                    // Fading over a sixth at its edges, where the next one begins.
+                    let k = (x.min(1.0 - x).min(y).min(1.0 - y) * 6.0).clamp(1e-3, 1.0);
+                    sum += k * sample(&t.mask, DRAWS, x, y);
+                    weight += k;
+                }
+            }
+            let p = if weight > 0.0 { sum / weight } else { sample(&coarse, DRAWS, u, v) };
+            ((p - 0.2) / 0.5).clamp(0.0, 1.0)
+        });
+        Ok(if c == Concept::Sky { through_trees(photo, px, &trees) } else { px })
+    }
+
+    /// The tiles of the photo `coarse`'s outline crosses, looked at closer; the others as they were.
+    fn closer(&mut self, photo: &Pyramid, coarse: &[f32], words: &[&str]) -> Result<Vec<Tile>, String> {
+        let full = [photo.full().width as f32, photo.full().height as f32];
+        let side = SEES as f32;
+        let starts = |n: f32| -> Vec<f32> {
+            let k = ((n - side) / (side * 5.0 / 6.0)).ceil().max(0.0);
+            (0..=k as usize).map(|i| (n - side).max(0.0) * i as f32 / k.max(1.0)).collect()
+        };
+        let near = |f: fn(f32, f32) -> f32| spread(&spread(coarse, f), f);
+        let (least, most) = (near(f32::min), near(f32::max));
+        let mut out = Vec::new();
+        for y in starts(full[1]) {
+            for x in starts(full[0]) {
+                let px = [side.min(full[0]), side.min(full[1])];
+                let (at, size) = ([x / full[0], y / full[1]], [px[0] / full[0], px[1] / full[1]]);
+                let over = |img: &[f32]| -> Vec<f32> {
+                    let c = |i: usize| (i as f32 + 0.5) / DRAWS as f32;
+                    (0..DRAWS * DRAWS)
+                        .map(|i| sample(img, DRAWS, at[0] + c(i % DRAWS) * size[0], at[1] + c(i / DRAWS) * size[1]))
+                        .collect()
+                };
+                let mut mask = over(coarse);
+                let crossed = mask.iter().filter(|v| (0.05..0.95).contains(*v)).count();
+                if crossed > DRAWS * DRAWS / 2000 {
+                    let region = Region { center: [x + px[0] / 2.0, y + px[1] / 2.0], size: px, angle: 0.0 };
+                    let seen = self.see(photo, &region)?;
+                    let fine = self.find(&seen, words, 0.3)?;
+                    // So close it may take one thing for another (a white wall for a sky): only where both agree
+                    // on most of it, and near the outline.
+                    let both: f32 = fine.iter().zip(&mask).map(|(a, b)| a.min(*b)).sum();
+                    let either: f32 = fine.iter().zip(&mask).map(|(a, b)| a.max(*b)).sum();
+                    if both + 1.0 > 0.6 * (either + 1.0) {
+                        let (least, most) = (over(&least), over(&most));
+                        for (i, m) in mask.iter_mut().enumerate() {
+                            let lo = if least[i] > 0.9 { 0.9 } else { 0.0 };
+                            let hi = if most[i] < 0.1 { 0.1 } else { 1.0 };
+                            *m = fine[i].clamp(lo, hi);
+                        }
+                    }
+                }
+                out.push(Tile { at, size, mask });
+            }
+        }
+        Ok(out)
+    }
+}
+
+/// A part of the photo (0–1) and what is found there.
+struct Tile {
+    at: [f32; 2],
+    size: [f32; 2],
+    mask: Vec<f32>,
+}
+
+/// Each value of a mask, or a neighbour's if `f` prefers it.
+fn spread(img: &[f32], f: fn(f32, f32) -> f32) -> Vec<f32> {
+    let at = |x: usize, y: usize| img[y.min(DRAWS - 1) * DRAWS + x.min(DRAWS - 1)];
+    (0..DRAWS * DRAWS)
+        .map(|i| {
+            let (x, y) = (i % DRAWS, i / DRAWS);
+            (0..9).map(|k| at((x + k % 3).saturating_sub(1), (y + k / 3).saturating_sub(1))).reduce(f).expect("nine")
+        })
+        .collect()
+}
+
+/// The sky `px` with what shows through `trees`, finer than the network draws: what is of the sky's colour nearby.
+fn through_trees(photo: &Pyramid, mut px: Vec<u8>, trees: &[f32]) -> Vec<u8> {
+    let full = photo.full();
+    let (w, h) = Guide::size((full.width, full.height));
+    let guide = Guide::new(&photo.resample(&Region::whole(full.width, full.height), w, h), Profile::Standard);
+    let (w, h) = (w as usize, h as usize);
+    // The sky's colour around each cell, from its cells by distance.
+    const CELL: usize = 16;
+    let (cw, ch) = (w.div_ceil(CELL), h.div_ceil(CELL));
+    let sky: Vec<[f32; 4]> = (0..cw * ch)
+        .into_par_iter()
+        .map(|i| {
+            let (x0, y0) = (i % cw * CELL, i / cw * CELL);
+            let mut sum = [0.0; 4];
+            for y in y0..(y0 + CELL).min(h) {
+                for x in x0..(x0 + CELL).min(w) {
+                    if px[y * BRUSH_RES + x] > 250 {
+                        let c = guide.lab[y * w + x];
+                        sum = [sum[0] + c[0], sum[1] + c[1], sum[2] + c[2], sum[3] + 1.0];
+                    }
+                }
+            }
+            sum
+        })
+        .collect();
+    const REACH: i32 = 9;
+    let around: Vec<[f32; 4]> = (0..cw * ch)
+        .into_par_iter()
+        .map(|i| {
+            let (x, y) = ((i % cw) as i32, (i / cw) as i32);
+            let mut sum = [0.0; 4];
+            for dy in -REACH..=REACH {
+                for dx in -REACH..=REACH {
+                    let (x, y) = (x + dx, y + dy);
+                    if x >= 0 && y >= 0 && x < cw as i32 && y < ch as i32 {
+                        let k = (-(dx * dx + dy * dy) as f32 / 18.0).exp();
+                        let c = sky[y as usize * cw + x as usize];
+                        sum = std::array::from_fn(|j| sum[j] + k * c[j]);
+                    }
+                }
+            }
+            sum
+        })
+        .collect();
+    px.par_chunks_mut(BRUSH_RES).take(h).enumerate().for_each(|(y, row)| {
+        for (x, o) in row[..w].iter_mut().enumerate() {
+            let tree = sample(trees, DRAWS, (x as f32 + 0.5) / w as f32, (y as f32 + 0.5) / h as f32);
+            if *o == 255 || tree < 0.05 {
+                continue;
+            }
+            // Between the cells around.
+            let [cx, cy] = [x, y].map(|v| (v as f32 + 0.5) / CELL as f32 - 0.5);
+            let mut s = [0.0; 4];
+            for (i, j) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+                let (gx, gy) = (cx.floor() + i as f32, cy.floor() + j as f32);
+                let k = (1.0 - (cx - gx).abs()) * (1.0 - (cy - gy).abs());
+                let cell = |v: f32, n: usize| v.clamp(0.0, n as f32 - 1.0) as usize;
+                let c = around[cell(gy, ch) * cw + cell(gx, cw)];
+                s = std::array::from_fn(|n| s[n] + k * c[n]);
+            }
+            if s[3] > 1.0 {
+                let sky = [s[0] / s[3], s[1] / s[3], s[2] / s[3]];
+                let like = 1.0 - crate::masks::smoothstep(0.04, 0.12, unlike(&guide.lab[y * w + x], &sky).sqrt());
+                // Less far from any sky.
+                let tree = crate::masks::smoothstep(0.05, 0.4, tree);
+                *o = (*o).max((255.0 * like * tree * (s[3] / 300.0).min(1.0)) as u8);
+            }
+        }
+    });
+    px
+}
+
+// ------------------------------------------------------------------- cache
+
+/// Where what `concept` covers of `photo` (its file), shown with `geometry`, is kept.
+fn cached(photo: &Path, geometry: &Detail, concept: Concept) -> Option<PathBuf> {
+    let m = photo.metadata().ok()?;
+    let key = format!("{}\n{:?}\n{}\n{geometry:?}\n{concept:?}", photo.display(), m.modified().ok()?, m.len());
+    let name: String = Sha256::digest(key).iter().take(16).map(|b| format!("{b:02x}")).collect();
+    Some(data_dir("XDG_CACHE_HOME", ".cache")?.join("masks").join(name + ".png"))
+}
+
+/// What is kept of `concept` in the photo of `size` in file `photo`.
+pub(crate) fn read_cache(photo: &Path, size: (u32, u32), geometry: &Detail, concept: Concept) -> Option<Segment> {
+    let img = image::open(cached(photo, geometry, concept)?).ok()?.into_luma8();
+    let side = BRUSH_RES as u32;
+    (img.dimensions() == (side, side)).then(|| Segment::new(img.into_raw(), size))
+}
+
+/// Kept for next time; the oldest go.
+fn write_cache(photo: &Path, geometry: &Detail, concept: Concept, s: &Segment) {
+    const KEPT: usize = 400;
+    let Some(path) = cached(photo, geometry, concept) else { return };
+    let dir = path.parent().expect("a file in a folder");
+    let _ = std::fs::create_dir_all(dir);
+    let side = BRUSH_RES as u32;
+    let _ = image::save_buffer(&path, &s.px, side, side, image::ExtendedColorType::L8);
+    let files = std::fs::read_dir(dir).into_iter().flatten().flatten();
+    let mut files: Vec<_> = files.filter_map(|f| Some((f.metadata().ok()?.modified().ok()?, f.path()))).collect();
+    files.sort();
+    let extra = files.len().saturating_sub(KEPT);
+    files[..extra].iter().for_each(|f| drop(std::fs::remove_file(&f.1)));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_word_has_its_prompt() {
+        prompts().unwrap();
+        for c in Concept::ALL {
+            assert!(words(c).iter().all(|w| WORDS.contains(w)));
+            assert_eq!(words(c).is_empty(), Model::of(c) == Model::BiRefNet);
+        }
+    }
+
+    /// RAWVIBES_SEGMENT=photo.jpg: every concept found in it, beside it as PNGs.
+    #[test]
+    #[ignore]
+    fn segment_sample() {
+        let path = PathBuf::from(std::env::var_os("RAWVIBES_SEGMENT").expect("a photo"));
+        let photo = crate::photo::Decoded::load(&path).unwrap();
+        let (w, h) = photo.size();
+        let size = look_size((w, h));
+        let dev = crate::develop::Develop::default();
+        let photo = photo.encode_region(&Region::whole(w, h), size.0, size.1, Profile::Standard, &dev);
+        for c in [Concept::Sky, Concept::Subject, Concept::People, Concept::Vegetation] {
+            let start = std::time::Instant::now();
+            let found = segment(&photo, &[c]).unwrap().remove(0).1;
+            eprintln!("{c:?}: {} in {:?}", found.found(), start.elapsed());
+            if found.found() {
+                let s = found;
+                let side = BRUSH_RES as u32;
+                let to = path.with_extension(format!("{c:?}.png"));
+                image::save_buffer(to, &s.px, side, side, image::ExtendedColorType::L8).unwrap();
+            }
+        }
+    }
+}

@@ -54,6 +54,9 @@ with you.
 - **Published algorithms.** RCD demosaicing, inpaint-opposed highlight
   reconstruction, Richardson–Lucy capture sharpening, lensfun's lens models and the
   RawNIND neural denoiser: ports of the methods darktable and RawTherapee ship.
+- **Masks, AI ones too.** Gradients, an edge-following brush, tonal and colour ranges, or
+  what AI finds: the sky, the subject, people, skin, hair, vegetation… Each carries every
+  tool of the Grade tab.
 - **HDR from the RAW you already shot.** A RAW holds stops of highlight that an
   SDR JPEG throws away. RawVibes keeps them for HDR screens: an Ultra HDR JPEG with
   an ISO 21496-1 gain map (the format Android, iOS and Chrome read), or JPEG XL,
@@ -367,7 +370,7 @@ and the others as well as on V-Log.
 core/    rawvibes-core: RAW development, colour science, profiles, lens corrections, metadata, LUT I/O, GPU engine (wgpu + WGSL), AI denoise
 gtk/     rawvibes: GTK4 / libadwaita desktop app (Relm4)
 qt/      rawvibes-qt: Qt 6 / QML desktop app (cxx-qt), with the HDR swapchain preview
-models/  RawNIND denoise weights (fetched with `make models`)
+models/  RawNIND denoise weights (fetched with `make models`), SAM 3's prompts
 po/      translations (gettext)
 tools/   lensfun database converter, model converter
 ```
@@ -398,7 +401,9 @@ sudo pacman -U packaging/arch/rawvibes-qt-*.pkg.tar.zst
 
 You need Rust (stable), GTK ≥ 4.20, libadwaita ≥ 1.9, libjxl, gettext and a Vulkan
 driver; cmake and nasm build the bundled AVIF encoder (libavif with libaom). Lens
-profiles need the lensfun database (`lensfun` package) at build time.
+profiles need the lensfun database (`lensfun` package) at build time. The AI masks need
+ONNX Runtime ≥ 1.24 (`libonnxruntime`) and `curl` when they run: on Arch, `onnxruntime-cuda`
+for NVIDIA GPUs, `onnxruntime-rocm` for AMD ones, `onnxruntime-cpu` for neither (slow).
 
 ```sh
 make models                     # fetch and convert the AI denoise weights (curl, unzip, python3 + onnx, numpy)
@@ -421,7 +426,7 @@ Open `rawvibes-qt-*.dmg`, drag the app to Applications, and follow its `README.t
 the app is not signed with an Apple Developer ID, so you clear the quarantine flag
 once with `xattr -cr /Applications/RawVibes-Qt.app`. To build it yourself, install
 `qtdeclarative qtsvg librsvg jpeg-xl cmake nasm gettext lensfun` with Homebrew and run `make dmg-qt`.
-For the GTK interface, add `gtk4 libadwaita adwaita-icon-theme dylibbundler` and run
+ONNX Runtime is downloaded into the bundle. For the GTK interface, add `gtk4 libadwaita adwaita-icon-theme dylibbundler` and run
 `make dmg`.
 
 ### Windows (x64)
@@ -432,7 +437,8 @@ installer is not signed: if SmartScreen stops it, choose *More info*, then
 *Settings → System → Display*. To build it yourself, open an
 [MSYS2](https://www.msys2.org/) UCRT64 shell, install Rust, Qt 6 (base,
 declarative, svg, tools), libjxl, gettext, lensfun, cmake and nasm, plus
-[Inno Setup](https://jrsoftware.org/isinfo.php), and run `make setup-qt`.
+[Inno Setup](https://jrsoftware.org/isinfo.php), and run `make setup-qt`; it downloads
+ONNX Runtime and DirectML into the installer.
 
 ---
 
@@ -444,7 +450,7 @@ declarative, svg, tools), libjxl, gettext, lensfun, cmake and nasm, plus
 | Undo / redo | `Ctrl+Z` / `Ctrl+Shift+Z` |
 | Copy / paste edits | `Ctrl+Shift+C` / `Ctrl+Shift+V` |
 | Stars / colour label | `0`–`5` / `6`–`9` |
-| Photo / Grade / Metadata / LUT Lab | `Alt+1` / `Alt+2` / `Alt+3` / `Alt+4` |
+| Photo / Grade / Masks / Metadata / LUT Lab | `Alt+1` / `Alt+2` / `Alt+3` / `Alt+4` / `Alt+5` |
 | Before / after split | `\` |
 | Browse LUTs on the photo / search them | `B` / `Ctrl+F` |
 | Edit crop | `R` |
@@ -511,6 +517,10 @@ Linux with either interface, on macOS and Windows with the Qt one.
 **Does the AI denoise send my photos anywhere?**
 No. The model ships with the app and runs on your GPU.
 
+**Do the AI masks?**
+No. The app downloads the networks once, when a mask first needs them (471 MB for the
+subject, 1 GB for the sky, people and the rest), and runs them on your computer.
+
 **Does exporting leak my location?**
 Not by default. The *Essential* metadata setting leaves out GPS and serial
 numbers; only *All* includes them.
@@ -521,7 +531,8 @@ GPU.
 
 **Is it free?**
 Yes. RawVibes is free software under the GPL-3.0. The RawNIND weights are
-GPL-3.0 / CC-BY-4.0 (see [models/README.md](models/README.md)); the lensfun
+GPL-3.0 / CC-BY-4.0, BiRefNet's are MIT and SAM 3's, downloaded apart, are under Meta's
+SAM License (see [models/README.md](models/README.md)); the lensfun
 database is CC-BY-SA 3.0 (see [LENSFUN.md](LENSFUN.md)).
 
 ## License

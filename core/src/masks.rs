@@ -15,6 +15,7 @@ use crate::develop::Detail;
 use crate::grade::{CURVES, Curve, Grade, MATCH_L, Params, Stage, is_periodic, sample_curve, sample_periodic};
 use crate::photo::Photo;
 use crate::profiles::Profile;
+use crate::segment::Segment;
 use crate::view::{Region, Zoom};
 
 type Point = [f32; 2];
@@ -197,6 +198,77 @@ pub enum Shape {
         range: f32,
         feather: f32,
     },
+    /// What a network sees `what` in (`ai::segment`), found again on each photo: `grow` −100…100 moves its
+    /// outline in or out, `feather` softens it.
+    Ai {
+        what: Concept,
+        grow: f32,
+        feather: f32,
+    },
+}
+
+/// What a network can find in a photo.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Concept {
+    Sky,
+    Subject,
+    Background,
+    People,
+    Face,
+    Skin,
+    Hair,
+    Eyes,
+    Lips,
+    Clothes,
+    Vegetation,
+    Water,
+    Buildings,
+    Mountains,
+    Ground,
+    Animals,
+    Vehicles,
+    Snow,
+}
+
+impl Concept {
+    /// Those asked for most first, as the front-ends show them.
+    pub const ALL: [Concept; 18] = [
+        Concept::Sky,
+        Concept::Subject,
+        Concept::Background,
+        Concept::People,
+        Concept::Face,
+        Concept::Skin,
+        Concept::Hair,
+        Concept::Eyes,
+        Concept::Lips,
+        Concept::Clothes,
+        Concept::Vegetation,
+        Concept::Water,
+        Concept::Buildings,
+        Concept::Mountains,
+        Concept::Ground,
+        Concept::Animals,
+        Concept::Vehicles,
+        Concept::Snow,
+    ];
+    /// How many of them have a button of their own.
+    pub const MAIN: usize = 4;
+}
+
+/// The concepts `masks` are made of, each once; with `on`, only those of masks that do something.
+pub fn concepts(masks: &[Mask], on: bool) -> Vec<Concept> {
+    let mut out = Vec::new();
+    for m in masks.iter().take(MAX).filter(|m| !on || (m.on && m.amount > 0.0)) {
+        for p in &m.parts {
+            if let Shape::Ai { what, .. } = p.shape
+                && !out.contains(&what)
+            {
+                out.push(what);
+            }
+        }
+    }
+    out
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -206,9 +278,11 @@ pub enum Kind {
     Brush,
     Luminance,
     Color,
+    Ai(Concept),
 }
 
 impl Kind {
+    /// Those drawn or picked; the concepts are `Concept::ALL`.
     pub const ALL: [Kind; 5] = [Kind::Linear, Kind::Radial, Kind::Brush, Kind::Luminance, Kind::Color];
 
     /// Its icon, of those RawVibes bundles.
@@ -219,6 +293,11 @@ impl Kind {
             Kind::Brush => "rawvibes-brush",
             Kind::Luminance => "rawvibes-tones",
             Kind::Color => "rawvibes-color",
+            Kind::Ai(Concept::Sky) => "rawvibes-sky",
+            Kind::Ai(Concept::Background) => "rawvibes-background",
+            Kind::Ai(Concept::People) => "rawvibes-people",
+            Kind::Ai(Concept::Subject) => "rawvibes-subject",
+            Kind::Ai(_) => "rawvibes-ai",
         }
     }
 
@@ -252,7 +331,13 @@ impl Shape {
             Shape::Brush { .. } => Kind::Brush,
             Shape::Luminance { .. } => Kind::Luminance,
             Shape::Color { .. } => Kind::Color,
+            Shape::Ai { what, .. } => Kind::Ai(*what),
         }
+    }
+
+    /// The shader reads it from a raster.
+    pub(crate) fn is_raster(&self) -> bool {
+        matches!(self, Shape::Brush { .. } | Shape::Ai { .. })
     }
 
     pub(crate) fn part(self, mode: Mode) -> Part {
@@ -265,7 +350,7 @@ impl Shape {
             Shape::Linear { from, to } => Some(mid(*from, *to)),
             Shape::Radial { center, .. } => Some(*center),
             Shape::Brush { strokes } => strokes.first().and_then(|s| s.points.first().copied()),
-            Shape::Luminance { .. } | Shape::Color { .. } => None,
+            Shape::Luminance { .. } | Shape::Color { .. } | Shape::Ai { .. } => None,
         }
     }
 
@@ -297,6 +382,10 @@ impl Shape {
             Shape::Color { lab, range, feather } => {
                 lab.iter().all(|v| v.is_finite()).then_some(())?;
                 Shape::Color { lab, range: percent(range)?, feather: percent(feather)? }
+            }
+            Shape::Ai { what, grow, feather } => {
+                let grow = grow.is_finite().then(|| grow.clamp(-100.0, 100.0))?;
+                Shape::Ai { what, grow, feather: percent(feather)? }
             }
         })
     }
@@ -391,7 +480,7 @@ fn turn(v: Point, degrees: f32) -> Point {
     [c * v[0] - s * v[1], s * v[0] + c * v[1]]
 }
 
-fn smoothstep(a: f32, b: f32, x: f32) -> f32 {
+pub(crate) fn smoothstep(a: f32, b: f32, x: f32) -> f32 {
     let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
 }
@@ -406,26 +495,27 @@ pub fn source_lab(rgb: [f32; 3], profile: Profile) -> [f32; 3] {
 /// `masks` as `grade.wgsl` reads them: a header (count, 0…), `HEAD` vectors a mask (first part, parts,
 /// strength, which groups of controls it changes; where its curves are, which detailed copy of the photo is
 /// its own, or −1; the grade's controls), three a part (kind, mode, invert, opacity; its shape), then curves.
-/// `developed` are the detailed copies there are; `layer` gives the raster a brush's strokes are in.
-pub(crate) fn pack(
-    masks: &[Mask],
-    developed: &[LocalDetail],
-    mut layer: impl FnMut(&[Stroke]) -> usize,
-) -> Vec<[f32; 4]> {
+/// `developed` are the detailed copies there are; `layers`, for each brush and concept, the raster it is in: a
+/// mask with one still to come does nothing.
+pub(crate) fn pack(masks: &[Mask], developed: &[LocalDetail], layers: &[Option<usize>]) -> Vec<[f32; 4]> {
     const HEAD: usize = 23;
     let masks = &masks[..masks.len().min(MAX)];
     let mut out = vec![[masks.len() as f32, 0.0, 0.0, 0.0]];
     let mut first = 1 + HEAD * masks.len();
     let mut curves = first + 3 * masks.iter().map(|f| f.parts.len()).sum::<usize>();
     let wanted = details(masks);
+    let mut rasters = layers.iter();
     for f in masks {
-        let strength = if f.on { f.amount / 100.0 } else { 0.0 };
+        // All taken, so that the next mask's are.
+        let missing = rasters.by_ref().take(f.parts.iter().filter(|p| p.shape.is_raster()).count());
+        let ready = missing.filter(|l| l.is_none()).count() == 0;
+        let strength = if f.on && ready { f.amount / 100.0 } else { 0.0 };
         let groups = groups(f);
         // Its copy of the photo; while a new one is developed, the old one in its place. None yet: no detail.
         let at = |all: &[LocalDetail]| all.iter().position(|d| f.has_detail() && *d == f.detail);
         let alt = at(developed).or_else(|| at(&wanted).filter(|_| wanted.len() == developed.len()));
         let alt = alt.map_or(-1.0, |i| i as f32);
-        out.push([first as f32, f.parts.len() as f32, strength, groups as f32]);
+        out.push([first as f32, if ready { f.parts.len() as f32 } else { 0.0 }, strength, groups as f32]);
         out.push([curves as f32, alt, 0.0, 0.0]);
         let controls: &[f32] = bytemuck::cast_slice(std::slice::from_ref(&f.adjust));
         out.extend(controls[..4 * (HEAD - 2)].as_chunks::<4>().0);
@@ -434,9 +524,12 @@ pub(crate) fn pack(
             curves += MATCH_L * MASK_CURVE / 4;
         }
     }
+    let mut rasters = layers.iter().map(|l| l.unwrap_or(0) as f32);
     for p in masks.iter().flat_map(|f| &f.parts) {
         let mode = Mode::ALL.iter().position(|m| *m == p.mode).unwrap_or(0);
-        let kind = Kind::ALL.iter().position(|k| *k == p.shape.kind()).unwrap_or(0);
+        // A concept is a raster, as a brush.
+        let kind = if p.shape.is_raster() { Kind::Brush } else { p.shape.kind() };
+        let kind = Kind::ALL.iter().position(|k| *k == kind).unwrap_or(0);
         out.push([kind as f32, mode as f32, p.invert as u32 as f32, p.opacity / 100.0]);
         out.extend(match &p.shape {
             Shape::Linear { from, to } => [[from[0], from[1], to[0], to[1]], [0.0; 4]],
@@ -445,8 +538,9 @@ pub(crate) fn pack(
                 [[center[0], center[1], radii[0], radii[1]], [c, s, feather / 100.0, 0.0]]
             }
             Shape::Brush { strokes } => {
-                [[layer(strokes) as f32, follows_edges(strokes) as u32 as f32, 0.0, 0.0], [0.0; 4]]
+                [[rasters.next().unwrap_or(0.0), follows_edges(strokes) as u32 as f32, 0.0, 0.0], [0.0; 4]]
             }
+            Shape::Ai { .. } => [[rasters.next().unwrap_or(0.0), 1.0, 0.0, 0.0], [0.0; 4]],
             Shape::Luminance { low, high, feather } => [[low / 100.0, high / 100.0, feather / 100.0, 0.0], [0.0; 4]],
             Shape::Color { lab, range, feather } => {
                 [[lab[0], lab[1], lab[2], range / 100.0], [feather / 100.0, 0.0, 0.0, 0.0]]
@@ -510,15 +604,13 @@ pub(crate) struct Guide {
     /// Told apart by it, never 0.
     id: u64,
     w: usize,
-    lab: Vec<[f32; 3]>,
+    pub lab: Vec<[f32; 3]>,
 }
 
 impl Guide {
     /// Its size for a photo of this size.
-    pub fn size((w, h): (u32, u32)) -> (u32, u32) {
-        let k = BRUSH_RES as f32 / w.max(h) as f32;
-        let side = |v: u32| ((v as f32 * k).round() as u32).max(1);
-        (side(w), side(h))
+    pub fn size(photo: (u32, u32)) -> (u32, u32) {
+        with_long_side(photo, BRUSH_RES as u32)
     }
 
     pub fn new(photo: &Photo, profile: Profile) -> Self {
@@ -557,8 +649,15 @@ impl Guide {
     }
 }
 
+/// The size of a `w` × `h` photo scaled to `long` along its long side.
+pub(crate) fn with_long_side((w, h): (u32, u32), long: u32) -> (u32, u32) {
+    let k = long as f32 / w.max(h) as f32;
+    let side = |v: u32| ((v as f32 * k).round() as u32).max(1);
+    (side(w), side(h))
+}
+
 /// How unlike two colours are, squared; hue and saturation count more than lightness.
-fn unlike(a: &[f32; 3], b: &[f32; 3]) -> f32 {
+pub(crate) fn unlike(a: &[f32; 3], b: &[f32; 3]) -> f32 {
     let d = [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
     d[0] * d[0] + 4.0 * (d[1] * d[1] + d[2] * d[2])
 }
@@ -573,6 +672,8 @@ pub(crate) struct Raster {
     done: usize,
     /// The guide they followed (its id), or 0.
     guide: u64,
+    /// Or the segment it is, and how its outline was changed.
+    segment: Option<(u64, f32, f32)>,
     /// When it was last rendered with.
     pub used: u64,
 }
@@ -580,6 +681,32 @@ pub(crate) struct Raster {
 impl Raster {
     pub fn holds(&self, strokes: &[Stroke], guide: Option<&Guide>) -> bool {
         !self.base.is_empty() && self.strokes == strokes && self.followed(strokes, guide)
+    }
+
+    pub fn holds_segment(&self, id: u64, grow: f32, feather: f32) -> bool {
+        self.segment == Some((id, grow, feather))
+    }
+
+    /// The raster of `segment`, its outline moved and softened.
+    pub fn outline(&mut self, segment: &Segment, grow: f32, feather: f32) -> Vec<u8> {
+        *self = Self { segment: Some((segment.id, grow, feather)), ..Default::default() };
+        // At most 1.5% of the photo's long side.
+        let reach = |v: f32| (v.abs() / 100.0 * 0.015 * BRUSH_RES as f32).round() as usize;
+        if reach(grow) == 0 && reach(feather) == 0 {
+            return segment.px.clone();
+        }
+        // Only the photo: what is past its edges is not "not it".
+        let (w, h) = segment.size;
+        let mut px: Vec<u8> = segment.px.chunks(BRUSH_RES).take(h).flat_map(|row| &row[..w]).copied().collect();
+        if reach(grow) > 0 {
+            px = along_both(&px, w, |row, out| extreme(row, out, reach(grow), grow > 0.0));
+        }
+        for _ in 0..if reach(feather) > 0 { 3 } else { 0 } {
+            px = along_both(&px, w, |row, out| average(row, out, reach(feather)));
+        }
+        let mut out = vec![0; BRUSH_RES * BRUSH_RES];
+        out.chunks_mut(BRUSH_RES).zip(px.chunks(w)).for_each(|(out, row)| out[..w].copy_from_slice(row));
+        out
     }
 
     fn followed(&self, strokes: &[Stroke], guide: Option<&Guide>) -> bool {
@@ -624,10 +751,52 @@ impl Raster {
             }
             stamp(&mut self.top, &strokes[i], from, guide);
         }
+        self.segment = None;
         self.strokes = strokes.to_vec();
         self.guide = guide.map_or(0, |g| g.id);
         let erase = strokes.last().is_some_and(|s| s.erase);
         self.base.par_iter().zip(&self.top).map(|(&b, &t)| over(b, t, erase)).collect()
+    }
+}
+
+/// An image `w` wide with each row, then each column, through `f`.
+fn along_both(px: &[u8], w: usize, f: impl Fn(&[u8], &mut [u8]) + Sync) -> Vec<u8> {
+    let once = |px: &[u8], w: usize| -> Vec<u8> {
+        let mut out = vec![0; px.len()];
+        out.par_chunks_mut(w).zip(px.par_chunks(w)).for_each(|(out, row)| f(row, out));
+        let out = &out;
+        // Turned, so the next time is the columns.
+        (0..w).into_par_iter().flat_map_iter(|x| out.iter().skip(x).step_by(w).copied()).collect()
+    };
+    once(&once(px, w), px.len() / w)
+}
+
+/// The most (or least) of each pixel's neighbours, `r` to each side.
+fn extreme(row: &[u8], out: &mut [u8], r: usize, most: bool) {
+    out.copy_from_slice(row);
+    let mut done = 0;
+    // Doubling how far it reaches.
+    while done < r {
+        let step = (done + 1).min(r - done);
+        let from = out.to_vec();
+        for (i, o) in out.iter_mut().enumerate() {
+            // Past the raster's edge: as at it.
+            for v in [from[i.saturating_sub(step)], from[(i + step).min(from.len() - 1)]] {
+                *o = if most { (*o).max(v) } else { (*o).min(v) };
+            }
+        }
+        done += step;
+    }
+}
+
+/// Each pixel's neighbours, `r` to each side, averaged.
+fn average(row: &[u8], out: &mut [u8], r: usize) {
+    let at = |i: isize| row[i.clamp(0, row.len() as isize - 1) as usize] as u32;
+    let (r, n) = (r as isize, 2 * r as u32 + 1);
+    let mut sum: u32 = (-r..=r).map(at).sum();
+    for (i, o) in out.iter_mut().enumerate() {
+        *o = ((sum + n / 2) / n) as u8;
+        sum = sum + at(i as isize + r + 1) - at(i as isize - r);
     }
 }
 
@@ -992,6 +1161,9 @@ pub enum PartField {
     Low,
     High,
     Range,
+    /// A concept's outline: how far out, how soft.
+    Grow,
+    Soft,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
@@ -1009,7 +1181,9 @@ impl Part {
             (PartField::Opacity, _) => Some(self.opacity),
             (PartField::Feather, Shape::Radial { feather, .. })
             | (PartField::Feather, Shape::Luminance { feather, .. })
-            | (PartField::Feather, Shape::Color { feather, .. }) => Some(*feather),
+            | (PartField::Feather, Shape::Color { feather, .. })
+            | (PartField::Soft, Shape::Ai { feather, .. }) => Some(*feather),
+            (PartField::Grow, Shape::Ai { grow, .. }) => Some(*grow),
             (PartField::Low, Shape::Luminance { low, .. }) => Some(*low),
             (PartField::High, Shape::Luminance { high, .. }) => Some(*high),
             (PartField::Range, Shape::Color { range, .. }) => Some(*range),
@@ -1022,7 +1196,9 @@ impl Part {
             (PartField::Opacity, _) => self.opacity = v,
             (PartField::Feather, Shape::Radial { feather, .. })
             | (PartField::Feather, Shape::Luminance { feather, .. })
-            | (PartField::Feather, Shape::Color { feather, .. }) => *feather = v,
+            | (PartField::Feather, Shape::Color { feather, .. })
+            | (PartField::Soft, Shape::Ai { feather, .. }) => *feather = v,
+            (PartField::Grow, Shape::Ai { grow, .. }) => *grow = v,
             // The ends of the range push each other.
             (PartField::Low, Shape::Luminance { low, high, .. }) => (*low, *high) = (v, high.max(v)),
             (PartField::High, Shape::Luminance { low, high, .. }) => (*low, *high) = (low.min(v), v),
@@ -1157,6 +1333,7 @@ impl Editor {
         }
         let shape = match kind {
             Kind::Brush => Shape::Brush { strokes: Vec::new() },
+            Kind::Ai(what) => Shape::Ai { what, grow: 0.0, feather: 0.0 },
             _ => Shape::Luminance { low: 60.0, high: 100.0, feather: 20.0 },
         };
         self.brush.erase = false;
@@ -1582,6 +1759,27 @@ mod tests {
         // Not following them, or without the photo, it crosses; another photo starts over.
         assert_eq!(at(&Raster::default().paint(&[s.clone()], None), edge + 0.004), 255);
         assert!(r.holds(&[s.clone()], guide.as_ref()) && !r.holds(&[s], None));
+    }
+
+    /// A segment's outline moves out, in, and softens about where it was.
+    #[test]
+    fn segment_outlines_move() {
+        let mut px = vec![0; BRUSH_RES * BRUSH_RES];
+        px.as_chunks_mut::<BRUSH_RES>().0[500..900].iter_mut().for_each(|row| row[300..900].fill(255));
+        let s = Segment { id: 7, size: (BRUSH_RES, 900), px };
+        let mut r = Raster::default();
+        let mut at = |grow, feather, x: usize, y: usize| r.outline(&s, grow, feather)[y * BRUSH_RES + x];
+        // 100 is 31 pixels.
+        assert_eq!([269, 268].map(|x| at(100.0, 0.0, x, 700)), [255, 0]);
+        assert_eq!([331, 330].map(|x| at(-100.0, 0.0, x, 700)), [255, 0]);
+        assert_eq!([468, 469].map(|y| at(100.0, 0.0, 600, y)), [0, 255]);
+        // The photo ends with it: nothing to pull it back from there.
+        assert_eq!([899, 900].map(|y| at(-100.0, 80.0, 600, y)), [255, 0]);
+        let soft = [250, 290, 299, 310, 450].map(|x| at(0.0, 50.0, x, 700));
+        assert!(soft.is_sorted() && soft[0] == 0 && soft[4] == 255 && soft[2].abs_diff(127) < 8, "{soft:?}");
+        assert!(r.holds_segment(7, 0.0, 50.0) && !r.holds_segment(7, 0.0, 49.0) && !r.holds(&[], None));
+        r.paint(&[], None);
+        assert!(!r.holds_segment(7, 0.0, 50.0));
     }
 
     #[test]

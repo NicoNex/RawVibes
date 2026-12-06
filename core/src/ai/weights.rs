@@ -83,19 +83,10 @@ fn layer_names() -> impl Iterator<Item = String> {
     per_level.chain(["bottom.0", "bottom.2", "output_module.0"].map(String::from))
 }
 
-/// Where the models are: `RAWVIBES_MODELS`, then the install's
-/// `share/rawvibes/models`, then this checkout's `models` (development).
+/// Where the models are.
 pub fn models_dir() -> Option<PathBuf> {
-    let installed =
-        std::env::current_exe().ok().and_then(|e| Some(e.parent()?.parent()?.join("share/rawvibes/models")));
-    let dev = Some(Path::new(env!("CARGO_MANIFEST_DIR")).join("../models"));
-    std::env::var_os("RAWVIBES_MODELS")
-        .map(PathBuf::from)
-        .into_iter()
-        .chain(installed)
-        .chain(dev)
-        .map(|d| d.join("rawnind"))
-        .find(|d| d.join("bayer.bin").is_file())
+    let bayer = crate::segment::shipped("rawnind/bayer.bin")?;
+    bayer.parent().map(Path::to_owned)
 }
 
 #[cfg(test)]

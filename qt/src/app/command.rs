@@ -234,6 +234,7 @@ pub fn command(name: &str, a: &Value) -> Option<Msg> {
         "level" => Msg::Level(b(a, "on")),
         "cropLevel" => Msg::CropLevel(f(a, "dx") as f32, f(a, "dy") as f32),
         "mask" => Msg::Mask(typed(a, "edit")?),
+        "maskModel" => Msg::MaskModel(b(a, "get")),
         "maskPress" => Msg::MaskPointer(MaskPointer::Press {
             at: [f(a, "x") as f32, f(a, "y") as f32],
             tol: f(a, "tol") as f32,

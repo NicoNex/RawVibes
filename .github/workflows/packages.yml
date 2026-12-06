@@ -32,7 +32,7 @@ jobs:
       - name: Install build dependencies
         run: |
           pacman -Syu --noconfirm --needed base-devel git rust vulkan-icd-loader gettext unzip \
-            python-onnx python-numpy cmake nasm lensfun libjxl ${{ matrix.deps }}
+            python-onnx python-numpy cmake nasm lensfun libjxl curl onnxruntime-cpu ${{ matrix.deps }}
       - uses: actions/checkout@v7
       - run: echo "VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n1)" >> "$GITHUB_ENV"
       - uses: Swatinem/rust-cache@v2

@@ -357,6 +357,8 @@ pub enum Msg {
     CropLevel(f32, f32),
     /// A control of the Masks tab, and the pointer on the canvas there.
     Mask(masks::Edit),
+    /// Download the network its AI masks need, or stop.
+    MaskModel(bool),
     MaskPointer(MaskPointer),
     /// Straighten along a line: the next drag on the frame draws it.
     Level(bool),
@@ -582,6 +584,8 @@ pub struct App {
     pub levelling: bool,
     /// The mask being edited, and the pointer over it.
     pub editor: masks::Editor,
+    /// What the AI masks are up to.
+    pub ai_masks: Option<gpu::AiMasks>,
     pub mask_cursor: Option<&'static str>,
     /// The masks' detail the RAW was last developed with.
     details_sent: Vec<masks::LocalDetail>,
@@ -729,6 +733,7 @@ impl App {
             active: None,
             roll_gen: 0,
             roll_sent: None,
+            ai_masks: None,
             match_file: false,
             match_gen: 0,
             crop: Crop::default(),
@@ -1991,6 +1996,10 @@ impl App {
                 self.editor.apply(&mut self.grade.masks, e);
                 self.render();
             }
+            Msg::MaskModel(get) => match &self.ai_masks {
+                Some(gpu::AiMasks::Missing(m)) if get => self.send(Job::GetModel(*m)),
+                _ => self.send(Job::StopModel),
+            },
             Msg::MaskPointer(e) => self.mask_pointer(e),
             Msg::CanvasSize(area) => {
                 if area != self.canvas && area[0] >= 1.0 && area[1] >= 1.0 {

@@ -55,8 +55,9 @@ Section {
                 onClicked: shapes.popup(combine, 0, combine.height)
                 Menu {
                     id: shapes
+                    height: Math.min(implicitHeight, 440)
                     Repeater {
-                        model: mask.page.kinds
+                        model: mask.page.kinds.concat(mask.page.concepts)
                         MenuItem {
                             required property var modelData
                             text: modelData.name
@@ -100,14 +101,14 @@ Section {
         Btn { Layout.alignment: Qt.AlignHCenter; flat: true; text: Store.tr("Clear strokes"); onClicked: mask.page.edit("ClearBrush") }
     }
     Repeater {
-        model: [["low", "Low", Store.tr("Darkest tone"), 60], ["high", "High", Store.tr("Brightest tone"), 100], ["range", "Range", Store.tr("Range"), 25],
+        model: [["grow", "Grow", Store.tr("Expand or contract"), 0, -100], ["soft", "Soft", Store.tr("Feather"), 0], ["low", "Low", Store.tr("Darkest tone"), 60], ["high", "High", Store.tr("Brightest tone"), 100], ["range", "Range", Store.tr("Range"), 25],
                 ["feather", "Feather", Store.tr("Feather"), 50], ["opacity", "Opacity", Store.tr("Opacity"), 100]]
         ValueSlider {
             required property var modelData
             readonly property var v: mask.page.f[modelData[0]]
             visible: v !== null && v !== undefined
             Layout.fillWidth: true
-            label: modelData[2]; from: 0; to: 100; neutral: modelData[3]
+            label: modelData[2]; from: modelData[4] ?? 0; to: 100; neutral: modelData[3]
             value: v ?? 0
             onMoved: (v) => mask.page.edit({ Field: [modelData[1], v] })
         }

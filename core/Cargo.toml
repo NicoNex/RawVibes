@@ -16,12 +16,18 @@ image = { version = "0.25.10", default-features = false, features = ["jpeg", "pn
 jpegxl-rs = { version = "0.17", default-features = false }
 jpegxl-sys = "0.14"
 libavif-sys = { version = "0.18", default-features = false, features = ["codec-aom"] }
+# AI masks: the ONNX Runtime of the system or next to the app, opened on first use: none to link or download.
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "load-dynamic", "api-24", "cuda", "migraphx", "directml"] }
 png = "0.18"
 pollster = "1.0.1"
 rawler = "0.8"
 rayon = "1.12"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1"
+sha2 = "0.10"
 ultrahdr-rs = "0.3.5"
 # Native backends only (Vulkan / Metal / DX12): no WebGPU/WebGL/GLES.
 wgpu = { version = "30.0.1", default-features = false, features = ["std", "parking_lot", "wgsl", "vulkan", "metal", "dx12"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libloading = "0.9"

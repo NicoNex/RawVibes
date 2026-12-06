@@ -1,5 +1,5 @@
 //! Non-destructive edits saved next to the photo, `<file>.rawvibes.json`:
-//! development, grade, crop, looks, star rating, colour label and metadata.
+//! development, grade, filters, crop, looks, star rating, colour label and metadata.
 //!
 //! ```json
 //! { "format": "rawvibes-sidecar", "version": 2,
@@ -17,6 +17,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::crop::{Crop, Ratio};
 use crate::develop::{DevPart, Develop, EXPOSURE, KELVIN, TINT};
+use crate::filters::Filter;
 use crate::grade::{Grade, Params, Stage};
 use crate::lab::Blend;
 use crate::preset::{Curves, grade_from};
@@ -116,6 +117,8 @@ struct File {
     #[serde(default)]
     curves: Curves,
     #[serde(default)]
+    filters: Vec<Filter>,
+    #[serde(default)]
     crop: Crop,
     #[serde(default)]
     ratio: Ratio,
@@ -170,6 +173,7 @@ impl Sidecar {
             develop: self.develop,
             params: self.grade.params,
             curves: Curves::from(self.grade.curves.clone()),
+            filters: self.grade.filters.clone(),
             crop: self.crop,
             ratio: self.ratio,
             looks: self.looks.clone(),
@@ -221,9 +225,10 @@ impl Sidecar {
         if f.looks.iter().any(|l| !(0.0..=1.0).contains(&l.intensity)) {
             return Err("invalid look intensity".into());
         }
+        let filters = f.filters.into_iter().map(Filter::clamped).collect::<Option<_>>().ok_or("invalid filter")?;
         Ok(Self {
             develop: d,
-            grade: grade_from(f.params, f.curves)?,
+            grade: Grade { filters, ..grade_from(f.params, f.curves)? },
             crop: c,
             ratio: f.ratio,
             looks: f.looks,
@@ -245,6 +250,12 @@ mod tests {
     fn sample() -> Sidecar {
         let mut grade = Grade::default();
         grade.params.exposure = 0.4;
+        let mut editor = crate::filters::Editor::default();
+        for kind in crate::filters::Kind::ALL {
+            editor.begin(&mut grade.filters, kind, crate::filters::Target::New);
+            editor.press(&mut grade.filters, [0.5, 0.5], 0.01, false, || Some([0.5, 0.1, 0.1]));
+            editor.release(&mut grade.filters, [0.5, 0.5], 0.01);
+        }
         Sidecar {
             develop: Develop {
                 wb: Some([3200.0, 5.0]),

@@ -14,6 +14,7 @@ mod crop_ui;
 mod display_color;
 mod export_ui;
 mod filmstrip;
+mod filters_ui;
 mod lab_page;
 mod lens_ui;
 mod meta_ui;
@@ -39,6 +40,7 @@ use std::sync::{Arc, mpsc};
 use crop_ui::CropUi;
 use export_ui::ExportUi;
 use filmstrip::{Filmstrip, MAX_ROLL, ROLL_PX};
+use filters_ui::{FilterMsg, FiltersUi};
 use lab_page::{LabAdd, LabKind, LabLayer, LabUi, Layers, caption};
 use meta_ui::{MetaField, MetaUi};
 use presets_ui::PresetsUi;
@@ -46,6 +48,7 @@ use rawvibes_core::chart::test_chart;
 use rawvibes_core::crop::{self, Crop, PRESETS, Ratio};
 use rawvibes_core::develop::{Camera, Detail, DevPart, Develop, KELVIN, WB_PRESETS};
 use rawvibes_core::export::{self, PhotoFormat};
+use rawvibes_core::filters::{self, BrushField, Edit};
 use rawvibes_core::gpu::{self, Done, Job, PhotoExport, ThumbBase};
 use rawvibes_core::grade::{
     BAND_HUE_RANGE, BAND_HUES, Curve, Grade, HUE_HUE, HUE_SAT, LUM_SAT, LUMA, MASTER, Params, Stage, neutral_curve,
@@ -288,6 +291,8 @@ enum Msg {
     /// Exports every photo the filmstrip shows into this folder.
     BatchTo(PathBuf),
     Fullscreen,
+    /// The Filters tab and its tools on the canvas (filters_ui.rs).
+    Filter(FilterMsg),
 }
 
 /// A photo's edits and its look layers (those without a file too).
@@ -501,6 +506,7 @@ struct Ui {
     legend: gtk::Revealer,
     zoom: ZoomUi,
     crop: CropUi,
+    filters: FiltersUi,
 }
 
 struct App {
@@ -645,6 +651,10 @@ struct App {
     /// Edits copied with Copy edits.
     clipboard: Option<Edits>,
     batch: Option<Batch>,
+    /// The Filters tab is shown: its tools are on the canvas.
+    filters_tab: bool,
+    /// The component's own sender, for widgets rebuilt outside `update`.
+    sender: ComponentSender<App>,
     ui: Ui,
 }
 
@@ -728,15 +738,23 @@ impl App {
     }
 
     fn render(&mut self) {
+        self.sync_filter_canvas();
         let mut grade = self.graded();
         grade.params.overlay = self.overlay as u32;
+        if self.show_chart {
+            grade.filters.clear(); // they are the photo's
+        } else if self.filters_tab {
+            let editor = &self.ui.filters.canvas.borrow().editor;
+            grade.params.mask_show = editor.overlay().map_or(0, |i| i as u32 + 1);
+            grade.params.mask_tint = filters::TINTS[editor.tint];
+        }
         if self.hdr_preview {
             grade.params.hdr_stops = self.headroom;
         }
         // Where the shown image sits in the crop, for the creative vignette.
-        if let (Some(shown), Some(crop)) = (self.shown_region(), self.crop_region()) {
+        if let (Some(shown), Some(crop), Some(size)) = (self.shown_region(), self.crop_region(), self.size()) {
             let visible = self.view_zoom().map_or(shown, |z| z.view(&shown, self.canvas).0);
-            grade.params.frame(&visible, &crop);
+            grade.params.frame(&visible, &crop, size);
         }
         let req = Some((grade, self.split_value()));
         if self.has_source() && self.sent != req {
@@ -746,6 +764,52 @@ impl App {
         }
         self.render_roll();
         self.schedule_save();
+    }
+
+    /// Where the photo is, for the filters' tools, which are there only on their tab.
+    fn sync_filter_canvas(&mut self) {
+        let on = self.filters_tab && !self.show_chart && !self.compare && self.editing.is_none();
+        let view = self.size().filter(|_| on).and_then(|(w, h)| {
+            let crop = self.shown_region()?;
+            let (region, scale) = match self.view_zoom() {
+                Some(z) => (z.view(&crop, self.canvas).0, z.scale),
+                None => (crop, Zoom::fit_scale(&crop, self.canvas)),
+            };
+            Some(filters::View { region, scale, canvas: self.canvas, long: w.max(h) as f32 })
+        });
+        let ui = &self.ui.filters;
+        ui.overlay.set_visible(view.is_some());
+        let mut c = ui.canvas.borrow_mut();
+        c.view = view;
+        c.source = self.photo.clone().zip(self.shown_region()).map(|((photo, profile), r)| (photo, r, profile));
+        drop(c);
+        ui.overlay.queue_draw();
+    }
+
+    fn on_filter(&mut self, m: FilterMsg, sender: &ComponentSender<Self>) {
+        if let FilterMsg::Tab(on) = m {
+            self.filters_tab = on;
+            let mut c = self.ui.filters.canvas.borrow_mut();
+            (c.editor.armed, c.editor.peek) = (None, None);
+        }
+        // A slider moving or the pointer dragging leaves the other controls as they are.
+        let moving = match &m {
+            FilterMsg::Edit(e) => matches!(e, Edit::Adjust(..) | Edit::Amount(_) | Edit::Peek(_)),
+            _ => matches!(m, FilterMsg::Pointer(false)),
+        };
+        if let FilterMsg::Edit(m) = m {
+            let c = &mut *self.ui.filters.canvas.borrow_mut();
+            // The name shown, not one given.
+            let same = matches!((&m, c.editor.filter), (Edit::Rename(t), Some(i)) if i < c.filters.len() && *t == filters_ui::name(&c.filters, i));
+            if !same {
+                c.editor.apply(&mut c.filters, m);
+            }
+        }
+        self.grade.filters = self.ui.filters.canvas.borrow().filters.clone();
+        if !moving {
+            self.ui.filters.sync(sender);
+        }
+        self.render();
     }
 
     /// The open photo's edits, as its sidecar holds them.
@@ -1365,6 +1429,12 @@ impl App {
     fn apply_grade(&mut self, mut grade: Grade) {
         (grade.params.input, grade.params.gamut) = (self.grade.params.input, self.grade.params.gamut);
         self.grade = grade;
+        {
+            let c = &mut *self.ui.filters.canvas.borrow_mut();
+            c.filters = self.grade.filters.clone();
+            c.editor.validate(&c.filters);
+        }
+        self.ui.filters.sync(&self.sender);
         self.cancel_match();
         let p = self.grade.params;
         let sb = &self.ui.sidebar;
@@ -1464,7 +1534,8 @@ impl App {
     /// Hands the Grade page's result to the browser thumbnails; true when it changed.
     fn sync_thumb_base(&mut self) -> bool {
         let input = self.source_profile();
-        let (grade, looks) = (self.graded(), self.look_layers());
+        // LUTs take the grade without its filters.
+        let (grade, looks) = (Grade { filters: Vec::new(), ..self.graded() }, self.look_layers());
         let luts = looks
             .iter()
             .filter_map(|l| match &l.source {
@@ -1904,6 +1975,9 @@ impl App {
         if ui.format().hdr() {
             grade.params.hdr_stops = self.headroom;
         }
+        if let (Some(crop), Some(size)) = (self.crop_region(), self.size()) {
+            grade.params.frame(&crop, &crop, size);
+        }
         self.send(Job::ExportFrame(grade));
     }
 
@@ -2156,8 +2230,14 @@ fn section_tabs(stack: &adw::ViewStack, panes: &[&gtk::Box]) {
         for (name, icon, label, tip) in [
             ("photo", "camera-shutter-symbolic", gettext("Photo"), gettext("Photo: develop, correct and crop (Alt+1)")),
             ("grade", "rawvibes-grade-symbolic", gettext("Grade"), gettext("Grade: colour and looks (Alt+2)")),
-            ("meta", "tag-outline-symbolic", gettext("Metadata"), gettext("Metadata: title, keywords, rights (Alt+3)")),
-            ("lab", "rawvibes-lut-symbolic", gettext("LUT Lab"), gettext("LUT Lab: combine and convert LUTs (Alt+4)")),
+            (
+                "filters",
+                "rawvibes-filters-symbolic",
+                gettext("Filters"),
+                gettext("Filters: adjust a part of the photo (Alt+3)"),
+            ),
+            ("meta", "tag-outline-symbolic", gettext("Metadata"), gettext("Metadata: title, keywords, rights (Alt+4)")),
+            ("lab", "rawvibes-lut-symbolic", gettext("LUT Lab"), gettext("LUT Lab: combine and convert LUTs (Alt+5)")),
         ] {
             let content = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(2).build();
             content.append(&gtk::Image::from_icon_name(icon));
@@ -2403,6 +2483,18 @@ scale.track-temp trough highlight, scale.track-tint trough highlight { backgroun
 .band { min-width: 22px; min-height: 22px; padding: 0; border-radius: 99px; }
 .band:checked { box-shadow: 0 0 0 2px var(--accent-color); }
 .bypassed { opacity: 0.45; }
+.filter-tool { padding: 8px 2px; border-radius: 9px; }
+.filter-tool:checked { background-color: var(--accent-bg-color); color: var(--accent-fg-color); }
+.filter-hint { opacity: 0.75; margin: 0 6px; }
+.filter-list { background: none; padding: 0; }
+.filter-list > row { margin: 1px 0; padding: 0 4px 0 8px; min-height: 36px; border-radius: 8px; }
+.filter-row { min-height: 34px; }
+.filter-row button { min-width: 26px; min-height: 26px; padding: 0; }
+.filter-action { opacity: 0; transition: opacity 120ms ease; }
+.filter-list > row:hover .filter-action, .filter-list > row:focus-within .filter-action { opacity: 1; }
+.filter-name { margin: 0 8px -4px 8px; }
+.filter-tint { min-width: 24px; min-height: 24px; padding: 0; }
+.filter-dot { min-width: 12px; min-height: 12px; margin: 6px; border-radius: 99px; }
 @keyframes flash { from { background-color: color-mix(in srgb, var(--accent-bg-color) 45%, transparent); } }
 row.flash { animation: flash 900ms ease-out; }
 flowboxchild { padding: 0; border-radius: 12px; }
@@ -2979,7 +3071,7 @@ fn build_hdr(sender: &ComponentSender<App>) -> gtk::Box {
     bx
 }
 
-fn build_sidebar(sender: &ComponentSender<App>, crop: &gtk::Box) -> Sidebar {
+fn build_sidebar(sender: &ComponentSender<App>, crop: &gtk::Box, filters: &gtk::Box) -> Sidebar {
     let panel = vbox(12);
     panel.set_margin_top(12);
     panel.set_margin_bottom(18);
@@ -3218,7 +3310,9 @@ fn build_sidebar(sender: &ComponentSender<App>, crop: &gtk::Box) -> Sidebar {
     // Primaries: lift / gamma / gain / offset wheels with a master slider each, named as photo editors do.
     let wheels_row = gtk::Grid::builder().column_spacing(10).row_spacing(10).column_homogeneous(true).build();
     let mut wheels = Vec::new();
-    for (i, name) in [gettext("Shadows"), gettext("Midtones"), gettext("Highlights"), gettext("Global")].into_iter().enumerate() {
+    for (i, name) in
+        [gettext("Shadows"), gettext("Midtones"), gettext("Highlights"), gettext("Global")].into_iter().enumerate()
+    {
         let col = vbox(4);
         col.append(&gtk::Label::builder().label(&name).css_classes(["caption-heading"]).build());
         let snd = sender.clone();
@@ -3347,6 +3441,8 @@ fn build_sidebar(sender: &ComponentSender<App>, crop: &gtk::Box) -> Sidebar {
     panel.append(&grade);
     let meta = MetaUi::new(sender);
     meta.show_policy(&policy_name(export_policy()), &policy_hint(export_policy()));
+    panel.append(filters);
+    filters.set_visible(false);
     panel.append(&meta.root);
     meta.root.set_visible(false);
     meta.root.set_sensitive(false);
@@ -3488,6 +3584,8 @@ impl SimpleComponent for App {
         canvas.add_overlay(&info);
         let zoom = ZoomUi::new(&canvas, &sender);
         let crop_ui = CropUi::new(&sender);
+        let filters_ui = FiltersUi::new(&sender);
+        canvas.add_overlay(&filters_ui.overlay);
         canvas.add_overlay(&crop_ui.overlay);
         // Preview aids, top right: clipping stripes and the filmstrip grid.
         let clip_btn = gtk::ToggleButton::builder()
@@ -3596,7 +3694,7 @@ impl SimpleComponent for App {
         grade_stack.add_named(&loading, Some("loading"));
         grade_stack.add_named(&image_page, Some("image"));
 
-        let sidebar = build_sidebar(&sender, &crop_ui.section);
+        let sidebar = build_sidebar(&sender, &crop_ui.section, &filters_ui.root);
         // Crop editing ends (keeping the crop) once you move on: a click outside the Crop section,
         // or the section leaving the screen (another tab). The click still reaches what it was on.
         let finish = gtk::GestureClick::builder().button(0).propagation_phase(gtk::PropagationPhase::Capture).build();
@@ -3776,6 +3874,8 @@ impl SimpleComponent for App {
         photo_tab.append(&grade_split);
         stack.add_titled_with_icon(&photo_tab, Some("photo"), &gettext("Photo"), "camera-shutter-symbolic");
         stack.add_titled_with_icon(&grade_tab, Some("grade"), &gettext("Grade"), "rawvibes-grade-symbolic");
+        let filters_tab = tab();
+        stack.add_titled_with_icon(&filters_tab, Some("filters"), &gettext("Filters"), "rawvibes-filters-symbolic");
         let meta_tab = tab();
         stack.add_titled_with_icon(&meta_tab, Some("meta"), &gettext("Metadata"), "tag-outline-symbolic");
         let st = stack.clone();
@@ -3788,7 +3888,7 @@ impl SimpleComponent for App {
         let snd = sender.clone();
         let (split, photo, grade, meta) =
             (grade_split.clone(), sidebar.photo.clone(), sidebar.grade.clone(), sidebar.meta.root.clone());
-        let browse_btn = sidebar.browse_btn.clone();
+        let (browse_btn, filters_panel) = (sidebar.browse_btn.clone(), filters_ui.root.clone());
         stack.connect_visible_child_name_notify(move |s| {
             let name = s.visible_child_name();
             // The browser belongs to the Grade tab: another tab closes it.
@@ -3803,6 +3903,8 @@ impl SimpleComponent for App {
             }
             photo.set_visible(name.as_deref() == Some("photo"));
             grade.set_visible(name.as_deref() == Some("grade"));
+            filters_panel.set_visible(name.as_deref() == Some("filters"));
+            snd.input(Msg::Filter(FilterMsg::Tab(name.as_deref() == Some("filters"))));
             meta.set_visible(name.as_deref() == Some("meta"));
             let page = match name.as_deref() {
                 Some("lab") => Page::Lab,
@@ -4185,9 +4287,35 @@ impl SimpleComponent for App {
         let s = stack.clone();
         shortcut("<Alt>2", Box::new(move || s.set_visible_child_name("grade")));
         let s = stack.clone();
-        shortcut("<Alt>3", Box::new(move || s.set_visible_child_name("meta")));
+        shortcut("<Alt>3", Box::new(move || s.set_visible_child_name("filters")));
         let s = stack.clone();
-        shortcut("<Alt>4", Box::new(move || s.set_visible_child_name("lab")));
+        shortcut("<Alt>4", Box::new(move || s.set_visible_child_name("meta")));
+        let s = stack.clone();
+        shortcut("<Alt>5", Box::new(move || s.set_visible_child_name("lab")));
+        // The Filters tab's own keys.
+        let (b, root) = (filters_ui.show.clone(), filters_ui.root.clone());
+        shortcut("o", Box::new(move || b.set_active(b.is_active() != root.is_mapped())));
+        let (snd, root) = (sender.clone(), filters_ui.root.clone());
+        shortcut(
+            "Delete",
+            Box::new(move || {
+                if root.is_mapped() {
+                    snd.input(Msg::Filter(FilterMsg::Edit(Edit::DeleteSelected)));
+                }
+            }),
+        );
+        for (key, step) in [("bracketleft", -4.0), ("bracketright", 4.0)] {
+            let (snd, root, c) = (sender.clone(), filters_ui.root.clone(), filters_ui.canvas.clone());
+            shortcut(
+                key,
+                Box::new(move || {
+                    if root.is_mapped() {
+                        let size = c.borrow().editor.brush.size() + step;
+                        snd.input(Msg::Filter(FilterMsg::Edit(Edit::Brush(BrushField::Size, size))));
+                    }
+                }),
+            );
+        }
         let (s, b, e) = (stack.clone(), sidebar.browse_btn.clone(), search.clone());
         shortcut(
             "<Control>f",
@@ -4333,6 +4461,8 @@ impl SimpleComponent for App {
             undo_at: 0,
             clipboard: None,
             batch: None,
+            filters_tab: false,
+            sender: sender.clone(),
             ui: Ui {
                 window: window.clone(),
                 toasts,
@@ -4368,6 +4498,7 @@ impl SimpleComponent for App {
                 legend,
                 zoom,
                 crop: crop_ui,
+                filters: filters_ui,
             },
         };
         OPEN.with(|o| o.set(sender.input_sender().clone()).ok());
@@ -5013,7 +5144,7 @@ impl SimpleComponent for App {
                 Ok(p) => {
                     let before = self.grade.clone();
                     self.match_file = false;
-                    self.apply_grade(p.grade);
+                    self.apply_grade(Grade { filters: before.filters.clone(), ..p.grade });
                     self.undo_toast(&gettext!("Preset “{}” applied", p.name), move || {
                         Msg::RestoreGrade(Box::new(before.clone()))
                     });
@@ -5481,6 +5612,8 @@ impl SimpleComponent for App {
                     self.ui.sidebar.develop.picker.set_active(false);
                 } else if self.editing.is_some() {
                     sender.input(Msg::CropCancel);
+                } else if self.filters_tab && self.ui.filters.canvas.borrow_mut().editor.escape() {
+                    self.on_filter(FilterMsg::Pointer(true), &sender);
                 } else if self.candidate.is_some() || self.preview_req.is_some() {
                     self.clear_selection();
                 } else if self.browsing {
@@ -5620,6 +5753,7 @@ impl SimpleComponent for App {
                 self.refresh();
             }
             Msg::Gpu(done) => self.on_gpu(done, &sender),
+            Msg::Filter(m) => self.on_filter(m, &sender),
             Msg::Zoom(cmd) => self.on_zoom(cmd),
             Msg::CanvasSize(area) => {
                 self.canvas = area;
@@ -5852,12 +5986,13 @@ impl App {
                 self.batch_stop(sender);
                 self.toast(&gettext!("GPU error: {}", e))
             }
-            Done::Graded { width, height, rgba, hdr, scopes: Scopes { histogram, waveform, vectorscope } } => {
+            Done::Graded { width, height, rgba, hdr, scopes } => {
                 let shown = match hdr {
                     Some(hdr) => hdr_texture(width, height, hdr),
                     None => texture(width, height, rgba).upcast(),
                 };
                 self.ui.grade_pic.set_paintable(Some(&shown));
+                let Some(Scopes { histogram, waveform, vectorscope }) = scopes else { return };
                 let [h, w, v] = &self.ui.sidebar.scopes;
                 h.set_paintable(Some(&texture(HIST_W as u32, HIST_H as u32, histogram)));
                 w.set_paintable(Some(&texture(HIST_W as u32, HIST_H as u32, waveform)));
@@ -6067,8 +6202,13 @@ fn shortcuts_dialog() -> adw::ShortcutsDialog {
         (gettext("Save preset"), "<Control>s"),
         (gettext("Photo view"), "<Alt>1"),
         (gettext("Grade view"), "<Alt>2"),
-        (gettext("Metadata view"), "<Alt>3"),
-        (gettext("LUT Lab view"), "<Alt>4"),
+        (gettext("Filters view"), "<Alt>3"),
+        (gettext("Show the filter's mask"), "o"),
+        (gettext("Delete the filter"), "Delete"),
+        (gettext("Smaller brush"), "bracketleft"),
+        (gettext("Larger brush"), "bracketright"),
+        (gettext("Metadata view"), "<Alt>4"),
+        (gettext("LUT Lab view"), "<Alt>5"),
         (gettext("Browse LUTs"), "b"),
         (gettext("Search LUTs"), "<Control>f"),
         (gettext("Reload LUTs"), "F5"),
@@ -6187,7 +6327,7 @@ fn main() {
     app.connect_startup(|_| {
         STARTED.store(true, Ordering::Relaxed);
         let css = CSS.replace("CANVAS_MARGIN", &CANVAS_MARGIN.to_string());
-        relm4::set_global_css(&format!("{css}{}", band_css()));
+        relm4::set_global_css(&format!("{css}{}{}", band_css(), filters_ui::tint_css()));
         // The relm4-icons that build.rs bundled, as a resource the icon theme searches.
         let icons = gio::Resource::from_data(&glib::Bytes::from_static(icon_names::GRESOURCE_BYTES));
         icons.iter().for_each(gio::resources_register);

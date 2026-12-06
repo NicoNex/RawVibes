@@ -133,7 +133,7 @@ pub(crate) fn grade_from(input: Params, curves: Curves) -> Result<Grade, String>
     params.mixer_free = if p.mixer_free > 0.5 { 1.0 } else { 0.0 };
     (params.film_sat, params.film_density) = (p.film_sat, p.film_density);
     (params.match_amount, params.match_ab) = (p.match_amount, p.match_ab);
-    Ok(Grade { params, curves })
+    Ok(Grade { params, curves, filters: Vec::new() })
 }
 
 fn validate_curve(c: &Curve) -> Result<(), &'static str> {

@@ -10,6 +10,7 @@ pub mod chart;
 pub mod crop;
 pub mod develop;
 pub mod export;
+pub mod filters;
 pub mod gpu;
 pub mod grade;
 pub mod histmatch;

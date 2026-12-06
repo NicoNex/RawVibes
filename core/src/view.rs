@@ -30,6 +30,12 @@ impl Region {
         [self.center[0] + r[0], self.center[1] + r[1]]
     }
 
+    /// The offset from the centre of source point `p`, in the region's rotated frame: undoes [`Region::point`].
+    pub fn offset(&self, p: [f32; 2]) -> [f32; 2] {
+        let (sin, cos) = self.angle.to_radians().sin_cos();
+        rotate([p[0] - self.center[0], p[1] - self.center[1]], -sin, cos)
+    }
+
     /// This region's rectangle (x0, y0, x1, y1) in `outer`'s 0..1 coordinates;
     /// both turned by the same angle (a view of a crop).
     pub fn rect_in(&self, outer: &Region) -> [f32; 4] {

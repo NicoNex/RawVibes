@@ -6,6 +6,7 @@
 use bytemuck::{Pod, Zeroable};
 use serde::{Deserialize, Serialize};
 
+use crate::filters::Filter;
 use crate::profiles::Profile;
 use crate::view::Region;
 
@@ -115,11 +116,25 @@ pub struct Params {
     /// exposed scene's max channel (a log input decodes the scene instead).
     #[serde(skip)]
     pub scene: u32,
+    /// Where the rendered image is on the photo, for the filters (image units, see `filters.rs`): its
+    /// top left corner, then its width and height as vectors. All zero = the whole photo.
+    #[serde(skip)]
+    pub image_map: [f32; 6],
+    /// Preview only: the filter whose mask to show, from 1 (0 = none), and its colour.
+    #[serde(skip)]
+    pub mask_show: u32,
+    #[serde(skip)]
+    pub mask_tint: [f32; 3],
 }
 
 impl Params {
-    /// Renders `shown`, a part of `crop`: where the creative vignette falls on it.
-    pub fn frame(&mut self, shown: &Region, crop: &Region) {
+    /// Renders `shown`, a part of `crop` of a `w` × `h` photo: where the creative vignette and the
+    /// filters fall on it.
+    pub fn frame(&mut self, shown: &Region, crop: &Region, (w, h): (u32, u32)) {
+        let long = w.max(h).max(1) as f32;
+        let [x, y] = shown.size.map(|v| v / 2.0);
+        let [o, r, d] = [[-x, -y], [x, -y], [-x, y]].map(|c| shown.point(c).map(|v| v / long));
+        self.image_map = [o[0], o[1], r[0] - o[0], r[1] - o[1], d[0] - o[0], d[1] - o[1]];
         self.vignette_view = shown.rect_in(crop);
         self.vignette_aspect = crop.size[0] / crop.size[1];
     }
@@ -154,11 +169,13 @@ pub fn is_periodic(ch: usize) -> bool {
 pub struct Grade {
     pub params: Params,
     pub curves: [Curve; CURVES],
+    /// Adjustments to parts of the photo: not in presets, nor in LUTs.
+    pub filters: Vec<Filter>,
 }
 
 impl Default for Grade {
     fn default() -> Self {
-        Self { params: Params::default(), curves: std::array::from_fn(neutral_curve) }
+        Self { params: Params::default(), curves: std::array::from_fn(neutral_curve), filters: Vec::new() }
     }
 }
 
@@ -201,10 +218,11 @@ impl Grade {
     }
 
     /// The grade with a neutral input decoding: what a preset stores, since
-    /// the input belongs to the photo, not to the look.
+    /// the input and the filters belong to the photo, not to the look.
     pub fn neutral_input(&self) -> Self {
         let mut g = self.clone();
         (g.params.input, g.params.gamut) = (0, [0.0; 9]);
+        g.filters.clear();
         g
     }
 
@@ -212,6 +230,7 @@ impl Grade {
     pub fn neutralized(&self) -> Self {
         let mut n = self.clone();
         Stage::ALL.into_iter().for_each(|s| n.bypass(s));
+        n.filters.clear();
         n
     }
 
@@ -347,8 +366,8 @@ mod tests {
     fn params_layout_matches_wgsl() {
         // 12 scalars + 4×4 wheels + 3×8 hue + mixer 9+1+3+1 + film 2 + match 1+6
         // + soft light + vignette 4 + input + 3×3 gamut + split,width,height,lut_size,overlay
-        // + vignette view 4 + aspect + hdr stops, scene
-        assert_eq!(std::mem::size_of::<Params>(), (12 + 16 + 24 + 14 + 2 + 7 + 1 + 4 + 1 + 9 + 5 + 5 + 2) * 4);
+        // + vignette view 4 + aspect + hdr stops, scene + image map 6 + mask 1+3
+        assert_eq!(std::mem::size_of::<Params>(), (12 + 16 + 24 + 14 + 2 + 7 + 1 + 4 + 1 + 9 + 5 + 5 + 2 + 10) * 4);
     }
 
     #[test]

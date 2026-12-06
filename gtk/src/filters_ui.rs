@@ -1,0 +1,759 @@
+//! The Filters tab: the photo's filters, their masks and adjustments, and the tools on the canvas.
+//! The pointer works on `Canvas` at once (whether a press is ours or pans the view cannot wait for a
+//! message); the app takes the filters back with `FilterMsg::Pointer`.
+
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+use std::sync::Arc;
+
+use rawvibes_core::filters::{
+    ADJUST_RANGE, BrushField, Edit, Editor, Filter, Kind, Mode, PartField, Shape, TINTS, Target, View, color_at,
+};
+use rawvibes_core::photo::Photo;
+use rawvibes_core::profiles::Profile;
+use rawvibes_core::view::Region;
+use relm4::gtk::prelude::*;
+use relm4::gtk::{cairo, gdk, glib};
+use relm4::{ComponentSender, adw, gtk};
+
+use crate::widgets::Slider;
+use crate::{App, CANVAS_MARGIN, Msg, gettext, section_with, vbox};
+
+#[derive(Clone, Debug)]
+pub enum FilterMsg {
+    /// The tab came up or went away.
+    Tab(bool),
+    /// The pointer changed the filters on the canvas; `true` also when they are others, or a drag ended.
+    Pointer(bool),
+    Edit(Edit),
+}
+
+/// What the pointer works on.
+#[derive(Default)]
+pub struct Canvas {
+    pub editor: Editor,
+    /// The grade's filters, as last taken by the app.
+    pub filters: Vec<Filter>,
+    pub view: Option<View>,
+    /// The photo before the grade, what it shows and its encoding: where colours are picked.
+    pub source: Option<(Arc<Photo>, Region, Profile)>,
+}
+
+impl Canvas {
+    fn color(&self, p: [f32; 2]) -> Option<[f32; 3]> {
+        let ((photo, region, profile), view) = (self.source.as_ref()?, self.view?);
+        color_at(photo, region, *profile, view.long, p)
+    }
+}
+
+/// Grab distance of the handles, in logical pixels.
+const GRAB: f64 = 12.0;
+
+fn kind_name(k: Kind) -> String {
+    match k {
+        Kind::Linear => gettext("Linear"),
+        Kind::Radial => gettext("Radial"),
+        Kind::Brush => gettext("Brush"),
+        Kind::Luminance => gettext("Tones"),
+        Kind::Color => gettext("Colour"),
+    }
+}
+
+fn kind_tip(k: Kind) -> String {
+    match k {
+        Kind::Linear => gettext("Linear gradient: drag on the photo from where it acts to where it fades out"),
+        Kind::Radial => gettext("Radial gradient: drag on the photo from the centre out"),
+        Kind::Brush => gettext("Brush: paint where the filter acts"),
+        Kind::Luminance => gettext("Tones: acts on the shadows, midtones or highlights"),
+        Kind::Color => gettext("Colour: click a colour on the photo to act on it"),
+    }
+}
+
+fn kind_icon(k: Kind) -> &'static str {
+    match k {
+        Kind::Linear => "rawvibes-linear-symbolic",
+        Kind::Radial => "rawvibes-radial-symbolic",
+        Kind::Brush => "rawvibes-brush-symbolic",
+        Kind::Luminance => "rawvibes-tones-symbolic",
+        Kind::Color => "rawvibes-color-symbolic",
+    }
+}
+
+fn mode_name(m: Mode) -> String {
+    match m {
+        Mode::Add => gettext("Add"),
+        Mode::Subtract => gettext("Subtract"),
+        Mode::Intersect => gettext("Intersect"),
+    }
+}
+
+fn mode_icon(m: Mode) -> &'static str {
+    match m {
+        Mode::Add => "list-add-symbolic",
+        Mode::Subtract => "rawvibes-subtract-symbolic",
+        Mode::Intersect => "rawvibes-intersect-symbolic",
+    }
+}
+
+/// Filter `i`'s name, its shape's if it has none of its own.
+pub fn name(filters: &[Filter], i: usize) -> String {
+    let f = &filters[i];
+    if f.name.is_empty() { format!("{} {}", kind_name(f.parts[0].shape.kind()), i + 1) } else { f.name.clone() }
+}
+
+fn icon_button(icon: &str, tip: &str) -> gtk::Button {
+    let b = gtk::Button::builder()
+        .icon_name(icon)
+        .tooltip_text(tip)
+        .css_classes(["flat", "circular"])
+        .valign(gtk::Align::Center)
+        .build();
+    b.update_property(&[gtk::accessible::Property::Label(tip)]);
+    b
+}
+
+fn icon_toggle(icon: &str, tip: &str, active: bool) -> gtk::ToggleButton {
+    let b = gtk::ToggleButton::builder()
+        .icon_name(icon)
+        .tooltip_text(tip)
+        .active(active)
+        .css_classes(["flat", "circular"])
+        .valign(gtk::Align::Center)
+        .build();
+    b.update_property(&[gtk::accessible::Property::Label(tip)]);
+    b
+}
+
+/// A list row's content: an icon and a name, with room for buttons after them.
+fn row_box(icon: &str, label: &str) -> gtk::Box {
+    let b = gtk::Box::builder().spacing(8).css_classes(["filter-row"]).build();
+    b.append(&gtk::Image::from_icon_name(icon));
+    let l = gtk::Label::builder().label(label).xalign(0.0).hexpand(true).build();
+    l.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    b.append(&l);
+    b
+}
+
+pub struct FiltersUi {
+    /// The tab's panel, and the layer of the canvas its tools work on.
+    pub root: gtk::Box,
+    pub overlay: gtk::DrawingArea,
+    pub canvas: Rc<RefCell<Canvas>>,
+    pub show: gtk::ToggleButton,
+    tints: Vec<gtk::ToggleButton>,
+    tools: Vec<(Kind, gtk::ToggleButton)>,
+    hint: gtk::Label,
+    list: gtk::ListBox,
+    /// The sections of the selected filter.
+    selected: gtk::Box,
+    name: gtk::EditableLabel,
+    parts: gtk::ListBox,
+    fields: Vec<(PartField, Slider)>,
+    brush_box: gtk::Box,
+    brush: Vec<(BrushField, Slider)>,
+    erase: adw::ToggleGroup,
+    pick: gtk::ToggleButton,
+    amount: Slider,
+    adjust: Vec<Slider>,
+    /// The controls are being set from the state: their echoes are not edits.
+    syncing: Rc<Cell<bool>>,
+}
+
+impl FiltersUi {
+    pub fn new(sender: &ComponentSender<App>) -> Self {
+        let canvas = Rc::new(RefCell::new(Canvas::default()));
+        let syncing = Rc::new(Cell::new(false));
+        // Sends a control's message unless it is only being set.
+        let send = {
+            let (s, syncing) = (sender.clone(), syncing.clone());
+            move |m: Edit| {
+                if !syncing.get() {
+                    s.input(Msg::Filter(FilterMsg::Edit(m)));
+                }
+            }
+        };
+        let slider = |label: String, min: f64, max: f64, default: f64, digits, track, f: Box<dyn Fn(f32) -> Edit>| {
+            let sl = Slider::new(&label, min, max, default, digits, track);
+            let send = send.clone();
+            sl.connect(move |v| send(f(v as f32)));
+            sl
+        };
+
+        // ---------------- the tools and the photo's filters
+        let tool_row = gtk::Box::builder().homogeneous(true).spacing(4).css_classes(["slider-row"]).build();
+        let tools: Vec<_> = Kind::ALL
+            .into_iter()
+            .map(|k| {
+                let content = vbox(4);
+                content.append(&gtk::Image::from_icon_name(kind_icon(k)));
+                let label = gtk::Label::builder().label(kind_name(k)).css_classes(["caption"]).build();
+                label.set_ellipsize(gtk::pango::EllipsizeMode::End);
+                content.append(&label);
+                let b = gtk::ToggleButton::builder()
+                    .child(&content)
+                    .tooltip_text(kind_tip(k))
+                    .css_classes(["filter-tool"])
+                    .build();
+                b.update_property(&[gtk::accessible::Property::Label(&kind_tip(k))]);
+                let send = send.clone();
+                b.connect_clicked(move |_| send(Edit::Arm(k, Target::New)));
+                tool_row.append(&b);
+                (k, b)
+            })
+            .collect();
+        let hint = gtk::Label::builder().wrap(true).xalign(0.0).css_classes(["caption", "filter-hint"]).build();
+        let list = gtk::ListBox::builder().css_classes(["navigation-sidebar", "filter-list"]).build();
+        list.update_property(&[gtk::accessible::Property::Label(&gettext("Filters"))]);
+        let snd = send.clone();
+        list.connect_row_selected(move |_, r| {
+            if let Some(r) = r {
+                snd(Edit::Select(r.index() as usize));
+            }
+        });
+        // Pointing at a filter shows where it acts. On the list: its rows are rebuilt under the pointer.
+        let motion = gtk::EventControllerMotion::new();
+        let (s, l, last) = (sender.clone(), list.clone(), Cell::new(None));
+        let peek = Rc::new(move |row: Option<usize>| {
+            if last.replace(row) != row {
+                s.input(Msg::Filter(FilterMsg::Edit(Edit::Peek(row))));
+            }
+        });
+        let p = peek.clone();
+        motion.connect_motion(move |_, _, y| p(l.row_at_y(y as i32).map(|r| r.index() as usize)));
+        motion.connect_leave(move |_| peek(None));
+        list.add_controller(motion);
+        let show = icon_toggle("view-reveal-symbolic", &gettext("Show the mask (O)"), true);
+        let snd = send.clone();
+        show.connect_toggled(move |b| snd(Edit::Show(b.is_active())));
+        let tint_names = [gettext("Red mask"), gettext("Green mask"), gettext("Blue mask"), gettext("White mask")];
+        let swatches = gtk::Box::builder().spacing(2).valign(gtk::Align::Center).build();
+        let mut tints: Vec<gtk::ToggleButton> = Vec::new();
+        for (i, tip) in tint_names.iter().enumerate() {
+            let dot = gtk::Box::builder().css_classes(["filter-dot", &format!("tint-{i}")]).build();
+            let b = gtk::ToggleButton::builder()
+                .child(&dot)
+                .tooltip_text(tip)
+                .css_classes(["flat", "circular", "filter-tint"])
+                .build();
+            b.update_property(&[gtk::accessible::Property::Label(tip)]);
+            b.set_group(tints.first());
+            b.set_active(i == 0);
+            let snd = send.clone();
+            b.connect_toggled(move |b| {
+                if b.is_active() {
+                    snd(Edit::Tint(i));
+                }
+            });
+            swatches.append(&b);
+            tints.push(b);
+        }
+        let mask_row = gtk::Box::builder().spacing(6).css_classes(["slider-row"]).build();
+        mask_row.append(&gtk::Label::builder().label(gettext("Mask on the photo")).xalign(0.0).hexpand(true).build());
+        mask_row.append(&swatches);
+        mask_row.append(&show);
+        let top = vbox(8);
+        top.append(&tool_row);
+        top.append(&hint);
+        top.append(&list);
+        top.append(&mask_row);
+
+        // ---------------- the selected filter's mask
+        let name = gtk::EditableLabel::builder().css_classes(["heading"]).hexpand(true).build();
+        name.set_tooltip_text(Some(&gettext("Click to rename")));
+        name.update_property(&[gtk::accessible::Property::Label(&gettext("Filter name"))]);
+        let snd = send.clone();
+        name.connect_editing_notify(move |n| {
+            if !n.is_editing() {
+                snd(Edit::Rename(n.text().trim().to_string()));
+            }
+        });
+        let parts = gtk::ListBox::builder().css_classes(["navigation-sidebar", "filter-list"]).build();
+        parts.update_property(&[gtk::accessible::Property::Label(&gettext("Mask"))]);
+        let snd = send.clone();
+        parts.connect_row_selected(move |_, r| {
+            if let Some(r) = r {
+                snd(Edit::Part(r.index() as usize));
+            }
+        });
+        let combine = gtk::Box::builder().homogeneous(true).css_classes(["linked", "slider-row"]).build();
+        for mode in Mode::ALL {
+            let menu = vbox(0);
+            let pop = gtk::Popover::builder().child(&menu).css_classes(["menu"]).build();
+            for k in Kind::ALL {
+                let b =
+                    gtk::Button::builder().child(&row_box(kind_icon(k), &kind_name(k))).css_classes(["flat"]).build();
+                let (snd, p) = (send.clone(), pop.clone());
+                b.connect_clicked(move |_| {
+                    p.popdown();
+                    snd(Edit::Arm(k, Target::Part(mode)));
+                });
+                menu.append(&b);
+            }
+            let content = gtk::Box::builder().spacing(6).halign(gtk::Align::Center).build();
+            content.append(&gtk::Image::from_icon_name(mode_icon(mode)));
+            content.append(&gtk::Label::builder().label(mode_name(mode)).css_classes(["caption"]).build());
+            combine.append(
+                &gtk::MenuButton::builder()
+                    .child(&content)
+                    .popover(&pop)
+                    .tooltip_text(match mode {
+                        Mode::Add => gettext("Add a shape to the mask"),
+                        Mode::Subtract => gettext("Take a shape out of the mask"),
+                        Mode::Intersect => gettext("Keep only the mask inside a shape"),
+                    })
+                    .build(),
+            );
+        }
+        let erase = adw::ToggleGroup::builder().homogeneous(true).build();
+        for (id, label, icon) in
+            [("paint", gettext("Paint"), "rawvibes-brush-symbolic"), ("erase", gettext("Erase"), "edit-clear-symbolic")]
+        {
+            erase.add(adw::Toggle::builder().name(id).label(&label).icon_name(icon).build());
+        }
+        erase.set_tooltip_text(Some(&gettext("Hold Alt to do the other one")));
+        let snd = send.clone();
+        erase.connect_active_name_notify(move |g| snd(Edit::Erase(g.active_name().as_deref() == Some("erase"))));
+        let brush_box = vbox(4);
+        let erase_row = vbox(0);
+        erase_row.add_css_class("slider-row");
+        erase_row.append(&erase);
+        brush_box.append(&erase_row);
+        let brush: Vec<_> = [
+            (BrushField::Size, gettext("Size"), 5.0, Editor::default().brush.size() as f64),
+            (BrushField::Feather, gettext("Feather"), 0.0, 60.0),
+            (BrushField::Flow, gettext("Flow"), 1.0, 100.0),
+        ]
+        .into_iter()
+        .map(|(f, label, min, default)| {
+            let s = slider(label, min, 100.0, default, 0, None, Box::new(move |v| Edit::Brush(f, v)));
+            brush_box.append(&s.root);
+            (f, s)
+        })
+        .collect();
+        let clear = gtk::Button::builder().label(gettext("Clear strokes")).css_classes(["flat"]).build();
+        let snd = send.clone();
+        clear.connect_clicked(move |_| snd(Edit::ClearBrush));
+        brush_box.append(&clear);
+        let pick_content = adw::ButtonContent::builder()
+            .icon_name("color-select-symbolic")
+            .label(gettext("Pick another colour"))
+            .build();
+        let pick = gtk::ToggleButton::builder().child(&pick_content).css_classes(["slider-row"]).build();
+        let snd = send.clone();
+        pick.connect_clicked(move |_| snd(Edit::Arm(Kind::Color, Target::Replace)));
+        let mask = vbox(6);
+        mask.append(&parts);
+        mask.append(&combine);
+        mask.append(&pick);
+        mask.append(&brush_box);
+        let fields: Vec<_> = [
+            (PartField::Low, gettext("Darkest tone"), 60.0),
+            (PartField::High, gettext("Brightest tone"), 100.0),
+            (PartField::Range, gettext("Range"), 25.0),
+            (PartField::Feather, gettext("Feather"), 50.0),
+            (PartField::Opacity, gettext("Opacity"), 100.0),
+        ]
+        .into_iter()
+        .map(|(f, label, default)| {
+            let s = slider(label, 0.0, 100.0, default, 0, None, Box::new(move |v| Edit::Field(f, v)));
+            mask.append(&s.root);
+            (f, s)
+        })
+        .collect();
+
+        // ---------------- its adjustments
+        let adjust_box = vbox(4);
+        let amount = slider(gettext("Amount"), 0.0, 100.0, 100.0, 0, None, Box::new(Edit::Amount));
+        adjust_box.append(&amount.root);
+        let labels = [
+            gettext("Temperature"),
+            gettext("Tint"),
+            gettext("Exposure"),
+            gettext("Contrast"),
+            gettext("Highlights"),
+            gettext("Shadows"),
+            gettext("Whites"),
+            gettext("Blacks"),
+            gettext("Saturation"),
+            gettext("Vibrance"),
+            gettext("Hue"),
+        ];
+        let adjust: Vec<Slider> = labels
+            .into_iter()
+            .enumerate()
+            .map(|(i, label)| {
+                let r = ADJUST_RANGE[i] as f64;
+                let track = [Some("track-temp"), Some("track-tint")].get(i).copied().flatten();
+                let digits = if r < 10.0 { 2 } else { 0 };
+                slider(label, -r, r, 0.0, digits, track, Box::new(move |v| Edit::Adjust(i, v)))
+            })
+            .collect();
+        for (title, range) in
+            [(gettext("Light"), [2, 3, 4, 5, 6, 7].as_slice()), (gettext("Colour"), &[0, 1, 8, 9, 10])]
+        {
+            adjust_box.append(&crate::group_heading(&title));
+            range.iter().for_each(|&i| adjust_box.append(&adjust[i].root));
+        }
+        let reset = icon_button("edit-undo-symbolic", &gettext("Reset the adjustments"));
+        let snd = send.clone();
+        reset.connect_clicked(move |_| snd(Edit::ResetAdjust));
+        let head = gtk::Box::builder().spacing(6).css_classes(["filter-name"]).build();
+        head.append(&name);
+        let selected = vbox(12);
+        selected.append(&head);
+        selected.append(&section_with(&gettext("Mask"), &mask, &[], true));
+        selected.append(&section_with(&gettext("Adjustments"), &adjust_box, &[reset.upcast()], true));
+        let root = vbox(12);
+        root.append(&section_with(&gettext("Filters"), &top, &[], true));
+        root.append(&selected);
+
+        let overlay = gtk::DrawingArea::builder().visible(false).build();
+        add_pointer(&overlay, &canvas, sender);
+        let ui = Self {
+            root,
+            overlay,
+            canvas,
+            show,
+            tints,
+            tools,
+            hint,
+            list,
+            selected,
+            name,
+            parts,
+            fields,
+            brush_box,
+            brush,
+            erase,
+            pick,
+            amount,
+            adjust,
+            syncing,
+        };
+        ui.sync(sender);
+        ui
+    }
+
+    /// Every control as the filters and the tool in hand are.
+    pub fn sync(&self, sender: &ComponentSender<App>) {
+        self.syncing.set(true);
+        let c = self.canvas.borrow();
+        let (e, filters) = (&c.editor, &c.filters[..]);
+        let armed_new = e.armed.filter(|a| a.1 == Target::New).map(|a| a.0);
+        for (k, b) in &self.tools {
+            b.set_active(armed_new == Some(*k));
+        }
+        let hint = match e.armed {
+            Some((Kind::Linear, _)) => Some(gettext(
+                "Drag on the photo from where the filter acts to where it fades out. Shift keeps it straight.",
+            )),
+            Some((Kind::Radial, _)) => Some(gettext("Drag on the photo from the centre out. Shift makes a circle.")),
+            Some((Kind::Color, _)) => Some(gettext("Click the colour on the photo.")),
+            _ if filters.is_empty() => {
+                Some(gettext("Edit only a part of the photo: pick a shape and draw it on the photo."))
+            }
+            _ if e.painting(filters) => {
+                Some(gettext("Paint on the photo. Alt erases, [ and ] change the size, Ctrl+wheel too."))
+            }
+            _ => None,
+        };
+        self.hint.set_visible(hint.is_some());
+        self.hint.set_label(&hint.unwrap_or_default());
+        self.show.set_active(e.show);
+        self.show.set_icon_name(if e.show { "view-reveal-symbolic" } else { "view-conceal-symbolic" });
+        self.tints[e.tint].set_active(true);
+        self.fill_list(filters, e.filter, sender);
+
+        let selected = e.filter.and_then(|i| Some((i, filters.get(i)?)));
+        self.selected.set_visible(selected.is_some());
+        if let Some((i, f)) = selected {
+            if !self.name.is_editing() {
+                self.name.set_text(&name(filters, i));
+            }
+            self.fill_parts(f, e.part, sender);
+            let shape = f.parts.get(e.part).map(|p| &p.shape);
+            for (field, s) in &self.fields {
+                // One shape alone: its opacity would only be the filter's amount again.
+                let shown = *field != PartField::Opacity || f.parts.len() > 1;
+                let v = f.parts.get(e.part).filter(|_| shown).and_then(|p| p.field(*field));
+                s.root.set_visible(v.is_some());
+                s.adj.set_value(v.unwrap_or(0.0) as f64);
+            }
+            self.brush_box.set_visible(matches!(shape, Some(Shape::Brush { .. })));
+            self.pick.set_visible(matches!(shape, Some(Shape::Color { .. })));
+            self.pick.set_active(e.armed.is_some_and(|a| a.1 == Target::Replace));
+            self.amount.adj.set_value(f.amount as f64);
+            for (s, v) in self.adjust.iter().zip(f.adjust.values()) {
+                s.adj.set_value(v as f64);
+            }
+        }
+        for (field, s) in &self.brush {
+            s.adj.set_value(match field {
+                BrushField::Size => e.brush.size(),
+                BrushField::Feather => e.brush.feather,
+                BrushField::Flow => e.brush.flow,
+            } as f64);
+        }
+        self.erase.set_active_name(Some(if e.brush.erase { "erase" } else { "paint" }));
+        self.overlay.queue_draw();
+        self.syncing.set(false);
+    }
+
+    fn fill_list(&self, filters: &[Filter], selected: Option<usize>, sender: &ComponentSender<App>) {
+        self.list.remove_all();
+        self.list.set_visible(!filters.is_empty());
+        for (i, f) in filters.iter().enumerate() {
+            let b = row_box(kind_icon(f.parts[0].shape.kind()), &name(filters, i));
+            if !f.on {
+                b.add_css_class("bypassed");
+            }
+            for (icon, tip, msg) in [
+                ("edit-copy-symbolic", gettext("Duplicate"), Edit::Duplicate(i)),
+                ("user-trash-symbolic", gettext("Delete (Del)"), Edit::Delete(i)),
+            ] {
+                let button = icon_button(icon, &tip);
+                button.add_css_class("filter-action");
+                let s = sender.clone();
+                button.connect_clicked(move |_| s.input(Msg::Filter(FilterMsg::Edit(msg.clone()))));
+                b.append(&button);
+            }
+            let icon = if f.on { "view-reveal-symbolic" } else { "view-conceal-symbolic" };
+            let eye = icon_button(icon, &if f.on { gettext("Switch off") } else { gettext("Switch on") });
+            let (s, on) = (sender.clone(), f.on);
+            eye.connect_clicked(move |_| s.input(Msg::Filter(FilterMsg::Edit(Edit::On(i, !on)))));
+            b.append(&eye);
+            let row = gtk::ListBoxRow::builder().child(&b).build();
+            self.list.append(&row);
+            if selected == Some(i) {
+                self.list.select_row(Some(&row));
+            }
+        }
+    }
+
+    fn fill_parts(&self, f: &Filter, selected: usize, sender: &ComponentSender<App>) {
+        self.parts.remove_all();
+        for (i, p) in f.parts.iter().enumerate() {
+            let b = row_box(kind_icon(p.shape.kind()), &kind_name(p.shape.kind()));
+            let invert = icon_toggle("rawvibes-invert-symbolic", &gettext("Invert"), p.invert);
+            let s = sender.clone();
+            invert.connect_toggled(move |t| s.input(Msg::Filter(FilterMsg::Edit(Edit::PartInvert(i, t.is_active())))));
+            // The first shape starts the mask; each after it says how it combines, and can go.
+            if i > 0 {
+                let next = Mode::ALL[(Mode::ALL.iter().position(|m| *m == p.mode).unwrap_or(0) + 1) % 3];
+                let mode = icon_button(mode_icon(p.mode), &gettext!("{}: click to change", mode_name(p.mode)));
+                let s = sender.clone();
+                mode.connect_clicked(move |_| s.input(Msg::Filter(FilterMsg::Edit(Edit::PartMode(i, next)))));
+                b.prepend(&mode);
+            }
+            b.append(&invert);
+            if f.parts.len() > 1 {
+                let remove = icon_button("user-trash-symbolic", &gettext("Remove from the mask"));
+                let s = sender.clone();
+                remove.connect_clicked(move |_| s.input(Msg::Filter(FilterMsg::Edit(Edit::PartRemove(i)))));
+                b.append(&remove);
+            }
+            let row = gtk::ListBoxRow::builder().child(&b).build();
+            self.parts.append(&row);
+            if selected == i {
+                self.parts.select_row(Some(&row));
+            }
+        }
+    }
+}
+
+/// A point of the overlay in device pixels of the picture area, and back.
+fn to_area(w: &impl IsA<gtk::Widget>, x: f64, y: f64) -> [f32; 2] {
+    let sf = w.scale_factor() as f64;
+    [((x - CANVAS_MARGIN) * sf) as f32, ((y - CANVAS_MARGIN) * sf) as f32]
+}
+
+/// The tools on the canvas: drawing, dragging and painting the filters, and their outlines.
+fn add_pointer(overlay: &gtk::DrawingArea, canvas: &Rc<RefCell<Canvas>>, sender: &ComponentSender<App>) {
+    // The pointer, while it is over the photo.
+    let pointer: Rc<Cell<Option<(f64, f64)>>> = Rc::default();
+    let tol = |o: &gtk::DrawingArea, v: &View| GRAB as f32 * o.scale_factor() as f32 / v.unit();
+
+    let (c, ptr) = (canvas.clone(), pointer.clone());
+    overlay.set_draw_func(move |o, cr, _, _| draw(o, cr, &c.borrow(), ptr.get()));
+
+    let motion = gtk::EventControllerMotion::new();
+    let (c, ptr, o) = (canvas.clone(), pointer.clone(), overlay.clone());
+    let moved = move |x: f64, y: f64| {
+        ptr.set(Some((x, y)));
+        let c = c.borrow();
+        let Some(v) = c.view else { return };
+        let (p, tol) = (v.image(to_area(&o, x, y)), tol(&o, &v));
+        let grip = || c.editor.current(&c.filters)?.shape.hit(p, tol).map(|g| g.cursor());
+        let pin = || c.editor.pin_at(&c.filters, p, tol).map(|_| "pointer");
+        o.set_cursor_from_name(if c.editor.armed.is_some() {
+            Some("crosshair")
+        } else if c.editor.painting(&c.filters) {
+            Some("none")
+        } else {
+            grip().or_else(pin)
+        });
+        o.queue_draw();
+    };
+    let m = moved.clone();
+    motion.connect_enter(move |_, x, y| m(x, y));
+    motion.connect_motion(move |_, x, y| moved(x, y));
+    let (ptr, o) = (pointer, overlay.clone());
+    motion.connect_leave(move |_| {
+        ptr.set(None);
+        o.queue_draw();
+    });
+    overlay.add_controller(motion);
+
+    let drag = gtk::GestureDrag::new();
+    let held = |g: &gtk::GestureDrag, m: gdk::ModifierType| g.current_event_state().contains(m);
+    let at = |g: &gtk::GestureDrag, o: &gtk::DrawingArea, dx: f64, dy: f64| {
+        g.start_point().map(|(x, y)| to_area(o, x + dx, y + dy))
+    };
+    let (cv, o, s) = (canvas.clone(), overlay.clone(), sender.clone());
+    drag.connect_drag_begin(move |g, x, y| {
+        let mut c = cv.borrow_mut();
+        let Some(v) = c.view else { return };
+        let p = v.image(to_area(&o, x, y));
+        let lab = c.color(p);
+        let Canvas { editor, filters, .. } = &mut *c;
+        if editor.press(filters, p, tol(&o, &v), held(g, gdk::ModifierType::ALT_MASK), || lab) {
+            // Ours: the canvas must not pan, nor a double click zoom.
+            g.set_state(gtk::EventSequenceState::Claimed);
+            o.queue_draw();
+            s.input(Msg::Filter(FilterMsg::Pointer(true)));
+        }
+    });
+    let (cv, o, s) = (canvas.clone(), overlay.clone(), sender.clone());
+    drag.connect_drag_update(move |g, dx, dy| {
+        let mut c = cv.borrow_mut();
+        let (Some(v), Some(q)) = (c.view, at(g, &o, dx, dy)) else { return };
+        let Canvas { editor, filters, .. } = &mut *c;
+        if editor.motion(filters, v.image(q), held(g, gdk::ModifierType::SHIFT_MASK)) {
+            o.queue_draw();
+            s.input(Msg::Filter(FilterMsg::Pointer(false)));
+        }
+    });
+    let (cv, o, s) = (canvas.clone(), overlay.clone(), sender.clone());
+    drag.connect_drag_end(move |g, dx, dy| {
+        let mut c = cv.borrow_mut();
+        let (Some(v), Some(q)) = (c.view, at(g, &o, dx, dy)) else { return };
+        let Canvas { editor, filters, .. } = &mut *c;
+        if editor.release(filters, v.image(q), 4.0 * o.scale_factor() as f32 / v.unit()) {
+            o.queue_draw();
+            s.input(Msg::Filter(FilterMsg::Pointer(true)));
+        }
+    });
+    overlay.add_controller(drag);
+
+    // Ctrl+wheel: the brush's size; Shift+wheel: its feather. The plain wheel zooms.
+    let scroll = gtk::EventControllerScroll::new(gtk::EventControllerScrollFlags::VERTICAL);
+    let (c, s) = (canvas.clone(), sender.clone());
+    scroll.connect_scroll(move |ctl, dx, dy| {
+        let c = c.borrow();
+        let (state, d) = (ctl.current_event_state(), (if dy == 0.0 { dx } else { dy }) as f32);
+        let field = if state.contains(gdk::ModifierType::CONTROL_MASK) {
+            (BrushField::Size, c.editor.brush.size() - 4.0 * d)
+        } else if state.contains(gdk::ModifierType::SHIFT_MASK) {
+            (BrushField::Feather, (c.editor.brush.feather - 5.0 * d).clamp(0.0, 100.0))
+        } else {
+            return glib::Propagation::Proceed;
+        };
+        if !c.editor.painting(&c.filters) {
+            return glib::Propagation::Proceed;
+        }
+        s.input(Msg::Filter(FilterMsg::Edit(Edit::Brush(field.0, field.1))));
+        glib::Propagation::Stop
+    });
+    overlay.add_controller(scroll);
+}
+
+/// The pins, the selected shape's lines and handles, the brush. Only with the pointer on the photo:
+/// while the sliders are used nothing covers it.
+fn draw(o: &gtk::DrawingArea, cr: &cairo::Context, c: &Canvas, pointer: Option<(f64, f64)>) {
+    let (Some(v), Some((px, py))) = (c.view, pointer) else { return };
+    let sf = o.scale_factor() as f64;
+    let at = |p: [f32; 2]| {
+        let [x, y] = v.canvas(p).map(|v| v as f64 / sf + CANVAS_MARGIN);
+        (x, y)
+    };
+    // A light line on a dark one: seen on any photo.
+    let stroke = |cr: &cairo::Context, dashed: bool| {
+        cr.set_dash(&[], 0.0);
+        cr.set_source_rgba(0.0, 0.0, 0.0, 0.45);
+        cr.set_line_width(3.5);
+        let _ = cr.stroke_preserve();
+        if dashed {
+            cr.set_dash(&[5.0, 4.0], 0.0);
+        }
+        cr.set_source_rgba(1.0, 1.0, 1.0, 0.95);
+        cr.set_line_width(1.5);
+        let _ = cr.stroke();
+        cr.set_dash(&[], 0.0);
+    };
+    let dot = |(x, y): (f64, f64), r: f64, rgb: [f64; 3]| {
+        cr.new_path();
+        cr.arc(x, y, r, 0.0, std::f64::consts::TAU);
+        cr.set_source_rgba(rgb[0], rgb[1], rgb[2], 1.0);
+        let _ = cr.fill_preserve();
+        cr.set_source_rgba(0.0, 0.0, 0.0, 0.6);
+        cr.set_line_width(1.5);
+        let _ = cr.stroke();
+    };
+    let e = &c.editor;
+    if e.painting(&c.filters) {
+        let r = e.brush.radius as f64 * v.unit() as f64 / sf;
+        cr.arc(px, py, r, 0.0, std::f64::consts::TAU);
+        stroke(cr, false);
+        let inner = r * (1.0 - e.brush.feather as f64 / 100.0);
+        if inner > 2.0 && e.brush.feather > 0.0 {
+            cr.arc(px, py, inner, 0.0, std::f64::consts::TAU);
+            stroke(cr, true);
+        }
+        // Plus paints, minus erases.
+        cr.move_to(px - 4.0, py);
+        cr.line_to(px + 4.0, py);
+        if !e.brush.erase {
+            cr.move_to(px, py - 4.0);
+            cr.line_to(px, py + 4.0);
+        }
+        stroke(cr, false);
+        return;
+    }
+    if e.armed.is_some() {
+        return;
+    }
+    for (i, f) in c.filters.iter().enumerate() {
+        if Some(i) != e.filter
+            && let Some(p) = f.anchor()
+        {
+            dot(at(p), 6.0, if f.on { [0.85; 3] } else { [0.45; 3] });
+        }
+    }
+    let Some(part) = e.current(&c.filters) else { return };
+    for (line, dashed) in part.shape.outline() {
+        cr.new_path();
+        for p in line {
+            let (x, y) = at(p);
+            cr.line_to(x, y);
+        }
+        stroke(cr, dashed);
+    }
+    let accent = adw::StyleManager::default().accent_color_rgba();
+    let accent = [accent.red(), accent.green(), accent.blue()].map(|v| v as f64);
+    for (grip, p) in part.shape.grips() {
+        let moves = grip == rawvibes_core::filters::Grip::Move;
+        dot(at(p), if moves { 7.0 } else { 5.5 }, if moves { accent } else { [1.0; 3] });
+    }
+}
+
+/// The mask colours' swatches, as the overlay shows them.
+pub fn tint_css() -> String {
+    TINTS
+        .iter()
+        .enumerate()
+        .map(|(i, c)| {
+            let [r, g, b] = c.map(|v| (v * 255.0).round());
+            format!(".tint-{i} {{ background-color: rgb({r},{g},{b}); }}\n")
+        })
+        .collect()
+}

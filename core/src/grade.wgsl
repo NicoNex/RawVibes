@@ -15,6 +15,7 @@ struct Params {
     input: u32, gamut: array<f32, 9>, split: f32, width: u32, height: u32, lut_size: u32, overlay: u32,
     vignette_view: array<f32, 4>, vignette_aspect: f32,
     hdr_stops: f32, scene: u32,
+    image_map: array<f32, 6>, mask_show: u32, mask_tint: array<f32, 3>,
 }
 
 @group(0) @binding(0) var<storage, read> p: Params;
@@ -24,6 +25,19 @@ struct Params {
 @group(0) @binding(4) var<storage, read_write> dst_lut: array<vec4<f32>>;
 @group(0) @binding(5) var<storage, read> ext_lut: array<vec4<f32>>;
 @group(0) @binding(6) var<storage, read_write> dst_hdr: array<u32>;
+// The photo's filters, packed by filters.rs (`pack`), and their brush rasters, a byte a pixel.
+@group(0) @binding(7) var<storage, read> filters: array<vec4<f32>>;
+@group(0) @binding(8) var<storage, read> brushes: array<u32>;
+
+// The controls filters change, at the pixel being graded: the grade's own plus what its filters add.
+struct Local {
+    temperature: f32, tint: f32, exposure: f32, contrast: f32,
+    highlights: f32, shadows: f32, whites: f32, blacks: f32,
+    saturation: f32, vibrance: f32, hue: f32,
+}
+var<private> q: Local;
+// The mask of the filter to show (`mask_show`) there.
+var<private> shown_mask: f32;
 
 const CURVE_RES: u32 = 1024u;
 // Curve channels (grade.rs): 0 master, 1-3 R G B, then these.
@@ -191,12 +205,17 @@ fn daylight_lms(cct: f32, dy: f32) -> vec3<f32> {
     return XYZ_TO_LMS * vec3(x / y, 1.0, (1.0 - x - y) / y);
 }
 
+fn grade_controls() -> Local {
+    return Local(p.temperature, p.tint, p.exposure, p.contrast, p.highlights, p.shadows, p.whites, p.blacks,
+        p.saturation, p.vibrance, 0.0);
+}
+
 fn white_balance(c: vec3<f32>) -> vec3<f32> {
-    if p.temperature == 0.0 && p.tint == 0.0 { return c; }
+    if q.temperature == 0.0 && q.tint == 0.0 { return c; }
     // ±90 mired around D65; positive = warmer picture (source assumed bluer).
     // Positive tint = magenta picture: the source is assumed greener (higher y).
-    let src_cct = 1.0e6 / (1.0e6 / 6504.0 - p.temperature * 0.9);
-    let gain = daylight_lms(6504.0, 0.0) / daylight_lms(src_cct, p.tint * 0.0003);
+    let src_cct = 1.0e6 / (1.0e6 / 6504.0 - q.temperature * 0.9);
+    let gain = daylight_lms(6504.0, 0.0) / daylight_lms(src_cct, q.tint * 0.0003);
     return inverse3(RGB_TO_LMS) * (gain * (RGB_TO_LMS * c));
 }
 
@@ -207,9 +226,9 @@ fn white_balance(c: vec3<f32>) -> vec3<f32> {
 fn tone(c: vec3<f32>) -> vec3<f32> {
     let y = max(dot(c, LUMA), 1e-6);
     var s = log2(y / MID_GREY);
-    s *= 1.0 + p.contrast * 0.01;
-    s += p.highlights * 0.012 * smoothstep(-0.5, 2.5, s);
-    s += p.shadows * 0.015 * (1.0 - smoothstep(-5.0, 0.5, s));
+    s *= max(0.0, 1.0 + q.contrast * 0.01);
+    s += q.highlights * 0.012 * smoothstep(-0.5, 2.5, s);
+    s += q.shadows * 0.015 * (1.0 - smoothstep(-5.0, 0.5, s));
     return c * (MID_GREY * exp2(s) / y);
 }
 
@@ -298,11 +317,12 @@ fn color(c: vec3<f32>) -> vec3<f32> {
     chroma *= max(0.0, 1.0 + (curve(HUE_SAT, h01) * 2.0 - 1.0) * w);
     chroma *= curve(LUM_SAT, clamp(lab.x, 0.0, 1.0)) * 2.0;
     hue += hh * w;
+    hue += radians(q.hue);
     hue += band(p.hue_shift, hue) * 0.005 * w;   // ±0.5 rad ≈ ±29°
     var l = lab.x * (1.0 + band(p.hue_lum, hue) * 0.004 * w);
     chroma *= max(0.0, 1.0 + band(p.hue_sat, hue) * 0.01 * w);
-    chroma *= max(0.0, 1.0 + p.saturation * 0.01);
-    chroma *= max(0.0, 1.0 + p.vibrance * 0.01 * (1.0 - smoothstep(0.0, 0.2, chroma)));
+    chroma *= max(0.0, 1.0 + q.saturation * 0.01);
+    chroma *= max(0.0, 1.0 + q.vibrance * 0.01 * (1.0 - smoothstep(0.0, 0.2, chroma)));
     // Luma vs Sat: saturation by tonal range (OKLab L is perceptual lightness).
     let lv = lab.x;
     chroma *= max(0.0, 1.0 + 0.01 * (p.sat_shadows * (1.0 - smoothstep(0.15, 0.55, lv)) + p.sat_highlights * smoothstep(0.55, 0.95, lv)));
@@ -401,7 +421,7 @@ fn grade_unclamped(input: vec3<f32>) -> vec3<f32> {
     var c = srgb_to_lin(to_display(input));
     c = match_reference(c);
     c = white_balance(c);
-    c *= exp2(p.exposure);
+    c *= exp2(q.exposure);
     c = mixer(c);
     c = tone(c);
     c = color(c);
@@ -409,8 +429,8 @@ fn grade_unclamped(input: vec3<f32>) -> vec3<f32> {
     var d = soft_light(lin_to_srgb(fit_gamut(c)));
 
     // Levels: whites/blacks move the end points.
-    let bp = -p.blacks * 0.0008;
-    let wp = 1.0 - p.whites * 0.0025;
+    let bp = -q.blacks * 0.0008;
+    let wp = 1.0 - q.whites * 0.0025;
     d = (d - bp) / (wp - bp);
 
     // Offset / lift / gamma / gain primaries (Resolve-style wheels).
@@ -430,6 +450,7 @@ fn grade_unclamped(input: vec3<f32>) -> vec3<f32> {
 }
 
 fn grade(input: vec3<f32>) -> vec3<f32> {
+    q = grade_controls();
     return clamp(grade_unclamped(input), vec3(0.0), vec3(1.0));
 }
 
@@ -548,9 +569,103 @@ fn vignette(idx: u32, c: vec3<f32>) -> vec3<f32> {
     return c + (1.0 - c) * (k * t);
 }
 
+// ---------------------------------------------------------------- filters
+// A filter's mask at a pixel is its parts combined in order; what it adds to the grade's controls
+// is weighted by it. Ranges read the photo before the grade, so grading never moves them.
+
+const BRUSH_RES: i32 = 2048; // filters.rs
+
+fn brush_at(layer: u32, x: i32, y: i32) -> f32 {
+    if x < 0 || y < 0 || x >= BRUSH_RES || y >= BRUSH_RES { return 0.0; }
+    let i = layer * u32(BRUSH_RES * BRUSH_RES) + u32(y * BRUSH_RES + x);
+    return f32((brushes[i / 4u] >> (8u * (i % 4u))) & 255u) / 255.0;
+}
+
+fn brush(layer: u32, at: vec2<f32>) -> f32 {
+    let x = at * f32(BRUSH_RES) - 0.5;
+    let i = vec2<i32>(floor(x));
+    let f = x - floor(x);
+    return mix(mix(brush_at(layer, i.x, i.y), brush_at(layer, i.x + 1, i.y), f.x),
+        mix(brush_at(layer, i.x, i.y + 1), brush_at(layer, i.x + 1, i.y + 1), f.x), f.y);
+}
+
+fn part_mask(k: u32, at: vec2<f32>, lab: vec3<f32>) -> f32 {
+    let a = filters[k + 1u];
+    let b = filters[k + 2u];
+    switch u32(filters[k].x) {
+        case 0u: { // linear
+            let d = a.zw - a.xy;
+            return 1.0 - smoothstep(0.0, 1.0, dot(at - a.xy, d) / dot(d, d));
+        }
+        case 1u: { // radial
+            let d = at - a.xy;
+            let r = length(vec2(b.x * d.x + b.y * d.y, b.x * d.y - b.y * d.x) / a.zw);
+            return 1.0 - smoothstep(1.0 - max(b.z, 0.005), 1.0, r);
+        }
+        case 2u: { return brush(u32(a.x), at); }
+        case 3u: { // luminance
+            let f = max(a.z, 0.005);
+            return smoothstep(a.x - f, a.x, lab.x) * (1.0 - smoothstep(a.y, a.y + f, lab.x));
+        }
+        default: { // colour: distance in OKLab, where lightness counts less than hue and saturation
+            let d = length((lab - a.xyz) * vec3(0.3, 1.0, 1.0));
+            let r = 0.004 + 0.25 * a.w * a.w;
+            return 1.0 - smoothstep(r * (1.0 - 0.95 * b.x), r * (1.0 + b.x) + 1e-4, d);
+        }
+    }
+}
+
+fn local_controls(idx: u32, c: vec3<f32>) -> Local {
+    var l = grade_controls();
+    shown_mask = 0.0;
+    let n = u32(filters[0].x);
+    if n == 0u { return l; }
+    let uv = (vec2(f32(idx % p.width), f32(idx / p.width)) + 0.5) / vec2(f32(p.width), f32(p.height));
+    let m = p.image_map;
+    var at = vec2(m[0], m[1]) + uv.x * vec2(m[2], m[3]) + uv.y * vec2(m[4], m[5]);
+    if m[2] == 0.0 && m[3] == 0.0 { at = uv * vec2(f32(p.width), f32(p.height)) / f32(max(p.width, p.height)); }
+    let lab = lin_to_oklab(srgb_to_lin(to_display(c)));
+    for (var i = 0u; i < n; i++) {
+        let k = 1u + 4u * i;
+        let f = filters[k];
+        let show = p.mask_show == i + 1u;
+        if f.z == 0.0 && !show { continue; }
+        var mask = 0.0;
+        for (var j = 0u; j < u32(f.y); j++) {
+            let part = u32(f.x) + 3u * j;
+            let head = filters[part];
+            var v = part_mask(part, at, lab);
+            if head.z > 0.5 { v = 1.0 - v; }
+            v *= head.w;
+            switch u32(head.y) {
+                case 0u: { mask = 1.0 - (1.0 - mask) * (1.0 - v); }
+                case 1u: { mask *= 1.0 - v; }
+                default: { mask *= v; }
+            }
+        }
+        if show { shown_mask = mask; }
+        let w = mask * f.z;
+        let a = filters[k + 1u] * w;
+        let b = filters[k + 2u] * w;
+        let d = filters[k + 3u] * w;
+        l.temperature += a.x; l.tint += a.y; l.exposure += a.z; l.contrast += a.w;
+        l.highlights += b.x; l.shadows += b.y; l.whites += b.z; l.blacks += b.w;
+        l.saturation += d.x; l.vibrance += d.y; l.hue += d.z;
+    }
+    // Past the sliders' own reach the white balance would leave the daylight locus.
+    l.temperature = clamp(l.temperature, -120.0, 120.0);
+    return l;
+}
+
+// The shown mask over the graded photo.
+fn show_mask(c: vec3<f32>) -> vec3<f32> {
+    return mix(c, vec3(p.mask_tint[0], p.mask_tint[1], p.mask_tint[2]), 0.55 * shown_mask);
+}
+
 // The grade, the optional look LUT after it (lut_size 0 = none), the
 // creative vignette: what the preview shows and the export writes.
 fn look_graded(idx: u32, c: vec3<f32>) -> vec3<f32> {
+    q = local_controls(idx, c);
     var g = grade_unclamped(c);
     if p.lut_size > 0u { g = tetrahedral(clamp(g, vec3(0.0), vec3(1.0))); }
     return vignette(idx, g);
@@ -568,7 +683,7 @@ fn preview(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workgroups
     let c = src[idx].rgb;
     var g = look_graded(idx, c);
     if p.overlay == 1u { g = mark_clipping(idx, g); }
-    dst_px[idx] = finish(idx, clamp(g, vec3(0.0), vec3(1.0)), c);
+    dst_px[idx] = finish(idx, show_mask(clamp(g, vec3(0.0), vec3(1.0))), c);
 }
 
 // Linear Rec.709 → Rec.2020 (column-major).
@@ -593,6 +708,8 @@ fn preview_hdr(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workgr
         if any(marked != g) { gain = 1.0; }
         g = marked;
     }
+    gain = mix(gain, 1.0, shown_mask);
+    g = show_mask(g);
     if split_side(idx) != 0u { gain = 1.0; }
     let sdr = split_view(idx, g, s.rgb);
     dst_px[idx] = pack(sdr);

@@ -9,6 +9,7 @@ use wgpu::util::DeviceExt;
 
 use crate::develop::Develop;
 use crate::export::{self, Exported, PhotoFormat};
+use crate::filters::{BRUSH_RES, Filter, Shape, pack};
 use crate::grade::{CURVE_RES, CURVES, Grade, Params};
 use crate::lab::{self, Blend, Layer, Source, Stack};
 use crate::lut::{Format, Lut3d};
@@ -32,6 +33,8 @@ pub struct Gpu {
     curves: wgpu::Buffer,
     /// Bound in place of a look LUT when there is none.
     no_lut: wgpu::Buffer,
+    /// The filters' brush strokes, rasterised.
+    brushes: std::cell::RefCell<Brushes>,
     /// RAW load and develop passes (`raw.wgsl`).
     pub(crate) raw: crate::raw::Pipelines,
     /// Exports start in small strips, slower: the GPU shares a small RAM, or an export lost the device.
@@ -57,6 +60,16 @@ pub struct GpuPhoto {
     pub(crate) width: u32,
     pub(crate) height: u32,
 }
+
+/// Brush rasters, one after the other in `buf`; a raster no render needs gives its place to the next.
+#[derive(Default)]
+struct Brushes {
+    layers: Vec<crate::filters::Raster>,
+    buf: Option<wgpu::Buffer>,
+}
+
+/// Brush rasters kept (8 MB each on the CPU, 4 on the GPU) for the photos that use them in turn.
+const BRUSH_LAYERS: usize = 4;
 
 pub struct GpuLut {
     buf: wgpu::Buffer,
@@ -119,7 +132,8 @@ impl Gpu {
         }))
         .map_err(|e| format!("no Vulkan/Metal GPU: {e}"))?;
         let info = adapter.get_info();
-        let low_memory = info.device_type == wgpu::DeviceType::IntegratedGpu && ram_kb().is_some_and(|kb| kb < 12 << 20);
+        let low_memory =
+            info.device_type == wgpu::DeviceType::IntegratedGpu && ram_kb().is_some_and(|kb| kb < 12 << 20);
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
             label: Some("rawvibes"),
             required_limits: adapter.limits(),
@@ -153,6 +167,7 @@ impl Gpu {
             params: uniform(std::mem::size_of::<Params>()),
             curves: uniform(CURVES * CURVE_RES * 4),
             no_lut: uniform(16),
+            brushes: Default::default(),
             raw: crate::raw::Pipelines::new(&device),
             low_memory: low_memory.into(),
             #[cfg(test)]
@@ -235,6 +250,46 @@ impl Gpu {
     pub fn upload_lut(&self, lut: &Lut3d) -> GpuLut {
         let data: Vec<[f32; 4]> = lut.data.iter().map(|&[r, g, b]| [r, g, b, 1.0]).collect();
         GpuLut { buf: self.storage(bytemuck::cast_slice(&data)), size: lut.size as u32 }
+    }
+
+    /// The filters for `grade.wgsl`, and their brush rasters.
+    fn filter_buffers(&self, filters: &[Filter]) -> (wgpu::Buffer, wgpu::Buffer) {
+        const LAYER: u64 = (BRUSH_RES * BRUSH_RES) as u64;
+        let b = &mut *self.brushes.borrow_mut();
+        let strokes = || {
+            filters.iter().flat_map(|f| &f.parts).filter_map(|p| match &p.shape {
+                Shape::Brush { strokes } => Some(&strokes[..]),
+                _ => None,
+            })
+        };
+        // Where each brush goes: where it is, where it was being painted, a place no other needs, a new one.
+        let mut places: Vec<Option<usize>> = strokes().map(|s| b.layers.iter().position(|l| l.holds(s))).collect();
+        for (i, s) in strokes().enumerate() {
+            if places[i].is_some() {
+                continue;
+            }
+            let free = |n: &usize| !places.contains(&Some(*n));
+            let spare = (b.layers.len() >= BRUSH_LAYERS).then(|| (0..b.layers.len()).find(free)).flatten();
+            let place = (0..b.layers.len()).filter(free).find(|&n| b.layers[n].continues(s)).or(spare);
+            let place = place.unwrap_or_else(|| {
+                let mut enc = self.device.create_command_encoder(&Default::default());
+                let usage = wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::COPY_SRC;
+                let buf = self.buffer(LAYER * (b.layers.len() + 1) as u64, usage);
+                if let Some(old) = &b.buf {
+                    enc.copy_buffer_to_buffer(old, 0, &buf, 0, old.size());
+                }
+                self.queue.submit([enc.finish()]);
+                b.buf = Some(buf);
+                b.layers.push(Default::default());
+                b.layers.len() - 1
+            });
+            let pixels = b.layers[place].paint(s);
+            self.queue.write_buffer(b.buf.as_ref().expect("made with its layer"), LAYER * place as u64, &pixels);
+            places[i] = Some(place);
+        }
+        let mut places = places.into_iter();
+        let packed = pack(filters, |_| places.next().flatten().expect("placed above"));
+        (self.storage(bytemuck::cast_slice(&packed)), b.buf.clone().unwrap_or_else(|| self.no_lut.clone()))
     }
 
     fn write_params(&self, mut p: Params, w: u32, h: u32, lut_size: u32, split: f32) {
@@ -348,7 +403,9 @@ impl Gpu {
     ) -> Vec<Vec<u8>> {
         self.write_photo_params(grade, photo, look, split);
         let lut = look.map_or(&self.no_lut, |l| &l.buf);
-        let mut entries = vec![(0, &self.params), (1, &self.curves), (2, &photo.src), (5, lut)];
+        let (filters, brushes) = self.filter_buffers(&grade.filters);
+        let mut entries =
+            vec![(0, &self.params), (1, &self.curves), (2, &photo.src), (5, lut), (7, &filters), (8, &brushes)];
         entries.extend([3, 6].into_iter().zip(outputs.iter().map(|o| o.0)));
         let bind = self.bind(pipeline, &entries);
         self.run_all(pipeline, &bind, photo.width * photo.height, outputs)
@@ -565,7 +622,8 @@ pub enum Done {
         rgba: Vec<u8>,
         /// The HDR rendition (RGBA16F, GTK's rec2100-linear) when the preview asked for it.
         hdr: Option<Vec<u8>>,
-        scopes: Scopes,
+        /// None while a filter's mask covers the photo.
+        scopes: Option<Scopes>,
     },
     Lab {
         width: u32,
@@ -777,7 +835,7 @@ impl Worker {
 
     fn bake_cached(&self, gpu: &Gpu, g: &Grade) -> Arc<Lut3d> {
         if let Some((cached, lut)) = &*self.grade_lut.borrow()
-            && cached == g
+            && (&cached.params, &cached.curves) == (&g.params, &g.curves)
         {
             return lut.clone();
         }
@@ -986,7 +1044,7 @@ impl Worker {
                     );
                 }
                 let mut grade = e.grade.clone();
-                grade.params.frame(&strip, &e.crop);
+                grade.params.frame(&strip, &e.crop, e.decoded.size());
                 if !e.format.hdr() {
                     grade.params.hdr_stops = 0.0;
                 }
@@ -1099,7 +1157,7 @@ impl Worker {
                 } else {
                     (gpu.render(ph, &grade, self.look.as_ref(), split), None)
                 };
-                let scopes = Scopes::compute(&rgba, ph.width, ph.height, split);
+                let scopes = (grade.params.mask_show == 0).then(|| Scopes::compute(&rgba, ph.width, ph.height, split));
                 notify(Done::Graded { width: ph.width, height: ph.height, rgba, hdr, scopes });
             }
             Job::SetRoll(generation, photos) => {
@@ -1154,10 +1212,12 @@ impl Worker {
             }
             Job::ExportPhoto(e) => {
                 let cancelled = || e.cancel.load(Ordering::Relaxed);
-                let r = self.export_photo(gpu, &e, export_budget(&e, gpu.low_memory.get()), notify).and_then(|done| match done {
-                    Some(img) => export::save(&e.path, img, e.format, e.quality, &e.tags, cancelled)
-                        .map(|saved| saved.then_some(e.path.clone())),
-                    None => Ok(None),
+                let r = self.export_photo(gpu, &e, export_budget(&e, gpu.low_memory.get()), notify).and_then(|done| {
+                    match done {
+                        Some(img) => export::save(&e.path, img, e.format, e.quality, &e.tags, cancelled)
+                            .map(|saved| saved.then_some(e.path.clone())),
+                        None => Ok(None),
+                    }
                 });
                 notify(Done::PhotoExported(r));
             }
@@ -1443,8 +1503,19 @@ mod tests {
         };
         let mut grade = Grade::default();
         grade.params.vignette = -60.0;
+        let mut editor = crate::filters::Editor::default();
+        for (kind, at) in [(crate::filters::Kind::Radial, [0.5, 0.35]), (crate::filters::Kind::Brush, [0.4, 0.4])] {
+            editor.begin(&mut grade.filters, kind, crate::filters::Target::New);
+            editor.press(&mut grade.filters, at, 0.01, false, || None);
+            editor.release(&mut grade.filters, at, 0.01);
+        }
+        grade.filters.iter_mut().for_each(|f| f.adjust.exposure = 1.0);
         // Another photo's Decoded (same camera, same size) never exports this one's pixels: its own file is read, missing here.
-        let other = Decoded::raw(Photo { width: 4, height: 3, pixels: vec![[0.2; 4]; 12] }, crate::develop::Camera::neutral(), (w, h));
+        let other = Decoded::raw(
+            Photo { width: 4, height: 3, pixels: vec![[0.2; 4]; 12] },
+            crate::develop::Camera::neutral(),
+            (w, h),
+        );
         let e = PhotoExport {
             decoded,
             source: PathBuf::new(),
@@ -1515,7 +1586,14 @@ mod tests {
         let notify = |_: Done| {};
         let decoded = load_raw(&mut worker, &gpu, path.clone(), Arc::new(crate::raw::read_raw(&path).unwrap()));
         let size = [decoded.size().0 as f32, decoded.size().1 as f32];
-        let detail = crate::develop::Detail { local_contrast: 40.0, shadows: 35.0, highlights: -30.0, sharpen: 30.0, usm: 70.0, ..Default::default() };
+        let detail = crate::develop::Detail {
+            local_contrast: 40.0,
+            shadows: 35.0,
+            highlights: -30.0,
+            sharpen: 30.0,
+            usm: 70.0,
+            ..Default::default()
+        };
         let e = PhotoExport {
             decoded,
             source: PathBuf::new(),
@@ -1709,6 +1787,104 @@ mod tests {
         let mean = diff.iter().map(|&d| d as f32).sum::<f32>() / diff.len() as f32;
         // ponytail: peak error comes from out-of-gamut clamping of strongly saturated darks.
         assert!(worst <= 8 && mean < 0.5, "65³ LUT vs direct grade: worst {worst}/255, mean {mean}");
+    }
+
+    /// Filters change what is under their masks and nothing else; combined parts, the crop's map and
+    /// the shown mask.
+    #[test]
+    fn filters_stay_under_their_masks() {
+        use crate::filters::{Adjust, Filter, Mode, Part, Shape, Stroke};
+        let Ok(gpu) = Gpu::new() else { return eprintln!("no GPU, skipped") };
+        let photo = gpu.upload(&grey(64, 32));
+        let part = |shape, mode| Part { shape, mode, invert: false, opacity: 100.0 };
+        let filter = |parts| Filter {
+            name: String::new(),
+            on: true,
+            amount: 100.0,
+            parts,
+            adjust: Adjust { exposure: 1.0, ..Default::default() },
+        };
+        let linear = Shape::Linear { from: [0.4, 0.0], to: [0.6, 0.0] };
+        let radial = Shape::Radial { center: [0.25, 0.25], radii: [0.1, 0.1], angle: 0.0, feather: 0.0 };
+        let stroke = Stroke { points: vec![[0.75, 0.25]], radius: 0.1, feather: 0.0, flow: 100.0, erase: false };
+        let brush = Shape::Brush { strokes: vec![stroke] };
+        let grade = |filters| Grade { filters, ..Default::default() };
+        let at = |g: &Grade, x: usize, y: usize| gpu.render(&photo, g, None, 0.0)[(y * 64 + x) * 4];
+        let mut g = grade(vec![filter(vec![part(linear.clone(), Mode::Add)])]);
+        let [l, m, r] = [2, 32, 62].map(|x| at(&g, x, 16));
+        assert!(l > m && m > r && r == 128, "{l} {m} {r}");
+        // As the whole grade with that exposure, where the mask is full.
+        let mut whole = Grade::default();
+        whole.params.exposure = 1.0;
+        assert_eq!(l, at(&whole, 2, 16));
+        // Switched off, and mapped onto the photo's right half.
+        g.filters[0].on = false;
+        assert_eq!(at(&g, 2, 16), 128);
+        g.filters[0].on = true;
+        g.params.image_map = [0.6, 0.0, 0.4, 0.0, 0.0, 0.2];
+        assert_eq!(at(&g, 2, 16), 128);
+        // Minus a circle; intersected with it; inverted.
+        let mut g = grade(vec![filter(vec![part(linear, Mode::Add), part(radial, Mode::Subtract)])]);
+        assert_eq!((at(&g, 16, 16), at(&g, 2, 16)), (128, l));
+        g.filters[0].parts[1].mode = Mode::Intersect;
+        assert_eq!((at(&g, 16, 16), at(&g, 2, 16)), (l, 128));
+        g.filters[0].parts[1].invert = true;
+        assert_eq!((at(&g, 16, 16), at(&g, 2, 16)), (128, l));
+        // A brush, a tonal and a colour range (grey is OKLab 60%).
+        let g = grade(vec![filter(vec![part(brush, Mode::Add)])]);
+        assert_eq!((at(&g, 48, 16), at(&g, 16, 16)), (l, 128));
+        let range =
+            |low, high| grade(vec![filter(vec![part(Shape::Luminance { low, high, feather: 5.0 }, Mode::Add)])]);
+        assert_eq!((at(&range(50.0, 70.0), 0, 0), at(&range(80.0, 100.0), 0, 0)), (l, 128));
+        let lab = crate::filters::source_lab([0.5; 3], Profile::Standard);
+        let color = |lab| grade(vec![filter(vec![part(Shape::Color { lab, range: 20.0, feather: 0.0 }, Mode::Add)])]);
+        assert_eq!((at(&color(lab), 0, 0), at(&color([lab[0], 0.2, 0.0]), 0, 0)), (l, 128));
+        // The mask shown: red where it is.
+        let mut g = g;
+        (g.params.mask_show, g.params.mask_tint) = (1, [1.0, 0.0, 0.0]);
+        let px = gpu.render(&photo, &g, None, 0.0);
+        let rgb = |x: usize| &px[(16 * 64 + x) * 4..][..3];
+        assert!(rgb(48)[0] > rgb(48)[1] + 80 && rgb(16) == [128; 3]);
+    }
+
+    /// Each filter control does what the grade's own control does.
+    #[test]
+    fn filter_controls_match_the_grade() {
+        use crate::filters::{ADJUST_RANGE, Adjust, Filter, Mode, Part, Shape};
+        let Ok(gpu) = Gpu::new() else { return eprintln!("no GPU, skipped") };
+        let photo = gpu.upload(&Photo {
+            width: 64,
+            height: 1,
+            pixels: (0..64).map(|i| i as f32 / 63.0).map(|t| [t, (t * 7.0) % 1.0, 1.0 - t, 1.0]).collect(),
+        });
+        let fields: [fn(&mut Params) -> &mut f32; 10] = [
+            |p| &mut p.temperature,
+            |p| &mut p.tint,
+            |p| &mut p.exposure,
+            |p| &mut p.contrast,
+            |p| &mut p.highlights,
+            |p| &mut p.shadows,
+            |p| &mut p.whites,
+            |p| &mut p.blacks,
+            |p| &mut p.saturation,
+            |p| &mut p.vibrance,
+        ];
+        for (i, field) in fields.into_iter().enumerate() {
+            for k in [-1.0, -0.4, 0.3, 1.0] {
+                let v = k * ADJUST_RANGE[i];
+                let mut want = Grade::default();
+                *field(&mut want.params) = v;
+                let mut adjust = Adjust::default();
+                *adjust.value_mut(i) = v;
+                assert_eq!(adjust.values()[i], v);
+                let all = Shape::Luminance { low: 0.0, high: 100.0, feather: 100.0 };
+                let parts = vec![Part { shape: all, mode: Mode::Add, invert: false, opacity: 100.0 }];
+                let filters = vec![Filter { name: String::new(), on: true, amount: 100.0, parts, adjust }];
+                let got = gpu.render(&photo, &Grade { filters, ..Default::default() }, None, 0.0);
+                let want = gpu.render(&photo, &want, None, 0.0);
+                assert!(got.iter().zip(&want).all(|(a, b)| a.abs_diff(*b) <= 1), "control {i} at {v}");
+            }
+        }
     }
 
     fn grey(w: u32, h: u32) -> Photo {

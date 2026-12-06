@@ -26,8 +26,8 @@ ColumnLayout {
             name: "avatar-default"
             tip: Store.tr("Skin tone line (K)")
             checkable: true
-            checked: s.skin === true
-            onClicked: Store.cmd("skin", { on: !s.skin })
+            checked: sc.s.skin === true
+            onClicked: Store.cmd("skin", { on: !sc.s.skin })
         }
     }
     Rectangle {
@@ -47,7 +47,7 @@ ColumnLayout {
             // The skin tone line: 123° from +Cb, between red and yellow; skin of any ethnicity lands on it.
             Shape {
                 id: skin
-                visible: sc.kind === 2 && s.skin === true
+                visible: sc.kind === 2 && sc.s.skin === true
                 anchors.centerIn: parent
                 width: Math.min(parent.paintedWidth, parent.paintedHeight); height: width
                 ShapePath {
@@ -59,10 +59,9 @@ ColumnLayout {
             }
         }
     }
-    Rectangle {
+    Item {
         Layout.fillWidth: true
-        height: 8
-        color: "transparent"
+        Layout.preferredHeight: 8
         Rectangle { anchors.centerIn: parent; width: 36; height: 3; radius: height / 2; color: grip.containsMouse || grip.pressed ? Theme.dim : Theme.line }
         MouseArea {
             id: grip
@@ -73,8 +72,8 @@ ColumnLayout {
             preventStealing: true
             property real y0
             property int h0
-            onPressed: (e) => { y0 = mapToGlobal(e.x, e.y).y; h0 = saved.height }
-            onPositionChanged: (e) => { if (pressed) saved.height = Math.max(50, Math.min(320, h0 + mapToGlobal(e.x, e.y).y - y0)) }
+            onPressed: (e) => { grip.y0 = grip.mapToGlobal(e.x, e.y).y; grip.h0 = saved.height }
+            onPositionChanged: (e) => { if (grip.pressed) saved.height = Math.max(50, Math.min(320, grip.h0 + grip.mapToGlobal(e.x, e.y).y - grip.y0)) }
         }
         ToolTip.visible: grip.containsMouse && !grip.pressed
         ToolTip.text: Store.tr("Drag to resize")

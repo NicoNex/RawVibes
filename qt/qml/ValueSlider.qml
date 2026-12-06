@@ -1,5 +1,6 @@
+pragma ComponentBehavior: Bound
 import QtQuick
-import QtQuick.Controls
+import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import RawVibes
 
@@ -16,7 +17,7 @@ Item {
     property string unit: ""
     property real step: decimals > 0 ? Math.pow(10, -decimals) : 1
     // Gradient stops drawn in the groove (temperature, hue bands…) instead of the fill.
-    property var track: []
+    property list<color> track
     signal moved(real value)
     function reset() { send(neutral) }
 
@@ -99,12 +100,13 @@ Item {
                 Repeater {
                     model: Math.max(0, root.track.length - 1)
                     Rectangle {
+                        id: band
                         required property int index
                         width: parent.width / (root.track.length - 1); height: parent.height
                         gradient: Gradient {
                             orientation: Gradient.Horizontal
-                            GradientStop { position: 0; color: root.track[index] || "transparent" }
-                            GradientStop { position: 1; color: root.track[index + 1] || "transparent" }
+                            GradientStop { position: 0; color: root.track[band.index] || "transparent" }
+                            GradientStop { position: 1; color: root.track[band.index + 1] || "transparent" }
                         }
                     }
                 }

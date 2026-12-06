@@ -9,5 +9,5 @@ RowLayout {
     Layout.topMargin: 10
     spacing: 8
     Text { id: t; color: Theme.faint; font.pixelSize: Theme.small; font.weight: Font.DemiBold }
-    Rectangle { Layout.fillWidth: true; height: 1; color: Theme.line }
+    Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.line }
 }

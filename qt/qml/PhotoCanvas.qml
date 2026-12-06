@@ -1,6 +1,6 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Layouts
 import QtQuick.Shapes
 import RawVibes
 import RawVibes.Hdr
@@ -8,12 +8,12 @@ import RawVibes.Hdr
 // The photo as graded, and everything done on it: zoom and pan, the before/after split,
 // the white-balance picker, the crop frame and the level line.
 Rectangle {
-    id: canvas
+    id: photoCanvas
     readonly property var s: Store.s
     readonly property int margin: 24
     readonly property real dpr: Screen.devicePixelRatio
-    color: s.prefs && s.prefs.background === "black" ? "#000000"
-         : s.prefs && s.prefs.background === "white" ? "#f4f4f4" : Theme.canvas
+    color: photoCanvas.s.prefs && photoCanvas.s.prefs.background === "black" ? "#000000"
+         : photoCanvas.s.prefs && photoCanvas.s.prefs.background === "white" ? "#f4f4f4" : Theme.canvas
     clip: true
 
     // The picture area in device pixels: what the GPU renders the view to.
@@ -24,17 +24,17 @@ Rectangle {
     onHeightChanged: resize.restart()
     onDprChanged: resize.restart()  // a Retina and a non-Retina screen: same size, other pixels
     Component.onCompleted: report()
-    Timer { id: resize; interval: 60; onTriggered: canvas.report() }
+    Timer { id: resize; interval: 60; onTriggered: photoCanvas.report() }
 
     function area(x, y) { return { x: (x - margin) * dpr, y: (y - margin) * dpr } }
 
     Image {
         id: photo
-        anchors { fill: parent; margins: canvas.margin }
+        anchors { fill: parent; margins: photoCanvas.margin }
         source: Store.img("photo")
         // Hidden only under an HDR window that shows HDR: while it checks its swapchain, the photo stays,
         // and where the window leaves the bars on the photo free.
-        visible: s.canvas === "image" && !(hdrView.visible && hdr.hdr && !hdrView.cut)
+        visible: photoCanvas.s.canvas === "image" && !(hdrView.visible && hdr.hdr && !hdrView.cut)
         fillMode: Image.PreserveAspectFit
         cache: false
         smooth: true
@@ -50,9 +50,9 @@ Rectangle {
 
     // Before | after: the ungraded side is on the left of the line.
     Rectangle {
-        visible: s.compare && s.canvas === "image"
-        x: canvas.shown.x + s.split * canvas.shown.width - width / 2
-        y: canvas.shown.y; width: 2; height: canvas.shown.height
+        visible: photoCanvas.s.compare && photoCanvas.s.canvas === "image"
+        x: photoCanvas.shown.x + photoCanvas.s.split * photoCanvas.shown.width - width / 2
+        y: photoCanvas.shown.y; width: 2; height: photoCanvas.shown.height
         color: Theme.text
         opacity: 0.9
         Rectangle {
@@ -66,30 +66,30 @@ Rectangle {
     Column {
         anchors.centerIn: parent
         spacing: 12
-        visible: s.canvas !== "image"
-        BusyIndicator { anchors.horizontalCenter: parent.horizontalCenter; running: s.canvas === "loading"; visible: running }
+        visible: photoCanvas.s.canvas !== "image"
+        BusyIndicator { anchors.horizontalCenter: parent.horizontalCenter; running: photoCanvas.s.canvas === "loading"; visible: running }
         Label {
             anchors.horizontalCenter: parent.horizontalCenter
-            visible: s.canvas === "empty"
+            visible: photoCanvas.s.canvas === "empty"
             text: Store.tr("Open a photo")
             color: Theme.text; font.pixelSize: 20; font.weight: Font.DemiBold
         }
         Label {
             anchors.horizontalCenter: parent.horizontalCenter
-            visible: s.canvas === "empty"
+            visible: photoCanvas.s.canvas === "empty"
             text: Store.tr("Drop camera RAWs, JPEGs, TIFFs or PNGs here, or choose files. Open several to edit them together.\nEvery grade can also be exported as a .cube LUT.")
             color: Theme.dim
             horizontalAlignment: Text.AlignHCenter
         }
         Btn {
             anchors.horizontalCenter: parent.horizontalCenter
-            visible: s.canvas === "empty"
+            visible: photoCanvas.s.canvas === "empty"
             text: Store.tr("Open Photo…")
             onClicked: Store.cmd("open")
         }
     }
 
-    CanvasPointer { anchors.fill: parent; canvas: canvas }
+    CanvasPointer { anchors.fill: parent; canvas: photoCanvas }
 
     // The HDR rendition on an HDR surface laid exactly over the photo; the SDR photo stays under it.
     // A native window sits above every Qt Quick item, so it steps aside while anything is drawn on the photo.
@@ -102,7 +102,7 @@ Rectangle {
         }
         Image {
             y: -hdrView.cutTop
-            width: canvas.shown.width; height: canvas.shown.height
+            width: photoCanvas.shown.width; height: photoCanvas.shown.height
             // Only the HDR rendition: an SDR frame on an HDR10 swapchain would read as PQ.
             source: hdr.hdr ? Store.img("hdr") : ""
             fillMode: Image.Stretch
@@ -110,7 +110,7 @@ Rectangle {
             smooth: true
             retainWhileLoading: true
         }
-        CanvasPointer { anchors.fill: parent; canvas: canvas; ox: canvas.shown.x; oy: canvas.shown.y + hdrView.cutTop }
+        CanvasPointer { anchors.fill: parent; canvas: photoCanvas; ox: photoCanvas.shown.x; oy: photoCanvas.shown.y + hdrView.cutTop }
         DropArea { anchors.fill: parent; onDropped: (drop) => Store.dropPaths(drop.urls) }
     }
     WindowContainer {
@@ -118,48 +118,48 @@ Rectangle {
         window: hdr
         // A native window covers every Qt Quick item: it stops short of the legend and the zoom bar.
         readonly property real gap: 6
-        readonly property real cutTop: legendBar.visible ? Math.max(0, legendBar.y + legendBar.height + gap - canvas.shown.y) : 0
-        readonly property real cutBottom: zoomBar.visible && zoomBar.x < canvas.shown.x + canvas.shown.width
-            ? Math.max(0, canvas.shown.y + canvas.shown.height - zoomBar.y + gap) : 0
+        readonly property real cutTop: legendBar.visible ? Math.max(0, legendBar.y + legendBar.height + gap - photoCanvas.shown.y) : 0
+        readonly property real cutBottom: zoomBar.visible && zoomBar.x < photoCanvas.shown.x + photoCanvas.shown.width
+            ? Math.max(0, photoCanvas.shown.y + photoCanvas.shown.height - zoomBar.y + gap) : 0
         readonly property bool cut: cutTop > 0 || cutBottom > 0
-        x: canvas.shown.x; y: canvas.shown.y + cutTop
-        width: canvas.shown.width; height: Math.max(1, canvas.shown.height - cutTop - cutBottom)
+        x: photoCanvas.shown.x; y: photoCanvas.shown.y + cutTop
+        width: photoCanvas.shown.width; height: Math.max(1, photoCanvas.shown.height - cutTop - cutBottom)
         // Shown while it checks its swapchain (one frame), then only with HDR frames to show:
         // an SDR swapchain steps aside for the SDR photo under it.
-        visible: s.hdrPreview && s.canvas === "image" && (probe.running || (hdr.hdr && Store.gen("hdr") > 0))
-                 && !(s.crop && s.crop.editing) && !s.compare && !Store.covered && !overPhoto
+        visible: photoCanvas.s.hdrPreview && photoCanvas.s.canvas === "image" && (probe.running || (hdr.hdr && Store.gen("hdr") > 0))
+                 && !(photoCanvas.s.crop && photoCanvas.s.crop.editing) && !photoCanvas.s.compare && !Store.covered && !photoCanvas.overPhoto
     }
     // A menu, popup, dialog or tooltip over the photo; a tooltip on the sidebar leaves the HDR alone.
-    readonly property bool overPhoto: !!Overlay.overlay && Overlay.overlay.children.some(c => c.visible && hits(c))
+    readonly property bool overPhoto: !!Overlay.overlay && Overlay.overlay.children.some(c => c.visible && photoCanvas.hits(c))
     function hits(c) {
-        const r = c.mapToItem(canvas, 0, 0)
+        const r = c.mapToItem(photoCanvas, 0, 0)
         return r.x < shown.x + shown.width && r.x + c.width > shown.x && r.y < shown.y + shown.height && r.y + c.height > shown.y
     }
     // Checks the swapchain when the preview is switched on and when the window changes screen;
     // a window that never draws (no screen to show it on) never answers and counts as SDR.
     Timer { id: probe; interval: 2000 }
     function reprobe() {
-        if (!previewOn) return
+        if (!photoCanvas.previewOn) return
         hdr.reprobe()
         probe.restart()
     }
-    readonly property bool previewOn: s.hdrPreview && Store.gen("photo") > 0
+    readonly property bool previewOn: photoCanvas.s.hdrPreview && Store.gen("photo") > 0
     onPreviewOnChanged: reprobe()
-    Connections { target: canvas.Window.window; function onScreenChanged() { canvas.reprobe() } }
+    Connections { target: photoCanvas.Window.window; function onScreenChanged() { photoCanvas.reprobe() } }
 
     // The crop over the whole straightened frame, while editing it.
     Item {
         id: crop
-        visible: s.crop.editing && s.canvas === "image"
+        visible: photoCanvas.s.crop.editing && photoCanvas.s.canvas === "image"
         anchors.fill: parent
-        readonly property var r: s.crop.rect
-        readonly property rect box: Qt.rect(canvas.shown.x + r[0] * canvas.shown.width, canvas.shown.y + r[1] * canvas.shown.height,
-                                            r[2] * canvas.shown.width, r[3] * canvas.shown.height)
+        readonly property var r: photoCanvas.s.crop.rect
+        readonly property rect box: Qt.rect(photoCanvas.shown.x + crop.r[0] * photoCanvas.shown.width, photoCanvas.shown.y + crop.r[1] * photoCanvas.shown.height,
+                                            crop.r[2] * photoCanvas.shown.width, crop.r[3] * photoCanvas.shown.height)
         Shape {
             anchors.fill: parent
             ShapePath {
                 fillColor: "#8c000000"; strokeColor: "transparent"; fillRule: ShapePath.OddEvenFill
-                PathRectangle { x: canvas.shown.x; y: canvas.shown.y; width: canvas.shown.width; height: canvas.shown.height }
+                PathRectangle { x: photoCanvas.shown.x; y: photoCanvas.shown.y; width: photoCanvas.shown.width; height: photoCanvas.shown.height }
                 PathRectangle { x: crop.box.x; y: crop.box.y; width: crop.box.width; height: crop.box.height }
             }
             ShapePath {
@@ -181,8 +181,10 @@ Rectangle {
         Repeater {
             model: [[0, 0], [0.5, 0], [1, 0], [0, 0.5], [1, 0.5], [0, 1], [0.5, 1], [1, 1]]
             Rectangle {
-                x: crop.box.x + crop.box.width * modelData[0] - width / 2
-                y: crop.box.y + crop.box.height * modelData[1] - height / 2
+                id: handle
+                required property var modelData
+                x: crop.box.x + crop.box.width * handle.modelData[0] - width / 2
+                y: crop.box.y + crop.box.height * handle.modelData[1] - height / 2
                 width: 8; height: 8; color: "white"; border.color: "#80000000"
             }
         }
@@ -201,18 +203,18 @@ Rectangle {
             property point from
             property point to
             property bool active: false
-            cursorShape: !!(s.crop && s.crop.levelling) ? Qt.CrossCursor : Qt.ArrowCursor
+            cursorShape: !!(photoCanvas.s.crop && photoCanvas.s.crop.levelling) ? Qt.CrossCursor : Qt.ArrowCursor
             onPressed: (e) => {
                 from = to = Qt.point(e.x, e.y)
-                active = !!(s.crop && s.crop.levelling)
+                active = !!(photoCanvas.s.crop && photoCanvas.s.crop.levelling)
                 if (active) return
-                const r = canvas.shown
+                const r = photoCanvas.shown
                 Store.cmd("cropPress", { x: (e.x - r.x) / r.width, y: (e.y - r.y) / r.height, tx: 12 / r.width, ty: 12 / r.height })
             }
             onPositionChanged: (e) => {
                 to = Qt.point(e.x, e.y)
                 if (active) return
-                Store.cmd("cropDrag", { dx: (e.x - from.x) / canvas.shown.width, dy: (e.y - from.y) / canvas.shown.height })
+                Store.cmd("cropDrag", { dx: (e.x - from.x) / photoCanvas.shown.width, dy: (e.y - from.y) / photoCanvas.shown.height })
             }
             onReleased: {
                 if (active) Store.cmd("cropLevel", { dx: to.x - from.x, dy: to.y - from.y })
@@ -224,7 +226,7 @@ Rectangle {
     // What the clipping stripes mean, while they show.
     Rectangle {
         id: legendBar
-        visible: s.overlay && s.canvas === "image"
+        visible: photoCanvas.s.overlay && photoCanvas.s.canvas === "image"
         anchors { horizontalCenter: parent.horizontalCenter; top: parent.top; topMargin: 12 }
         width: legend.implicitWidth + 24; height: 32; radius: height / 2
         color: "#e0202020"
@@ -235,9 +237,11 @@ Rectangle {
             Repeater {
                 model: [["#ff2929", Store.tr("Clipped highlights")], ["#2e6bff", Store.tr("Crushed blacks")], ["#ffdb1a", Store.tr("Out of gamut")]]
                 Row {
+                    id: entry
+                    required property var modelData
                     spacing: 6
-                    Rectangle { width: 10; height: 10; radius: 2; color: modelData[0]; anchors.verticalCenter: parent.verticalCenter }
-                    Label { text: modelData[1]; color: Theme.text; font.pixelSize: Theme.small }
+                    Rectangle { width: 10; height: 10; radius: 2; color: entry.modelData[0]; anchors.verticalCenter: parent.verticalCenter }
+                    Label { text: entry.modelData[1]; color: Theme.text; font.pixelSize: Theme.small }
                 }
             }
         }
@@ -246,7 +250,7 @@ Rectangle {
     // Zoom controls, bottom right.
     Rectangle {
         id: zoomBar
-        visible: s.canvas === "image" && !s.chart
+        visible: photoCanvas.s.canvas === "image" && !photoCanvas.s.chart
         anchors { right: parent.right; bottom: parent.bottom; margins: 12 }
         width: zoomRow.implicitWidth + 8; height: zoomRow.implicitHeight + 4; radius: height / 2
         color: "#e0202020"
@@ -257,7 +261,7 @@ Rectangle {
             Label {
                 width: 48; height: zoomOut.height
                 horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
-                text: (s.zoomPercent || 0) + "%"; color: Theme.text; font.features: { "tnum": 1 }
+                text: (photoCanvas.s.zoomPercent || 0) + "%"; color: Theme.text; font.features: { "tnum": 1 }
             }
             Icon { name: "zoom-in"; tip: Store.tr("Zoom in (Ctrl++)"); onClicked: Store.cmd("zoom", { cmd: "in" }) }
             Icon { name: "zoom-fit-best"; tip: Store.tr("Fit (Ctrl+0)"); onClicked: Store.cmd("zoom", { cmd: "fit" }) }

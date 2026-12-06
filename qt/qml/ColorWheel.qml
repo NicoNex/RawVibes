@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Controls
 import RawVibes
 
 // Hue/chroma disc: (x, y) in the unit disc, y up; the hue at atan2(y, x) is the shader's `wheel()`.

@@ -1,5 +1,5 @@
 import QtQuick
-import QtQuick.Controls
+import QtQuick.Controls.Basic
 import RawVibes
 
 // Every dialog's frame: modal, centred, the panel colour, a heading.

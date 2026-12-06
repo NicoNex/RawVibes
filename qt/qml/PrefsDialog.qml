@@ -45,7 +45,7 @@ DialogShell {
         StackLayout {
             id: pages
             width: parent.width
-            WheelScroll { flick: prefsScroll.contentItem }
+            WheelScroll { flick: prefsScroll.contentItem as Flickable }
             ColumnLayout {
                 spacing: 10
                 Group { text: Store.tr("LUT library") }
@@ -56,7 +56,7 @@ DialogShell {
                         Layout.fillWidth: true
                         spacing: 0
                         Label { text: Store.tr("LUT folder"); color: Theme.text }
-                        Label { text: s.lutFolder || Store.tr("No folder"); color: Theme.dim; font.pixelSize: Theme.small; elide: Text.ElideMiddle; Layout.fillWidth: true }
+                        Label { text: dlg.s.lutFolder || Store.tr("No folder"); color: Theme.dim; font.pixelSize: Theme.small; elide: Text.ElideMiddle; Layout.fillWidth: true }
                     }
                     Icon { name: "folder-open"; tip: Store.tr("Choose folder"); onClicked: Store.cmd("chooseFolder") }
                 }
@@ -65,20 +65,20 @@ DialogShell {
                 Choice {
                     Layout.fillWidth: true
                     model: Store.c.qualities
-                    currentIndex: s.quality || 0
+                    currentIndex: dlg.s.quality || 0
                     onActivated: (i) => Store.cmd("quality", { i: i })
                 }
                 Caption { text: Store.tr("Faster previews are softer while you drag. Automatic measures this computer's graphics card and keeps dragging smooth.") }
                 Switch2 {
                     title: Store.tr("Sharpen the preview when you stop")
                     subtitle: Store.tr("Renders the full-quality frame after each change. Turn off on slower computers to keep editing responsive.")
-                    checked: s.refine === true
+                    checked: dlg.s.refine === true
                     onToggled: (on) => Store.cmd("refine", { on: on })
                 }
                 Switch2 {
                     title: Store.tr("Open RAWs as in camera")
                     subtitle: Store.tr("A RAW you have not edited yet starts from the camera's white balance and exposure.")
-                    checked: s.asInCameraOnOpen === true
+                    checked: dlg.s.asInCameraOnOpen === true
                     onToggled: (on) => Store.cmd("asInCameraOnOpen", { on: on })
                 }
             }
@@ -90,22 +90,22 @@ DialogShell {
                 Choice {
                     Layout.fillWidth: true
                     model: Store.c.policyNames
-                    currentIndex: pr.policy || 0
+                    currentIndex: dlg.pr.policy || 0
                     onActivated: (i) => Store.cmd("metaPolicy", { tag: Store.c.policies[i].tag })
                 }
-                Caption { text: ((Store.c.policies || [])[pr.policy || 0] || {}).hint || "" }
+                Caption { text: ((Store.c.policies || [])[dlg.pr.policy || 0] || {}).hint || "" }
                 Label { text: Store.tr("File name suffix"); color: Theme.dim; font.pixelSize: Theme.small }
                 TextField {
                     Layout.fillWidth: true
-                    text: pr.suffix || ""
+                    text: dlg.pr.suffix || ""
                     onTextEdited: Store.cmd("exportSuffix", { text: text })
                 }
                 Group { text: Store.tr("Author") }
                 Caption { text: Store.tr("Written into every export whose photo leaves the field empty. In the copyright, {year} becomes the year the photo was taken and {creator} the creator.") }
-                Entry { title: Store.tr("Creator"); key: "author"; value: pr.author || "" }
-                Entry { title: Store.tr("Copyright"); key: "copyright"; value: pr.copyright || "" }
-                Entry { title: Store.tr("Email"); key: "email"; value: pr.email || "" }
-                Entry { title: Store.tr("Website"); key: "website"; value: pr.website || "" }
+                Entry { title: Store.tr("Creator"); key: "author"; value: dlg.pr.author || "" }
+                Entry { title: Store.tr("Copyright"); key: "copyright"; value: dlg.pr.copyright || "" }
+                Entry { title: Store.tr("Email"); key: "email"; value: dlg.pr.email || "" }
+                Entry { title: Store.tr("Website"); key: "website"; value: dlg.pr.website || "" }
             }
         }
     }

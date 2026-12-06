@@ -3,7 +3,7 @@ import QtQuick
 // The mouse wheel scrolls `flick` at once, a notch at a time, as GTK does: Qt's own wheel animates
 // behind it. Inside a ListView or GridView it takes the view itself; in a ScrollView, pass its contentItem.
 WheelHandler {
-    property Item flick: parent
+    property Flickable flick: parent as Flickable
     target: null
     onWheel: (e) => {
         // A touchpad gives pixels, a wheel notch 120 units: 60 px a notch. Vertical wheels scroll

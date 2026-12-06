@@ -1,5 +1,6 @@
+pragma ComponentBehavior: Bound
 import QtQuick
-import QtQuick.Controls
+import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import RawVibes
 
@@ -44,9 +45,9 @@ ColumnLayout {
                     text: t.action
                     flat: true
                     onClicked: { Store.cmd("toastAction", { id: t.cmdId }); queue.remove(t.index) }
-                    contentItem: Label { text: parent.text; color: Theme.accent; font.weight: Font.DemiBold }
+                    contentItem: Label { text: t.action; color: Theme.accent; font.weight: Font.DemiBold }
                 }
-                Icon { name: "window-close"; size: 12; width: 22; height: 22; tip: Store.tr("Close"); onClicked: queue.remove(t.index) }
+                Icon { name: "window-close"; size: 12; Layout.preferredWidth: 22; Layout.preferredHeight: 22; tip: Store.tr("Close"); onClicked: queue.remove(t.index) }
             }
         }
     }

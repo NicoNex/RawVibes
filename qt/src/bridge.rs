@@ -119,20 +119,28 @@ impl qobject::Backend {
 
     /// Runs `msg` through the editor; what it changed is published once the messages queued with it have run too.
     pub fn handle(mut self: Pin<&mut Self>, msg: Msg) {
-        let Some(mut app) = self.as_mut().rust_mut().app.take() else { return };
-        app.update(msg);
-        self.as_mut().rust_mut().app = Some(app);
+        self.as_mut().with_app(|app| app.update(msg));
         if !std::mem::replace(&mut self.as_mut().rust_mut().flush_queued, true) {
             let _ = self.qt_thread().queue(|b| b.flush());
         }
     }
 
+    /// `f` on the editor, out of the object so signals it causes may call back in.
+    fn with_app<R>(mut self: Pin<&mut Self>, f: impl FnOnce(&mut App) -> R) -> Option<R> {
+        let mut app = self.as_mut().rust_mut().app.take()?;
+        // A panic reaching the FFI boundary aborts, losing unsaved edits: report it and keep the editor.
+        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(&mut app))).ok();
+        self.as_mut().rust_mut().app = Some(app);
+        r
+    }
+
     /// Publishes the state and frames, and shows the toasts and dialogs, the last messages left.
     fn flush(mut self: Pin<&mut Self>) {
         self.as_mut().rust_mut().flush_queued = false;
-        let Some(mut app) = self.as_mut().rust_mut().app.take() else { return };
-        let crate::app::Published { state, frames, live, toasts, dialogs } = app.publish();
-        self.as_mut().rust_mut().app = Some(app);
+        let Some(crate::app::Published { state, frames, live, toasts, dialogs }) = self.as_mut().with_app(App::publish)
+        else {
+            return;
+        };
         if let Some(state) = state {
             self.as_mut().set_state(QString::from(&state));
         }

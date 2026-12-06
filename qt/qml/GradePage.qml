@@ -1,5 +1,6 @@
+pragma ComponentBehavior: Bound
 import QtQuick
-import QtQuick.Controls
+import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import RawVibes
 
@@ -8,14 +9,15 @@ import RawVibes
 ColumnLayout {
     id: page
     readonly property var s: Store.s
-    readonly property var p: s.params || ({})
     spacing: 4
 
+    // Reads Store, not the page: an inline component is a type of its own, outside the page's scope.
     component Param: ValueSlider {
+        id: param
         property string key
         Layout.fillWidth: true
-        value: p[key] || 0
-        onMoved: (v) => Store.cmd("set", { key: key, v: v })
+        value: (Store.s.params || {})[param.key] || 0
+        onMoved: (v) => Store.cmd("set", { key: param.key, v: v })
     }
 
     Label { id: lutNote; text: Store.tr("In the exported LUT"); color: Theme.faint; font.pixelSize: Theme.small; Layout.leftMargin: 6 }
@@ -27,7 +29,7 @@ ColumnLayout {
         color: Theme.dim
         font.pixelSize: Theme.caption
         linkColor: Theme.accent
-        text: Store.tr("Exported LUT input: <b>{}</b>. <a href=\"photo\">Change in Photo</a>").replace("{}", s.profileName || "")
+        text: Store.tr("Exported LUT input: <b>{}</b>. <a href=\"photo\">Change in Photo</a>").replace("{}", page.s.profileName || "")
         onLinkActivated: Store.cmd("tab", { tab: "photo" })
     }
 
@@ -84,22 +86,25 @@ ColumnLayout {
             Repeater {
                 model: [Store.tr("Shadows"), Store.tr("Midtones"), Store.tr("Highlights"), Store.tr("Global")]
                 ColumnLayout {
+                    id: wheelCol
+                    required property int index
+                    required property string modelData
                     Layout.fillWidth: true
                     spacing: 4
-                    readonly property var w: (s.wheels || [])[index] || { x: 0, y: 0, luma: 0 }
-                    Label { text: modelData; color: Theme.dim; font.pixelSize: Theme.small; font.weight: Font.DemiBold; Layout.alignment: Qt.AlignHCenter }
+                    readonly property var w: (page.s.wheels || [])[index] || { x: 0, y: 0, luma: 0 }
+                    Label { text: wheelCol.modelData; color: Theme.dim; font.pixelSize: Theme.small; font.weight: Font.DemiBold; Layout.alignment: Qt.AlignHCenter }
                     ColorWheel {
                         Layout.alignment: Qt.AlignHCenter
                         Layout.preferredWidth: Math.min(implicitWidth, page.width / 2 - 30); Layout.preferredHeight: Layout.preferredWidth
-                        name: modelData
-                        px: parent.w.x; py: parent.w.y
-                        onMoved: (x, y) => Store.cmd("wheel", { i: index, x: x, y: y })
+                        name: wheelCol.modelData
+                        px: wheelCol.w.x; py: wheelCol.w.y
+                        onMoved: (x, y) => Store.cmd("wheel", { i: wheelCol.index, x: x, y: y })
                     }
                     ValueSlider {
                         Layout.fillWidth: true
                         label: "Luma"
-                        value: parent.w.luma
-                        onMoved: (v) => Store.cmd("wheelLuma", { i: index, v: v })
+                        value: wheelCol.w.luma
+                        onMoved: (v) => Store.cmd("wheelLuma", { i: wheelCol.index, v: v })
                     }
                 }
             }
@@ -125,15 +130,17 @@ ColumnLayout {
             Repeater {
                 model: 8
                 AbstractButton {
-                    readonly property var modelData: (Store.c.bands || [])[index] || { swatch: "transparent" }
+                    id: bandBtn
+                    required property int index
+                    readonly property var band: (Store.c.bands || [])[index] || { swatch: "transparent" }
                     width: 22; height: 22
-                    checked: index === s.band
+                    checked: index === page.s.band
                     Accessible.name: (Store.c.bandNames || [])[index] || ""
                     ToolTip.visible: hovered; ToolTip.text: Accessible.name; ToolTip.delay: 500
                     onClicked: Store.cmd("band", { i: index })
                     background: Rectangle {
-                        radius: width / 2; color: modelData.swatch
-                        border.color: parent.checked ? Theme.text : (parent.visualFocus ? Theme.accent : "transparent")
+                        radius: width / 2; color: bandBtn.band.swatch
+                        border.color: bandBtn.checked ? Theme.text : (bandBtn.visualFocus ? Theme.accent : "transparent")
                         border.width: 2
                     }
                 }
@@ -141,17 +148,20 @@ ColumnLayout {
         }
         Label {
             Layout.alignment: Qt.AlignHCenter
-            text: (Store.c.bandNames || [])[s.band || 0] || ""
+            text: (Store.c.bandNames || [])[page.s.band || 0] || ""
             color: Theme.dim; font.pixelSize: Theme.small; font.weight: Font.DemiBold
         }
         Repeater {
             model: [[Store.tr("Hue"), "hue"], [Store.tr("Saturation"), "sat"], [Store.tr("Luminance"), "lum"]]
             ValueSlider {
+                id: hueSlider
+                required property int index
+                required property var modelData
                 Layout.fillWidth: true
                 label: modelData[0]
-                track: Store.c.bands ? Store.c.bands[s.band || 0][modelData[1]] : []
-                value: (s.hue || [0, 0, 0])[index]
-                onMoved: (v) => Store.cmd("hue", { k: index, v: v })
+                track: Store.c.bands ? Store.c.bands[page.s.band || 0][modelData[1]] : []
+                value: (page.s.hue || [0, 0, 0])[index]
+                onMoved: (v) => Store.cmd("hue", { k: hueSlider.index, v: v })
             }
         }
     }

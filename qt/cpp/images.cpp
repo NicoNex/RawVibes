@@ -2,8 +2,9 @@
 #include "hdrwindow.h"
 #include <QtQml/qqml.h>
 
-static QMutex lock;
-static QHash<QString, QImage> frames;
+// Never freed: a Rust worker can still hand over a frame while the process exits, after statics are destroyed.
+static QMutex &lock = *new QMutex;
+static QHash<QString, QImage> &frames = *new QHash<QString, QImage>;
 
 QImage RvImages::requestImage(const QString &id, QSize *size, const QSize &requested) {
     // The generation after the last '/' only busts QML's cache.
@@ -14,7 +15,8 @@ QImage RvImages::requestImage(const QString &id, QSize *size, const QSize &reque
         img = frames.value(key);
     }
     if (size) *size = img.size();
-    if (requested.isValid() && !img.isNull() && requested != img.size())
+    // Not isValid(): a size with one side 0 would scale to a null image.
+    if (!requested.isEmpty() && !img.isNull() && requested != img.size())
         return img.scaled(requested, Qt::KeepAspectRatio, Qt::SmoothTransformation);
     return img;
 }

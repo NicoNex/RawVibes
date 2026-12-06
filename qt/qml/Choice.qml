@@ -1,5 +1,6 @@
+pragma ComponentBehavior: Bound
 import QtQuick
-import QtQuick.Controls
+import QtQuick.Controls.Basic
 import QtQuick.Controls.impl
 import RawVibes
 
@@ -22,12 +23,13 @@ ComboBox {
         border.color: c.visualFocus ? Theme.accent : Theme.line
     }
     delegate: ItemDelegate {
-        required property var modelData
+        id: d
+        required property string modelData
         required property int index
         width: c.width
         highlighted: c.highlightedIndex === index
-        contentItem: Label { text: modelData; color: index === c.currentIndex ? Theme.accent : Theme.text; elide: Text.ElideRight }
-        background: Rectangle { color: highlighted ? Theme.raised : Theme.panel }
+        contentItem: Label { text: d.modelData; color: d.index === c.currentIndex ? Theme.accent : Theme.text; elide: Text.ElideRight }
+        background: Rectangle { color: d.highlighted ? Theme.raised : Theme.panel }
     }
     popup.background: Rectangle { color: Theme.panel; border.color: Theme.line; radius: Theme.radius }
 }

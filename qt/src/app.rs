@@ -616,6 +616,8 @@ pub struct App {
     next_action: i32,
     /// The state changed since QML last read it.
     dirty: bool,
+    /// A toggle QML flipped on its own was sent: its state goes out even if unchanged, to flip it back if refused.
+    resync: bool,
 }
 
 /// What the thumbnail base is built from; look LUTs compare by identity, not content.
@@ -763,6 +765,7 @@ impl App {
             answers: HashMap::new(),
             next_action: 1,
             dirty: true,
+            resync: false,
         };
         // Pick up where the last session left: its filmstrip and open photo (files since moved are skipped).
         let roll: Vec<PathBuf> = settings::value(settings::ROLL)
@@ -808,12 +811,14 @@ impl App {
         if std::mem::take(&mut self.view_wanted) {
             self.request_view_now();
         }
+        let resync = std::mem::take(&mut self.resync);
         let state = std::mem::take(&mut self.dirty)
             .then(|| crate::view::state(self).to_string())
-            .filter(|s| *s != self.published)
+            .and_then(|s| state_to_send(s, &self.published, resync))
             .inspect(|s| self.published.clone_from(s));
         let json = |live: bool| {
-            let part: std::collections::HashMap<_, _> = self.frames.iter().filter(|(k, _)| is_live(k) == live).collect();
+            let part: std::collections::HashMap<_, _> =
+                self.frames.iter().filter(|(k, _)| is_live(k) == live).collect();
             serde_json::to_string(&part).unwrap_or_default()
         };
         let frames = std::mem::take(&mut self.frames_dirty).then(|| json(false));
@@ -905,6 +910,13 @@ impl App {
         self.toasts.push((title.to_owned(), label.to_owned(), id));
     }
 
+    /// A preference written to disk; a failure is told, not swallowed (it would be lost at the next start).
+    fn saved_setting(&mut self, r: std::io::Result<()>) {
+        if let Err(e) = r {
+            self.toast(&gettext!("Cannot save the setting: {}", e));
+        }
+    }
+
     fn undo_toast(&mut self, title: &str, undo: impl Fn() -> Msg + 'static) {
         self.action_toast(title, &gettext("Undo"), undo);
     }
@@ -945,6 +957,29 @@ impl App {
             Msg::Gpu(Done::Graded { .. } | Done::Thumb { .. } | Done::RollFrame { .. } | Done::Lab { .. })
         );
         self.dirty |= !frame_only;
+        self.resync |= matches!(
+            msg,
+            Msg::Grid(_)
+                | Msg::Level(_)
+                | Msg::CropEdit(_)
+                | Msg::Mark(_)
+                | Msg::Rate(..)
+                | Msg::Chart(_)
+                | Msg::Compare(_)
+                | Msg::Overlay(_)
+                | Msg::SkinLine(_)
+                | Msg::Browse(_)
+                | Msg::Background(_)
+                | Msg::HdrPreview(_)
+                | Msg::MixerMono(_)
+                | Msg::MixerFree(_)
+                | Msg::Refine(_)
+                | Msg::AsInCameraOnOpen(_)
+                | Msg::LayerOn(..)
+                | Msg::Develop(
+                    DevelopEdit::Pick(_) | DevelopEdit::CaCorrect(_) | DevelopEdit::LensTca(_) | DevelopEdit::NrAi(_)
+                )
+        );
         match msg {
             Msg::Open => {
                 let folder = settings::folder(settings::PHOTO_FOLDER);
@@ -1164,9 +1199,7 @@ impl App {
                 self.toast(&gettext("This RAW has no camera JPEG to match"));
             }
             Msg::AsInCameraOnOpen(on) => {
-                if let Err(e) = settings::set_flag(settings::AS_IN_CAMERA, on) {
-                    self.toast(&gettext!("Cannot save the setting: {}", e));
-                }
+                self.saved_setting(settings::set_flag(settings::AS_IN_CAMERA, on));
                 self.prefs = Prefs::load();
             }
             Msg::CanvasClick(p) => {
@@ -1186,9 +1219,7 @@ impl App {
             }
             Msg::Refine(on) => {
                 self.refine = on;
-                if let Err(e) = settings::set_flag(settings::REFINE_IDLE, on) {
-                    self.toast(&gettext!("Cannot save the setting: {}", e));
-                }
+                self.saved_setting(settings::set_flag(settings::REFINE_IDLE, on));
                 if on && std::mem::take(&mut self.drafting) {
                     self.encode_photo();
                     self.request_view();
@@ -1196,9 +1227,7 @@ impl App {
             }
             Msg::Quality(i) => {
                 self.quality = PreviewQuality::ALL[i as usize % PreviewQuality::ALL.len()];
-                if let Err(e) = settings::set_value(settings::PREVIEW_QUALITY, self.quality.key()) {
-                    self.toast(&gettext!("Cannot save the setting: {}", e));
-                }
+                self.saved_setting(settings::set_value(settings::PREVIEW_QUALITY, self.quality.key()));
                 self.encode_photo();
             }
             // Superseded: not loaded on the GPU, but the strip still needs its copy.
@@ -1656,7 +1685,7 @@ impl App {
                     // Nothing more to convert or keep until it is on again.
                     self.drop_image("hdr");
                 }
-                let _ = settings::set_flag(settings::HDR_PREVIEW, on);
+                self.saved_setting(settings::set_flag(settings::HDR_PREVIEW, on));
                 self.render();
             }
             Msg::Headroom(stops) => {
@@ -1665,7 +1694,7 @@ impl App {
                 self.timers.debounce(Duration::from_millis(500), Msg::HeadroomSave);
             }
             Msg::HeadroomSave => {
-                let _ = settings::set_value(settings::HDR_HEADROOM, &format!("{:.2}", self.headroom));
+                self.saved_setting(settings::set_value(settings::HDR_HEADROOM, &format!("{:.2}", self.headroom)));
             }
             Msg::ExportEstimateRun(generation, w, h) => {
                 let e = &self.ui.export;
@@ -2019,15 +2048,15 @@ impl App {
                 }
             }
             Msg::Background(name) => {
-                let _ = settings::set_value(settings::BACKGROUND, &name);
+                self.saved_setting(settings::set_value(settings::BACKGROUND, &name));
                 self.prefs = Prefs::load();
             }
             Msg::MetaPolicy(tag) => {
-                let _ = settings::set_value(settings::METADATA_POLICY, &tag);
+                self.saved_setting(settings::set_value(settings::METADATA_POLICY, &tag));
                 self.prefs = Prefs::load();
             }
             Msg::ExportSuffix(s) => {
-                let _ = settings::set_value(settings::EXPORT_SUFFIX, &s);
+                self.saved_setting(settings::set_value(settings::EXPORT_SUFFIX, &s));
                 self.prefs = Prefs::load();
             }
             Msg::AuthorDefault(key, value) => {
@@ -2038,7 +2067,7 @@ impl App {
                     "website" => settings::AUTHOR_WEBSITE,
                     _ => return,
                 };
-                let _ = settings::set_value(key, value.trim());
+                self.saved_setting(settings::set_value(key, value.trim()));
                 self.prefs = Prefs::load();
             }
         }
@@ -2096,7 +2125,11 @@ pub fn export_policy() -> rawvibes_core::meta::Policy {
 
 /// The HDR headroom in stops (1–3), as last set.
 pub fn headroom_setting() -> f32 {
-    settings::value(settings::HDR_HEADROOM).and_then(|q| q.parse().ok()).unwrap_or(export::HDR_HEADROOM).clamp(1.0, 3.0)
+    settings::value(settings::HDR_HEADROOM)
+        .and_then(|q| q.parse().ok())
+        .filter(|v: &f32| v.is_finite())
+        .unwrap_or(export::HDR_HEADROOM)
+        .clamp(1.0, 3.0)
 }
 
 /// The last photo export format and JPEG quality used.
@@ -2217,6 +2250,16 @@ pub fn shown(f: u32, rating: u8, label: Label) -> bool {
     }
 }
 
+/// `state` if QML has not got it; after a toggle, even if it has: a trailing space (JSON ignores it) makes
+/// QML re-read it, so a control that flipped itself on a refused command flips back.
+fn state_to_send(state: String, published: &str, resync: bool) -> Option<String> {
+    match state != published.trim_end() {
+        true => Some(state),
+        false if resync => Some(if published.ends_with(' ') { state } else { state + " " }),
+        false => None,
+    }
+}
+
 fn no_photo_to_match() -> String {
     gettext("Open a photo first: the match is computed on it")
 }
@@ -2269,7 +2312,17 @@ fn is_live(key: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::level_turn;
+    use super::{level_turn, state_to_send};
+
+    #[test]
+    fn unchanged_state_goes_out_only_to_resync() {
+        let s = || "{}".to_string();
+        assert_eq!(state_to_send(s(), "{}", false), None);
+        assert_eq!(state_to_send(s(), "{}", true).as_deref(), Some("{} "));
+        assert_eq!(state_to_send(s(), "{} ", true).as_deref(), Some("{}"));
+        assert_eq!(state_to_send(s(), "{} ", false), None);
+        assert_eq!(state_to_send("{\"a\":1}".into(), "{} ", false).as_deref(), Some("{\"a\":1}"));
+    }
 
     #[test]
     fn level_turn_picks_the_nearest_axis() {

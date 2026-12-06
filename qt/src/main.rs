@@ -11,8 +11,9 @@ mod settings;
 mod timers;
 mod view;
 
+use cxx_qt::casting::Upcast;
 use cxx_qt_lib::QQuickStyle;
-use cxx_qt_lib::{QGuiApplication, QQmlApplicationEngine, QString, QUrl};
+use cxx_qt_lib::{QGuiApplication, QQmlApplicationEngine, QQmlEngine, QString, QUrl};
 
 /// A Vulkan driver is installed (an ICD manifest where the loader looks): Qt Quick can render with it.
 #[cfg(target_os = "linux")]
@@ -45,13 +46,18 @@ fn main() {
     }
     QQuickStyle::set_style(&QString::from("Basic"));
     let mut engine = QQmlApplicationEngine::new();
-    if let Some(engine) = engine.as_mut() {
-        bridge::rv_install_images(engine);
-    }
-    if let Some(engine) = engine.as_mut() {
+    if let Some(mut engine) = engine.as_mut() {
+        bridge::rv_install_images(engine.as_mut());
+        // A QML error leaves no window: quit with an error (queued, so once exec runs) rather than run on invisibly.
+        engine
+            .as_mut()
+            .on_object_creation_failed(|engine, _| Upcast::<QQmlEngine>::upcast_pin(engine).exit(1))
+            .release();
         engine.load(&QUrl::from("qrc:/qt/qml/RawVibes/qml/Main.qml"));
     }
-    if let Some(app) = app.as_mut() {
-        app.exec();
-    }
+    let code = app.as_mut().map_or(1, |app| app.exec());
+    // The engine (and the backend it owns) goes before the application, as Qt wants; then the exit code is passed on.
+    drop(engine);
+    drop(app);
+    std::process::exit(code);
 }

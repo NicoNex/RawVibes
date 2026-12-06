@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Controls
 import QtQuick.Layouts
 import RawVibes
 
@@ -9,7 +8,7 @@ ColumnLayout {
     id: ed
     property int first: 0
     property int last: 3
-    property var names: []
+    property list<string> names
     property string hint
     property int active: first
     readonly property var s: Store.s
@@ -79,7 +78,7 @@ ColumnLayout {
             for (const ch of order) {
                 const on = ch === ed.active
                 if (!on && (ch >= 4 || JSON.stringify(ed.points(ch)) === JSON.stringify(ed.neutral(ch)))) continue
-                const smp = (s.samples || [])[ch] || []
+                const smp = (ed.s.samples || [])[ch] || []
                 ctx.strokeStyle = ed.colour(ch); ctx.globalAlpha = on ? 1 : 0.35; ctx.lineWidth = on ? 2 : 1.25
                 ctx.beginPath()
                 for (let i = 0; i < smp.length; i++) {
@@ -101,7 +100,8 @@ ColumnLayout {
             acceptedButtons: Qt.LeftButton | Qt.RightButton
             // Inside the sidebar's Flickable: without this, a vertical drag hands the mouse to the scroll.
             preventStealing: true
-            property int drag: -1
+            // Not `drag`: that is MouseArea's own drag group.
+            property int dragged: -1
             property var pts: []
             property point start
             property point origin
@@ -113,7 +113,7 @@ ColumnLayout {
             function send() { Store.cmd("curve", { ch: ed.active, points: pts }) }
             onPressed: (e) => {
                 pts = ed.points(ed.active).map(p => [p[0], p[1]])
-                drag = -1
+                dragged = -1
                 if (e.button === Qt.RightButton) {
                     const i = hit(e.x, e.y, 1, pts.length - 1)
                     if (i >= 0) { pts.splice(i, 1); send() }
@@ -130,13 +130,13 @@ ColumnLayout {
                     pts.splice(i, 0, [cx, cy])
                     send()
                 }
-                drag = i
+                dragged = i
                 start = Qt.point(e.x, e.y)
                 origin = Qt.point(pts[i][0], pts[i][1])
             }
             onPositionChanged: (e) => {
-                if (drag < 0) return
-                const last = pts.length - 1, i = drag
+                if (dragged < 0) return
+                const last = pts.length - 1, i = dragged
                 let x = pts[i][0]
                 if (i !== 0 && i !== last) {
                     const lo = pts[i - 1][0] + 0.01, hi = pts[i + 1][0] - 0.01
@@ -147,7 +147,7 @@ ColumnLayout {
                 if (ed.periodic(ed.active) && (i === 0 || i === last)) { pts[0][1] = y; pts[last][1] = y }
                 send()
             }
-            onReleased: drag = -1
+            onReleased: dragged = -1
             onDoubleClicked: (e) => {
                 pts = ed.points(ed.active).map(p => [p[0], p[1]])
                 const i = hit(e.x, e.y, 1, pts.length - 1)

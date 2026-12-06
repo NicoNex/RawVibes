@@ -1,5 +1,6 @@
+pragma ComponentBehavior: Bound
 import QtQuick
-import QtQuick.Controls
+import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import QtCore
 import RawVibes
@@ -10,7 +11,7 @@ ApplicationWindow {
     width: 1480; height: 920
     minimumWidth: 960; minimumHeight: 600
     visible: true
-    title: (s.hasPhoto ? s.title + " — " : "") + "RawVibes"
+    title: (win.s.hasPhoto ? win.s.title + " — " : "") + "RawVibes"
     color: Theme.canvas
     // Linux: the header bar is the title bar, as in GTK. Qt draws no decorations on a Vulkan window
     // (the HDR swapchain needs Vulkan), and GNOME none of its own.
@@ -55,17 +56,17 @@ ApplicationWindow {
     // Debugging aid, with RAWVIBES_DEBUG set: `--shot=<file.png>` saves the window once it settles, then quits;
     // `--tab=<tab>` opens a tab; `--do=<command>:<json>` runs commands; `--wait=<ms>` delays the shot.
     function arg(name) { return Store.c.debug ? (Qt.application.arguments.find(a => a.startsWith(name + "=")) || "").substring(name.length + 1) : "" }
-    readonly property string shot: arg("--shot")
+    readonly property string shot: win.arg("--shot")
     Component.onCompleted: {
         if (!Store.c.debug) return
-        const tab = arg("--tab")
+        const tab = win.arg("--tab")
         if (tab) Store.cmd("tab", { tab: tab })
         // `--do=<command>:<json>`: commands run once the photo has loaded (screenshots of a state).
         acts.list = Qt.application.arguments.filter(a => a.startsWith("--do=")).map(a => a.substring(5))
     }
     Timer {
         id: acts
-        property var list: []
+        property list<string> list
         running: list.length > 0
         interval: 3500
         onTriggered: {
@@ -77,7 +78,7 @@ ApplicationWindow {
     }
     Timer {
         running: win.shot !== ""
-        interval: Number(arg("--wait") || 6000)
+        interval: Number(win.arg("--wait") || 6000)
         onTriggered: root.grabToImage(r => { r.saveToFile(win.shot); Backend.shutdown(); Qt.quit() })
     }
     Connections { target: Store; function onPrefsRequested() { prefs.open() } }
@@ -105,60 +106,60 @@ ApplicationWindow {
             anchors { fill: parent; leftMargin: win.lights ? win.lightsInset + group.width + 2 * bar.spacing + (open.width - open.size) / 2 : 8; rightMargin: win.lights ? win.lightsEdge : 8 }
             spacing: 2
             Icon { id: open; name: "document-open"; tip: Store.tr("Open Photo (Ctrl+O)"); onClicked: Store.cmd("open") }
-            Item { id: group; width: 6 }
-            Icon { name: "edit-undo"; tip: Store.tr("Undo (Ctrl+Z)"); enabled: s.undo === true; onClicked: Store.cmd("undo") }
-            Icon { name: "edit-redo"; tip: Store.tr("Redo (Ctrl+Shift+Z)"); enabled: s.redo === true; onClicked: Store.cmd("redo") }
-            Icon { name: "edit-copy"; tip: Store.tr("Copy edits (Ctrl+Shift+C)"); enabled: s.hasPhoto === true; onClicked: Store.cmd("copyEdits") }
-            Icon { name: "edit-paste"; tip: Store.tr("Paste edits (Ctrl+Shift+V)"); enabled: s.clipboard === true && s.hasPhoto === true; onClicked: Store.cmd("pasteEdits") }
+            Item { id: group; implicitWidth: 6 }
+            Icon { name: "edit-undo"; tip: Store.tr("Undo (Ctrl+Z)"); enabled: win.s.undo === true; onClicked: Store.cmd("undo") }
+            Icon { name: "edit-redo"; tip: Store.tr("Redo (Ctrl+Shift+Z)"); enabled: win.s.redo === true; onClicked: Store.cmd("redo") }
+            Icon { name: "edit-copy"; tip: Store.tr("Copy edits (Ctrl+Shift+C)"); enabled: win.s.hasPhoto === true; onClicked: Store.cmd("copyEdits") }
+            Icon { name: "edit-paste"; tip: Store.tr("Paste edits (Ctrl+Shift+V)"); enabled: win.s.clipboard === true && win.s.hasPhoto === true; onClicked: Store.cmd("pasteEdits") }
             Icon {
                 name: "media-playlist-repeat"
                 tip: Store.tr("Paste edits to every photo in the filmstrip, crops kept")
-                enabled: s.clipboard === true && (s.roll || []).length > 1
+                enabled: win.s.clipboard === true && (win.s.roll || []).length > 1
                 onClicked: Store.cmd("pasteEditsAll")
             }
             Item { Layout.fillWidth: true }
             ColumnLayout {
                 spacing: 0
-                Label { id: photoTitle; Layout.alignment: Qt.AlignHCenter; text: s.hasPhoto ? s.title : "RawVibes"; color: Theme.text; font.weight: Font.DemiBold; elide: Text.ElideMiddle; Layout.maximumWidth: 360 }
-                Label { Layout.alignment: Qt.AlignHCenter; visible: (s.photoInfo || "") !== ""; text: s.photoInfo || ""; color: Theme.dim; font.pixelSize: Theme.small; elide: Text.ElideRight; Layout.maximumWidth: photoTitle.Layout.maximumWidth }
+                Label { id: photoTitle; Layout.alignment: Qt.AlignHCenter; text: win.s.hasPhoto ? win.s.title : "RawVibes"; color: Theme.text; font.weight: Font.DemiBold; elide: Text.ElideMiddle; Layout.maximumWidth: 360 }
+                Label { Layout.alignment: Qt.AlignHCenter; visible: (win.s.photoInfo || "") !== ""; text: win.s.photoInfo || ""; color: Theme.dim; font.pixelSize: Theme.small; elide: Text.ElideRight; Layout.maximumWidth: photoTitle.Layout.maximumWidth }
             }
-            Marks { visible: s.hasPhoto === true }
+            Marks { visible: win.s.hasPhoto === true }
             Item { Layout.fillWidth: true }
             Icon {
                 name: "magic-wand"
                 tip: Store.tr("As in camera: white balance and exposure as shot")
-                enabled: s.raw === true
+                enabled: win.s.raw === true
                 onClicked: Store.cmd("asInCamera")
             }
             Icon {
                 name: "image-x-generic"
                 tip: Store.tr("Test chart: shows what the LUT does to neutrals, hues and skin (T)")
-                checkable: true; checked: s.chart === true
-                onClicked: Store.cmd("chart", { on: !s.chart })
+                checkable: true; checked: win.s.chart === true
+                onClicked: Store.cmd("chart", { on: !win.s.chart })
             }
             Icon {
                 name: "view-dual"
                 tip: Store.tr("Before / after (\\)")
-                checkable: true; checked: s.compare === true
-                onClicked: Store.cmd("compare", { on: !s.compare })
+                checkable: true; checked: win.s.compare === true
+                onClicked: Store.cmd("compare", { on: !win.s.compare })
             }
             Icon {
                 name: "dialog-warning"
                 tip: Store.tr("Show clipping (C)")
-                checkable: true; checked: s.overlay === true
-                onClicked: Store.cmd("overlay", { on: !s.overlay })
+                checkable: true; checked: win.s.overlay === true
+                onClicked: Store.cmd("overlay", { on: !win.s.overlay })
             }
-            Item { width: 6 }
+            Item { implicitWidth: 6 }
             Presets {}
             // Export: the photo, or (from the arrow) a LUT of the grade; in LUT Lab, the Lab's LUT.
             Row {
                 id: exportBar
-                readonly property bool lab: s.tab === "lab"
+                readonly property bool lab: win.s.tab === "lab"
                 spacing: 1
                 Btn {
                     text: Store.tr("Export")
                     highlighted: true
-                    enabled: exportBar.lab ? (s.lab || []).length > 0 : s.hasSource === true
+                    enabled: exportBar.lab ? (win.s.lab || []).length > 0 : win.s.hasSource === true
                     tip: exportBar.lab ? Store.tr("Export the LUT Lab result · 33³ .cube (Ctrl+E)") : Store.tr("Export the edited photo (Ctrl+E)")
                     onClicked: win.exportMain()
                 }
@@ -166,7 +167,7 @@ ApplicationWindow {
                     id: exportMore
                     width: 28
                     highlighted: true
-                    enabled: exportBar.lab ? (s.lab || []).length > 0 : s.hasSource === true
+                    enabled: exportBar.lab ? (win.s.lab || []).length > 0 : win.s.hasSource === true
                     icon.source: "qrc:/icons/pan-down-symbolic.svg"; icon.color: Theme.accentInk; icon.width: 12; icon.height: 12
                     tip: exportBar.lab ? Store.tr("LUT formats") : Store.tr("Photo and LUT formats")
                     onClicked: (exportBar.lab ? labExportMenu : exportMenu).popup(exportMore, 0, exportMore.height)
@@ -176,7 +177,11 @@ ApplicationWindow {
                     id: exportMenu
                     Repeater {
                         model: Store.c.formats
-                        MenuItem { text: modelData.name + "…"; onTriggered: Store.cmd("exportPhoto", { format: modelData.tag }) }
+                        MenuItem {
+                            required property var modelData
+                            text: modelData.name + "…"
+                            onTriggered: Store.cmd("exportPhoto", { format: modelData.tag })
+                        }
                     }
                     MenuSeparator {}
                     MenuItem { text: Store.tr("33³ .cube · cameras and monitors"); onTriggered: Store.cmd("exportLut", { format: "cube", size: 33, what: "grade" }) }
@@ -215,9 +220,10 @@ ApplicationWindow {
                     Repeater {
                         model: [["default", Store.tr("Default")], ["black", Store.tr("Black")], ["white", Store.tr("White")]]
                         MenuItem {
+                            required property var modelData
                             text: modelData[1]
                             checkable: true
-                            checked: (s.prefs || {}).background === modelData[0]
+                            checked: (win.s.prefs || {}).background === modelData[0]
                             onTriggered: Store.cmd("background", { name: modelData[0] })
                         }
                     }
@@ -253,7 +259,7 @@ ApplicationWindow {
             StackLayout {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                currentIndex: s.tab === "lab" ? 2 : (s.grid ? 1 : 0)
+                currentIndex: win.s.tab === "lab" ? 2 : (win.s.grid ? 1 : 0)
                 PhotoCanvas {}
                 RollGrid {}
                 LabCanvas {}
@@ -261,8 +267,8 @@ ApplicationWindow {
             // Under the photo, as in GTK: the filmstrip's collapse toggle.
             Rectangle {
                 Layout.fillWidth: true
-                height: 26
-                visible: (s.roll || []).length > 0
+                Layout.preferredHeight: 26
+                visible: (win.s.roll || []).length > 0
                 color: Theme.panel
                 Rectangle { width: parent.width; height: 1; color: Theme.line }
                 Icon {
@@ -276,7 +282,7 @@ ApplicationWindow {
             Filmstrip {
                 id: strip
                 Layout.fillWidth: true
-                visible: !layout.stripHidden && (s.roll || []).length > 0
+                visible: !layout.stripHidden && (win.s.roll || []).length > 0
             }
         }
         Rectangle {
@@ -293,15 +299,16 @@ ApplicationWindow {
     }
     // Without the system's frame: its edges and corners resize the window.
     component Grip: Item {
+        id: grip
         property int edges
         z: 100
         visible: win.ownFrame && !win.maximized
         HoverHandler {
-            cursorShape: edges === (Qt.LeftEdge | Qt.TopEdge) || edges === (Qt.RightEdge | Qt.BottomEdge) ? Qt.SizeFDiagCursor
-                       : edges === (Qt.RightEdge | Qt.TopEdge) || edges === (Qt.LeftEdge | Qt.BottomEdge) ? Qt.SizeBDiagCursor
-                       : edges & (Qt.LeftEdge | Qt.RightEdge) ? Qt.SizeHorCursor : Qt.SizeVerCursor
+            cursorShape: grip.edges === (Qt.LeftEdge | Qt.TopEdge) || grip.edges === (Qt.RightEdge | Qt.BottomEdge) ? Qt.SizeFDiagCursor
+                       : grip.edges === (Qt.RightEdge | Qt.TopEdge) || grip.edges === (Qt.LeftEdge | Qt.BottomEdge) ? Qt.SizeBDiagCursor
+                       : grip.edges & (Qt.LeftEdge | Qt.RightEdge) ? Qt.SizeHorCursor : Qt.SizeVerCursor
         }
-        DragHandler { target: null; onActiveChanged: if (active) win.startSystemResize(parent.edges) }
+        DragHandler { target: null; onActiveChanged: if (active) win.startSystemResize(grip.edges) }
     }
     Grip { edges: Qt.LeftEdge; width: 5; anchors { left: parent.left; top: parent.top; bottom: parent.bottom } }
     Grip { edges: Qt.RightEdge; width: 5; anchors { right: parent.right; top: parent.top; bottom: parent.bottom } }
@@ -355,15 +362,15 @@ ApplicationWindow {
         { keys: ["F11"], shown: "F11", label: Store.tr("Fullscreen"), act: () => win.toggleFull() },
         { keys: ["Ctrl+E"], shown: "Ctrl+E", label: Store.tr("Export photo"), act: () => win.exportMain() },
         { keys: ["Ctrl+Shift+E"], shown: "Ctrl+Shift+E", label: Store.tr("Export LUT · 33³ .cube"), act: () => Store.cmd("exportLut", { format: "cube", size: 33, what: "grade" }) },
-        { keys: ["\\"], shown: "\\", label: Store.tr("Before / after"), act: () => Store.cmd("compare", { on: !s.compare }) },
-        { keys: ["T"], shown: "T", label: Store.tr("Test chart"), act: () => Store.cmd("chart", { on: !s.chart }) },
-        { keys: ["C"], shown: "C", label: Store.tr("Show clipping"), act: () => Store.cmd("overlay", { on: !s.overlay }) },
-        { keys: ["K"], shown: "K", label: Store.tr("Skin tone line"), act: () => Store.cmd("skin", { on: !s.skin }) },
-        { keys: ["G"], shown: "G", label: Store.tr("Grid of all photos"), act: () => { if ((s.roll || []).length > 1) Store.cmd("grid", { on: !s.grid }) } },
-        { keys: ["R"], shown: "R", label: Store.tr("Edit crop"), act: () => Store.cmd("cropEdit", { on: !(s.crop && s.crop.editing) }) },
+        { keys: ["\\"], shown: "\\", label: Store.tr("Before / after"), act: () => Store.cmd("compare", { on: !win.s.compare }) },
+        { keys: ["T"], shown: "T", label: Store.tr("Test chart"), act: () => Store.cmd("chart", { on: !win.s.chart }) },
+        { keys: ["C"], shown: "C", label: Store.tr("Show clipping"), act: () => Store.cmd("overlay", { on: !win.s.overlay }) },
+        { keys: ["K"], shown: "K", label: Store.tr("Skin tone line"), act: () => Store.cmd("skin", { on: !win.s.skin }) },
+        { keys: ["G"], shown: "G", label: Store.tr("Grid of all photos"), act: () => { if ((win.s.roll || []).length > 1) Store.cmd("grid", { on: !win.s.grid }) } },
+        { keys: ["R"], shown: "R", label: Store.tr("Edit crop"), act: () => Store.cmd("cropEdit", { on: !(win.s.crop && win.s.crop.editing) }) },
         // Escape and Enter belong to a focused field, list or open dialog first (Qt gives shortcuts these keys before them).
         { keys: ["Escape"], shown: "Esc", label: Store.tr("Cancel crop"), when: () => win.keysFree, act: () => Store.cmd("escape") },
-        { keys: ["Return", "Enter"], shown: "Enter", label: Store.tr("Apply crop"), when: () => win.keysFree && !!(s.crop && s.crop.editing), act: () => Store.cmd("cropEdit", { on: false }) },
+        { keys: ["Return", "Enter"], shown: "Enter", label: Store.tr("Apply crop"), when: () => win.keysFree && !!(win.s.crop && win.s.crop.editing), act: () => Store.cmd("cropEdit", { on: false }) },
         { keys: ["Ctrl+0"], shown: "Ctrl+0", label: Store.tr("Zoom to fit"), act: () => Store.cmd("zoom", { cmd: "fit" }) },
         { keys: ["Ctrl+1"], shown: "Ctrl+1", label: Store.tr("Actual size"), act: () => Store.cmd("zoom", { cmd: "actual" }) },
         { keys: [StandardKey.ZoomIn, "Ctrl+="], shown: "Ctrl++", label: Store.tr("Zoom in"), act: () => Store.cmd("zoom", { cmd: "in" }) },
@@ -373,7 +380,7 @@ ApplicationWindow {
         { keys: ["Alt+2"], shown: "Alt+2", label: Store.tr("Grade view"), act: () => Store.cmd("tab", { tab: "grade" }) },
         { keys: ["Alt+3"], shown: "Alt+3", label: Store.tr("Metadata view"), act: () => Store.cmd("tab", { tab: "meta" }) },
         { keys: ["Alt+4"], shown: "Alt+4", label: Store.tr("LUT Lab view"), act: () => Store.cmd("tab", { tab: "lab" }) },
-        { keys: ["B"], shown: "B", label: Store.tr("Browse LUTs"), act: () => Store.cmd("browse", { on: !s.browsing }) },
+        { keys: ["B"], shown: "B", label: Store.tr("Browse LUTs"), act: () => Store.cmd("browse", { on: !win.s.browsing }) },
         { keys: ["Ctrl+F"], shown: "Ctrl+F", label: Store.tr("Search LUTs"), act: () => { Store.cmd("tab", { tab: "grade" }); Store.cmd("browse", { on: true }) } },
         { keys: ["F5"], shown: "F5", label: Store.tr("Reload LUTs"), act: () => Store.cmd("reload") },
         { keys: ["Ctrl+,"], shown: "Ctrl+,", label: Store.tr("Preferences"), act: () => prefs.open() },
@@ -386,18 +393,20 @@ ApplicationWindow {
     Repeater {
         model: win.shortcuts.length
         Item {
+            id: shortcut
             required property int index
             readonly property var entry: win.shortcuts[index]
             // One Shortcut per key, so an action can tell which (stars, labels).
             Repeater {
-                model: entry.keys.length
+                model: shortcut.entry.keys.length
                 Item {
+                    id: key
                     required property int index
                     Shortcut {
                         context: Qt.ApplicationShortcut
-                        sequences: [entry.keys[index]]
-                        enabled: !entry.when || entry.when()
-                        onActivated: entry.act(String(entry.keys[index]))
+                        sequences: [shortcut.entry.keys[key.index]]
+                        enabled: !shortcut.entry.when || shortcut.entry.when()
+                        onActivated: shortcut.entry.act(String(shortcut.entry.keys[key.index]))
                     }
                 }
             }

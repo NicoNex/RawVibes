@@ -1,5 +1,6 @@
+pragma ComponentBehavior: Bound
 import QtQuick
-import QtQuick.Controls
+import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import RawVibes
 
@@ -46,7 +47,7 @@ ColumnLayout {
     Choice {
         Layout.fillWidth: true
         model: Store.c.profileNames
-        currentIndex: Math.max(0, (Store.c.profiles || []).findIndex(p => p.key === s.labInput))
+        currentIndex: Math.max(0, (Store.c.profiles || []).findIndex(p => p.key === lab.s.labInput))
         Accessible.name: Store.tr("Signal the final LUT will be used on")
         onActivated: (i) => Store.cmd("labInput", { profile: Store.c.profiles[i].key })
     }
@@ -56,14 +57,14 @@ ColumnLayout {
     Toggles {
         Layout.fillWidth: true
         model: [Store.tr("Chain"), Store.tr("Mix")]
-        current: s.labBlend === "Mix" ? 1 : 0
+        current: lab.s.labBlend === "Mix" ? 1 : 0
         onPicked: (i) => Store.cmd("labBlend", { blend: i === 1 ? "Mix" : "Chain" })
     }
-    Caption { text: (Store.c.blendHint || ["", ""])[s.labBlend === "Mix" ? 1 : 0] }
+    Caption { text: (Store.c.blendHint || ["", ""])[lab.s.labBlend === "Mix" ? 1 : 0] }
     Label {
-        visible: (s.labSummary || "") !== ""
+        visible: (lab.s.labSummary || "") !== ""
         Layout.fillWidth: true
-        text: s.labSummary || ""
+        text: lab.s.labSummary || ""
         wrapMode: Text.Wrap
         color: Theme.text; font.pixelSize: Theme.caption
         padding: 8

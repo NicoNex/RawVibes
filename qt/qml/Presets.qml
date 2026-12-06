@@ -1,5 +1,6 @@
+pragma ComponentBehavior: Bound
 import QtQuick
-import QtQuick.Controls
+import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import RawVibes
 
@@ -31,16 +32,20 @@ Icon {
                 WheelScroll {}
                 model: (Store.s.presets || []).length
                 delegate: ItemDelegate {
+                    id: row
                     required property int index
                     readonly property var preset: Store.s.presets[index] || {}
                     width: ListView.view.width
+                    // Long names elide before the trash icon instead of running under it.
+                    rightPadding: trash.width + spacing
                     text: preset.name || ""
-                    onClicked: { Store.cmd("presetApply", { path: preset.path }); pop.close() }
+                    onClicked: { Store.cmd("presetApply", { path: row.preset.path }); pop.close() }
                     Icon {
+                        id: trash
                         anchors { right: parent.right; verticalCenter: parent.verticalCenter }
                         name: "user-trash"; size: 14
                         tip: Store.tr("Remove")
-                        onClicked: Store.cmd("presetDelete", { path: parent.preset.path })
+                        onClicked: Store.cmd("presetDelete", { path: row.preset.path })
                     }
                 }
             }

@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
@@ -23,9 +24,9 @@ Rectangle {
                 name: "view-grid"
                 tip: Store.tr("All photos in the filmstrip (G)")
                 checkable: true
-                checked: s.grid === true
+                checked: fs.s.grid === true
                 enabled: fs.roll.length > 1
-                onClicked: Store.cmd("grid", { on: !s.grid })
+                onClicked: Store.cmd("grid", { on: !fs.s.grid })
             }
             Item { Layout.fillHeight: true }
         }
@@ -95,7 +96,7 @@ Rectangle {
             Layout.preferredWidth: 150
             Layout.alignment: Qt.AlignTop
             model: Store.c.rollFilters
-            currentIndex: s.rollFilter || 0
+            currentIndex: fs.s.rollFilter || 0
             Accessible.name: Store.tr("Filter photos")
             ToolTip.visible: hovered; ToolTip.text: Store.tr("Show only some photos: by stars or colour label"); ToolTip.delay: 700
             onActivated: (i) => Store.cmd("rollFilter", { f: i })

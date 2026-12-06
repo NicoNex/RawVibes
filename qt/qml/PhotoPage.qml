@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
@@ -10,22 +11,23 @@ ColumnLayout {
     readonly property var s: Store.s
     readonly property var dev: s.develop || ({ detail: {} })
     // The camera's as-shot white balance: Kelvin, tint.
-    readonly property var ws: dev.asShot || [5500, 0]
+    readonly property var ws: page.dev.asShot || [5500, 0]
     readonly property var kelvins: Store.c.kelvinRange || [2000, 12000]
-    readonly property bool raw: s.raw === true
+    readonly property bool raw: page.s.raw === true
     spacing: 4
 
     component Detail: ValueSlider {
         property string key
-        value: dev.detail[key] || 0
-        neutral: Store.c.detailDefaults && Store.c.detailDefaults[key] !== undefined ? Store.c.detailDefaults[key] : 0
-        onMoved: (v) => Store.cmd("detail", { key: key, v: v })
+        id: detail
+        value: page.dev.detail[detail.key] || 0
+        neutral: Store.c.detailDefaults && Store.c.detailDefaults[detail.key] !== undefined ? Store.c.detailDefaults[detail.key] : 0
+        onMoved: (v) => Store.cmd("detail", { key: detail.key, v: v })
     }
     component Dev: Section {
-        enabled: page.raw
-        ToolTip.visible: !page.raw && devHover.hovered
+        // Not `enabled`: a disabled item gets no hover, so the tooltip would never show.
+        available: page.raw
+        ToolTip.visible: !page.raw && hovered
         ToolTip.text: Store.tr("RAW development: open a RAW file to use it")
-        HoverHandler { id: devHover }
     }
 
     Section {
@@ -33,24 +35,24 @@ ColumnLayout {
         Choice {
             Layout.fillWidth: true
             model: Store.c.profileNames
-            currentIndex: s.profileIndex || 0
+            currentIndex: page.s.profileIndex || 0
             Accessible.name: Store.tr("Input profile")
             onActivated: (i) => Store.cmd("profile", { profile: Store.c.profiles[i].key })
         }
-        Caption { text: s.profileHint || "" }
+        Caption { text: page.s.profileHint || "" }
     }
     Section {
         title: Store.tr("HDR")
         Switch2 {
             title: Store.tr("HDR preview")
             subtitle: Store.tr("On an HDR screen, the brighter highlights the HDR exports carry")
-            checked: s.hdrPreview === true
+            checked: page.s.hdrPreview === true
             onToggled: (on) => Store.cmd("hdrPreview", { on: on })
         }
         ValueSlider {
             Layout.fillWidth: true
             label: Store.tr("Headroom"); from: 1; to: 3; decimals: 1; neutral: 2
-            value: s.headroom || 2
+            value: page.s.headroom || 2
             onMoved: (v) => Store.cmd("headroom", { v: v })
         }
         Caption { text: Store.tr("Stops above SDR white the highlights of a RAW or log photo reach in the HDR exports (JPEG HDR, JPEG XL, AVIF, PNG HDR). The SDR photo, the grade and the LUT stay as they are.") }
@@ -68,7 +70,7 @@ ColumnLayout {
             Choice {
                 Layout.fillWidth: true
                 model: Store.c.wbPresets
-                currentIndex: dev.wbRow || 0
+                currentIndex: page.dev.wbRow || 0
                 Accessible.name: Store.tr("White balance preset")
                 onActivated: (i) => Store.cmd("wbPreset", { i: i })
             }
@@ -76,26 +78,26 @@ ColumnLayout {
                 name: "color-select"
                 tip: Store.tr("Pick a neutral grey on the photo (Escape cancels)")
                 checkable: true
-                checked: s.picker === true
-                onClicked: Store.cmd("pick", { on: !s.picker })
+                checked: page.s.picker === true
+                onClicked: Store.cmd("pick", { on: !page.s.picker })
             }
         }
         ValueSlider {
             Layout.fillWidth: true
             label: Store.tr("Temperature")
-            from: kelvins[0]; to: kelvins[1]
-            neutral: ws[0]
+            from: page.kelvins[0]; to: page.kelvins[1]
+            neutral: page.ws[0]
             unit: " K"
             track: Theme.temperatureTrack
-            value: dev.kelvin || 5500
+            value: page.dev.kelvin || 5500
             onMoved: (v) => Store.cmd("kelvin", { v: v })
         }
         ValueSlider {
             Layout.fillWidth: true
             label: Store.tr("Tint")
             track: Theme.tintTrack
-            neutral: ws[1]
-            value: dev.tint || 0
+            neutral: page.ws[1]
+            value: page.dev.tint || 0
             onMoved: (v) => Store.cmd("tint", { v: v })
         }
     }
@@ -106,7 +108,7 @@ ColumnLayout {
         ValueSlider {
             Layout.fillWidth: true
             label: Store.tr("Exposure"); from: -3; to: 3; decimals: 2; unit: " EV"
-            value: dev.exposure || 0
+            value: page.dev.exposure || 0
             onMoved: (v) => Store.cmd("rawExposure", { v: v })
         }
     }
@@ -131,12 +133,12 @@ ColumnLayout {
         LensProfile { Layout.fillWidth: true }
         ColumnLayout {
             Layout.fillWidth: true
-            enabled: dev.lensProfile === true
+            enabled: page.dev.lensProfile === true
             Detail { Layout.fillWidth: true; label: Store.tr("Distortion"); key: "lens_dist_amount"; from: 0 }
             Detail { Layout.fillWidth: true; label: Store.tr("Vignetting"); key: "lens_vig_amount"; from: 0 }
             Switch2 {
                 title: Store.tr("Chromatic aberration"); subtitle: Store.tr("The profile's lateral CA correction")
-                checked: dev.lensTca === true
+                checked: page.dev.lensTca === true
                 onToggled: (on) => Store.cmd("lensTca", { on: on })
             }
         }
@@ -150,26 +152,26 @@ ColumnLayout {
         Detail { Layout.fillWidth: true; label: Store.tr("Green fringe"); key: "defringe_green"; from: 0 }
         Switch2 {
             title: Store.tr("Automatic chromatic aberration"); subtitle: Store.tr("Removes red/cyan fringes")
-            checked: dev.caCorrect === true
+            checked: page.dev.caCorrect === true
             onToggled: (on) => Store.cmd("caCorrect", { on: on })
         }
     }
     Section {
         title: Store.tr("Crop")
         eye: "crop"
-        enabled: s.hasPhoto === true && !s.chart
+        enabled: page.s.hasPhoto === true && !page.s.chart
         RowLayout {
             Layout.fillWidth: true
             Choice {
                 Layout.fillWidth: true
                 model: Store.c.ratios
-                currentIndex: s.crop ? s.crop.ratio : 0
+                currentIndex: page.s.crop ? page.s.crop.ratio : 0
                 Accessible.name: Store.tr("Aspect ratio")
                 onActivated: (i) => Store.cmd("cropRatio", { i: i })
             }
             Icon {
                 name: "object-rotate-right"; tip: Store.tr("Swap orientation")
-                enabled: !!(s.crop && s.crop.swappable)
+                enabled: !!(page.s.crop && page.s.crop.swappable)
                 onClicked: Store.cmd("cropSwap")
             }
         }
@@ -178,15 +180,15 @@ ColumnLayout {
             ValueSlider {
                 Layout.fillWidth: true
                 label: Store.tr("Straighten"); from: -45; to: 45; decimals: 1; unit: "°"
-                value: s.crop ? s.crop.angle : 0
+                value: page.s.crop ? page.s.crop.angle : 0
                 onMoved: (v) => Store.cmd("cropAngle", { v: v })
             }
             Icon {
                 name: "object-flip-vertical"
                 tip: Store.tr("Straighten along a line: drag over a horizon or an edge")
                 checkable: true
-                checked: !!(s.crop && s.crop.levelling)
-                onClicked: Store.cmd("level", { on: !(s.crop && s.crop.levelling) })
+                checked: !!(page.s.crop && page.s.crop.levelling)
+                onClicked: Store.cmd("level", { on: !(page.s.crop && page.s.crop.levelling) })
             }
         }
         RowLayout {
@@ -195,9 +197,9 @@ ColumnLayout {
                 Layout.fillWidth: true
                 text: Store.tr("Edit crop")
                 checkable: true
-                checked: !!(s.crop && s.crop.editing)
+                checked: !!(page.s.crop && page.s.crop.editing)
                 tip: Store.tr("Edit crop (R)")
-                onClicked: Store.cmd("cropEdit", { on: !(s.crop && s.crop.editing) })
+                onClicked: Store.cmd("cropEdit", { on: !(page.s.crop && page.s.crop.editing) })
             }
             Btn { text: Store.tr("Reset"); flat: true; onClicked: Store.cmd("cropReset") }
         }
@@ -210,23 +212,23 @@ ColumnLayout {
         Toggles {
             Layout.fillWidth: true
             model: [Store.tr("Classic"), Store.tr("AI")]
-            current: dev.nrAi ? 1 : 0
+            current: page.dev.nrAi ? 1 : 0
             Accessible.name: Store.tr("Noise reduction method")
             onPicked: (i) => Store.cmd("nrAi", { on: i === 1 })
         }
         RowLayout {
             Layout.fillWidth: true
-            visible: dev.aiBusy === true && dev.nrAi === true
+            visible: page.dev.aiBusy === true && page.dev.nrAi === true
             Label { text: Store.tr("Denoising…"); color: Theme.dim; font.pixelSize: Theme.small }
-            ProgressBar { Layout.fillWidth: true; value: dev.aiFraction || 0 }
+            ProgressBar { Layout.fillWidth: true; value: page.dev.aiFraction || 0 }
             Icon { name: "process-stop"; tip: Store.tr("Stop and use classic noise reduction"); onClicked: Store.cmd("nrAi", { on: false }) }
         }
-        Caption { visible: !!dev.aiMsg; text: dev.aiMsg || ""; color: Theme.accent }
-        Detail { Layout.fillWidth: true; visible: dev.nrAi === true; label: Store.tr("Strength"); key: "nr_ai_strength"; from: 0 }
-        Detail { Layout.fillWidth: true; visible: dev.nrAi !== true; label: Store.tr("Luminance"); key: "nr_luma"; from: 0 }
+        Caption { visible: !!page.dev.aiMsg; text: page.dev.aiMsg || ""; color: Theme.accent }
+        Detail { Layout.fillWidth: true; visible: page.dev.nrAi === true; label: Store.tr("Strength"); key: "nr_ai_strength"; from: 0 }
+        Detail { Layout.fillWidth: true; visible: page.dev.nrAi !== true; label: Store.tr("Luminance"); key: "nr_luma"; from: 0 }
         Detail {
-            Layout.fillWidth: true; visible: dev.nrAi !== true; label: Store.tr("Detail"); key: "nr_detail"; from: 0
-            enabled: (dev.detail.nr_luma || 0) > 0
+            Layout.fillWidth: true; visible: page.dev.nrAi !== true; label: Store.tr("Detail"); key: "nr_detail"; from: 0
+            enabled: (page.dev.detail.nr_luma || 0) > 0
         }
         Detail { Layout.fillWidth: true; label: Store.tr("Chrominance"); key: "nr_chroma"; from: 0 }
     }
@@ -249,9 +251,10 @@ ColumnLayout {
             model: [["vignette", Store.tr("Amount")], ["vignette_mid", Store.tr("Midpoint")],
                     ["vignette_round", Store.tr("Roundness")], ["vignette_feather", Store.tr("Feather")]]
             ValueSlider {
+                required property var modelData
                 Layout.fillWidth: true
                 label: modelData[1]
-                value: s.params ? s.params[modelData[0]] : 0
+                value: page.s.params ? page.s.params[modelData[0]] : 0
                 onMoved: (v) => Store.cmd("set", { key: modelData[0], v: v })
             }
         }

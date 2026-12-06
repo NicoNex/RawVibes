@@ -37,7 +37,8 @@ MouseArea {
         Store.cmd("zoom", { cmd: "pan", dx: d.dx, dy: d.dy, button: e.buttons & Qt.MiddleButton ? 2 : 1 })
     }
     onClicked: (e) => {
-        if (travelled > 4) return
+        // The middle button only pans: its click picks no grey.
+        if (travelled > 4 || e.button !== Qt.LeftButton) return
         const p = at(e)
         Store.cmd("canvasClick", { x: p.x, y: p.y })
     }

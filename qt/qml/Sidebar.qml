@@ -1,5 +1,6 @@
+pragma ComponentBehavior: Bound
 import QtQuick
-import QtQuick.Controls
+import QtQuick.Controls.Basic
 import QtQuick.Controls.impl
 import QtQuick.Layouts
 import RawVibes
@@ -16,11 +17,14 @@ ColumnLayout {
         id: tabs
         Layout.fillWidth: true
         readonly property var keys: ["photo", "grade", "meta", "lab"]
-        currentIndex: Math.max(0, keys.indexOf(s.tab))
+        currentIndex: Math.max(0, keys.indexOf(side.s.tab))
         background: Rectangle { color: Theme.panel; Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Theme.line } }
         Repeater {
             model: [[Store.tr("Photo"), "camera-shutter"], [Store.tr("Grade"), "rawvibes-grade"], [Store.tr("Metadata"), "tag-outline"], [Store.tr("LUT Lab"), "rawvibes-lut"]]
             TabButton {
+                id: tab
+                required property var modelData
+                required property int index
                 text: modelData[0]
                 onClicked: Store.cmd("tab", { tab: tabs.keys[index] })
                 icon.source: "qrc:/icons/" + modelData[1] + "-symbolic.svg"
@@ -30,12 +34,12 @@ ColumnLayout {
                 font.pixelSize: Theme.small
                 ToolTip.visible: hovered; ToolTip.text: modelData[0] + " (Alt+" + (index + 1) + ")"; ToolTip.delay: 800
                 contentItem: IconLabel {
-                    icon: parent.icon; text: parent.text; display: parent.display; spacing: 2
-                    color: parent.checked ? Theme.text : Theme.dim; font: parent.font
+                    icon: tab.icon; text: tab.text; display: tab.display; spacing: 2
+                    color: tab.checked ? Theme.text : Theme.dim; font: tab.font
                 }
                 background: Rectangle {
-                    color: parent.hovered ? Theme.raised : "transparent"
-                    Rectangle { visible: parent.parent.checked; anchors.bottom: parent.bottom; width: parent.width; height: 2; color: Theme.accent }
+                    color: tab.hovered ? Theme.raised : "transparent"
+                    Rectangle { visible: tab.checked; anchors.bottom: parent.bottom; width: parent.width; height: 2; color: Theme.accent }
                 }
             }
         }
@@ -46,7 +50,7 @@ ColumnLayout {
         Layout.fillWidth: true
         Layout.margins: 12
         Layout.bottomMargin: 0
-        visible: side.pinned && s.tab !== "lab" && !(s.browsing && s.tab === "grade")
+        visible: side.pinned && side.s.tab !== "lab" && !(side.s.browsing && side.s.tab === "grade")
         RowLayout {
             Layout.fillWidth: true
             Heading { text: Store.tr("Scopes"); Layout.fillWidth: true }
@@ -61,14 +65,14 @@ ColumnLayout {
         Layout.fillWidth: true
         Layout.fillHeight: true
         Layout.margins: 12
-        visible: s.browsing === true && s.tab === "grade"
+        visible: side.s.browsing === true && side.s.tab === "grade"
     }
 
     ScrollView {
         id: scroll
         Layout.fillWidth: true
         Layout.fillHeight: true
-        visible: !(s.browsing === true && s.tab === "grade")
+        visible: !(side.s.browsing === true && side.s.tab === "grade")
         contentWidth: availableWidth
         clip: true
         ColumnLayout {
@@ -76,28 +80,28 @@ ColumnLayout {
             x: pinnedScopes.Layout.margins
             width: scroll.availableWidth - 2 * x
             spacing: 6
-            WheelScroll { flick: scroll.contentItem }
+            WheelScroll { flick: scroll.contentItem as Flickable }
             // With the spacing, the pinned scopes' top margin below the tabs.
-            Item { height: pinnedScopes.Layout.margins - parent.spacing }
+            Item { Layout.preferredHeight: pinnedScopes.Layout.margins - parent.spacing }
             ColumnLayout {
                 id: looseScopes
                 Layout.fillWidth: true
-                visible: !side.pinned && s.tab !== "lab"
+                visible: !side.pinned && side.s.tab !== "lab"
                 RowLayout {
                     Layout.fillWidth: true
                     Heading { text: Store.tr("Scopes"); Layout.fillWidth: true }
                     Icon { name: "view-pin"; tip: Store.tr("Keep scopes in view while scrolling"); checkable: true; checked: side.pinned; onClicked: side.pinToggled() }
                 }
             }
-            PhotoPage { Layout.fillWidth: true; visible: s.tab === "photo" }
-            GradePage { Layout.fillWidth: true; visible: s.tab === "grade" }
-            MetaPage { Layout.fillWidth: true; visible: s.tab === "meta" }
-            LabPage { Layout.fillWidth: true; visible: s.tab === "lab" }
+            PhotoPage { Layout.fillWidth: true; visible: side.s.tab === "photo" }
+            GradePage { Layout.fillWidth: true; visible: side.s.tab === "grade" }
+            MetaPage { Layout.fillWidth: true; visible: side.s.tab === "meta" }
+            LabPage { Layout.fillWidth: true; visible: side.s.tab === "lab" }
             Btn {
                 Layout.alignment: Qt.AlignHCenter
                 Layout.topMargin: 6
                 Layout.bottomMargin: 18
-                visible: s.tab === "photo" || s.tab === "grade"
+                visible: side.s.tab === "photo" || side.s.tab === "grade"
                 text: Store.tr("Reset all")
                 flat: true
                 onClicked: Store.cmd("resetAll")

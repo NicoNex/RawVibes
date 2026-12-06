@@ -6,12 +6,13 @@ import RawVibes
 
 // LUT Lab: the combined LUT on the photo.
 Rectangle {
+    id: lc
     readonly property var s: Store.s
     color: Theme.canvas
     Image {
         id: preview
         anchors { fill: parent; margins: 24 }
-        visible: (s.lab || []).length > 0 && s.hasSource
+        visible: (lc.s.lab || []).length > 0 && lc.s.hasSource
         source: Store.img("lab")
         fillMode: Image.PreserveAspectFit
         cache: false
@@ -20,7 +21,7 @@ Rectangle {
     }
     ColumnLayout {
         anchors.centerIn: parent
-        visible: (s.lab || []).length === 0 || !s.hasSource
+        visible: (lc.s.lab || []).length === 0 || !lc.s.hasSource
         width: Math.min(460, parent.width - 2 * preview.anchors.margins)
         spacing: 10
         IconImage { Layout.alignment: Qt.AlignHCenter; source: "qrc:/icons/rawvibes-lut-symbolic.svg"; sourceSize: Qt.size(64, 64); color: Theme.faint }

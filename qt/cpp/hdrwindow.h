@@ -15,10 +15,10 @@ class RvHdrWindow : public QQuickWindow {
     Q_OBJECT
     // The swapchain really is HDR (an SDR screen gets an SDR one), and what 1.0 means on it,
     // in units of SDR white: scene-referred scRGB is 80 nits, display-referred (macOS EDR) is SDR white.
-    Q_PROPERTY(bool hdr READ hdr NOTIFY hdrChanged)
-    Q_PROPERTY(double white READ white NOTIFY hdrChanged)
+    Q_PROPERTY(bool hdr READ hdr NOTIFY hdrChanged FINAL)
+    Q_PROPERTY(double white READ white NOTIFY hdrChanged FINAL)
     // HDR10 (Rec.2020 PQ, `white` in cd/m²) rather than scRGB (`white` a multiplier).
-    Q_PROPERTY(bool pq READ pq NOTIFY hdrChanged)
+    Q_PROPERTY(bool pq READ pq NOTIFY hdrChanged FINAL)
 public:
     explicit RvHdrWindow(QWindow *parent = nullptr) : QQuickWindow(parent) {
         // Read by the Qt Quick renderer when it creates the swapchain. HDR10 is what Vulkan drivers on

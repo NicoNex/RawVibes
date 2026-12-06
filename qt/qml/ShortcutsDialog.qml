@@ -1,5 +1,6 @@
+pragma ComponentBehavior: Bound
 import QtQuick
-import QtQuick.Controls
+import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import RawVibes
 
@@ -18,12 +19,13 @@ DialogShell {
         WheelScroll {}
         model: dlg.table.length
         delegate: RowLayout {
+            id: entry
             required property int index
             width: ListView.view.width
             height: 30
-            Label { text: dlg.table[index].label; color: Theme.text; Layout.fillWidth: true }
+            Label { text: dlg.table[entry.index].label; color: Theme.text; Layout.fillWidth: true }
             Label {
-                text: dlg.table[index].shown
+                text: dlg.table[entry.index].shown
                 color: Theme.text; font.pixelSize: Theme.small; font.weight: Font.DemiBold
                 padding: 3; leftPadding: 8; rightPadding: 8
                 background: Rectangle { color: Theme.raised; radius: 4; border.color: Theme.line }

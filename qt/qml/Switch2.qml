@@ -1,5 +1,5 @@
 import QtQuick
-import QtQuick.Controls
+import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import RawVibes
 
@@ -27,7 +27,9 @@ RowLayout {
         id: sw
         checked: r.checked
         Accessible.name: r.title
-        onToggled: r.toggled(checked)
+        // A toggle sets `checked` itself; if the backend ignores it, r.checked never changes and the binding never re-runs.
+        onToggled: { r.toggled(checked); resync.restart() }
+        Timer { id: resync; interval: 300; onTriggered: sw.checked = Qt.binding(() => r.checked) }
         indicator: Rectangle {
             implicitWidth: 34; implicitHeight: 18; radius: height / 2
             x: sw.leftPadding; y: sw.height / 2 - height / 2

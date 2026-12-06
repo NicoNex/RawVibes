@@ -280,7 +280,10 @@ pub fn command(name: &str, a: &Value) -> Option<Msg> {
         "labInput" => Msg::LabInput(typed(a, "profile")?),
         "labBlend" => Msg::LabBlend(typed(a, "blend")?),
         "lookBlend" => Msg::LookBlend(typed(a, "blend")?),
-        "exportLut" => Msg::Export(lut_format(&s(a, "format"))?, u(a, "size"), what(a)?),
+        // Sizes outside 2..=256 would underflow or exhaust memory building the cube.
+        "exportLut" => {
+            Msg::Export(lut_format(&s(a, "format"))?, Some(u(a, "size")).filter(|n| (2..=256).contains(n))?, what(a)?)
+        }
         // Presets
         "presetSave" => Msg::PresetSave,
         "presetApply" => Msg::PresetApply(path(a)?),

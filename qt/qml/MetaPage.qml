@@ -1,5 +1,6 @@
+pragma ComponentBehavior: Bound
 import QtQuick
-import QtQuick.Controls
+import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import RawVibes
 
@@ -7,34 +8,34 @@ import RawVibes
 ColumnLayout {
     id: mp
     readonly property var s: Store.s
-    readonly property var m: s.meta || ({})
-    readonly property var cam: s.camera || ["—", "—", "—", "—", "—"]
-    enabled: s.hasPhoto === true
+    readonly property var m: mp.s.meta || ({})
+    readonly property var cam: mp.s.camera || ["—", "—", "—", "—", "—"]
+    enabled: mp.s.hasPhoto === true
     spacing: 10
 
     component Field: ColumnLayout {
+        id: field
         property string key
         property string title
-        property alias placeholderText: f.placeholderText
         Layout.fillWidth: true
         spacing: 2
-        Label { text: parent.title; color: Theme.dim; font.pixelSize: Theme.small }
+        Label { text: field.title; color: Theme.dim; font.pixelSize: Theme.small }
         TextField {
-            id: f
             Layout.fillWidth: true
-            text: mp.m[parent.key] || ""
-            Accessible.name: parent.title
+            text: mp.m[field.key] || ""
+            Accessible.name: field.title
             // Each keystroke, not on focus out: a click on the filmstrip or closing the window keeps it.
-            onTextEdited: Store.cmd("meta", { field: parent.key, text: text })
+            onTextEdited: Store.cmd("meta", { field: field.key, text: text })
         }
     }
     component Fact: ColumnLayout {
+        id: fact
         property string title
         property string value
         Layout.fillWidth: true
         spacing: 1
-        Label { text: parent.title; color: Theme.dim; font.pixelSize: Theme.small }
-        Label { text: parent.value; color: Theme.text; font.pixelSize: Theme.body; wrapMode: Text.Wrap; Layout.fillWidth: true }
+        Label { text: fact.title; color: Theme.dim; font.pixelSize: Theme.small }
+        Label { text: fact.value; color: Theme.text; font.pixelSize: Theme.body; wrapMode: Text.Wrap; Layout.fillWidth: true }
     }
     component Group: Heading { Layout.topMargin: 6 }
 
@@ -72,12 +73,14 @@ ColumnLayout {
         Repeater {
             model: (mp.m.keywords || []).length
             Btn {
+                id: chip
+                required property int index
                 readonly property string word: mp.m.keywords[index]
                 text: word + "  ✕"
                 flat: true
                 tip: Store.tr("Remove “{}”").replace("{}", word)
                 onClicked: Store.cmd("meta", { field: "keywords", text: mp.m.keywords.filter(w => w !== word).join(", ") })
-                background: Rectangle { radius: height / 2; color: parent.hovered ? Theme.line : Theme.raised }
+                background: Rectangle { radius: height / 2; color: chip.hovered ? Theme.line : Theme.raised }
             }
         }
     }
@@ -93,11 +96,11 @@ ColumnLayout {
     Group { text: Store.tr("Rights") }
     Field {
         key: "creator"
-        title: m.creatorDefault ? Store.tr("{} (empty: {})").replace("{}", Store.tr("Creator")).replace("{}", m.creatorDefault) : Store.tr("Creator")
+        title: mp.m.creatorDefault ? Store.tr("{} (empty: {})").replace("{}", Store.tr("Creator")).replace("{}", mp.m.creatorDefault) : Store.tr("Creator")
     }
     Field {
         key: "copyright"
-        title: m.copyrightDefault ? Store.tr("{} (empty: {})").replace("{}", Store.tr("Copyright")).replace("{}", m.copyrightDefault) : Store.tr("Copyright")
+        title: mp.m.copyrightDefault ? Store.tr("{} (empty: {})").replace("{}", Store.tr("Copyright")).replace("{}", mp.m.copyrightDefault) : Store.tr("Copyright")
     }
 
     Group { text: Store.tr("Location") }
@@ -111,7 +114,7 @@ ColumnLayout {
         wrapMode: Text.Wrap
         color: Theme.dim; font.pixelSize: Theme.caption
         linkColor: Theme.accent
-        text: s.policyNote
+        text: mp.s.policyNote
         onLinkActivated: Store.prefsRequested()
     }
 }

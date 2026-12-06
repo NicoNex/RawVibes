@@ -1,5 +1,5 @@
+pragma ComponentBehavior: Bound
 import QtQuick
-import QtQuick.Controls
 import QtQuick.Layouts
 import RawVibes
 
@@ -7,7 +7,7 @@ import RawVibes
 ColumnLayout {
     id: lk
     readonly property var s: Store.s
-    readonly property var looks: s.looks || []
+    readonly property var looks: lk.s.looks || []
     property bool docked: false
     spacing: 8
     Caption {
@@ -19,14 +19,14 @@ ColumnLayout {
     // How looks combine: shown with two or more, and while Mix is on so it can be switched back.
     ColumnLayout {
         Layout.fillWidth: true
-        visible: lk.looks.length > 1 || s.lookBlend === "Mix"
+        visible: lk.looks.length > 1 || lk.s.lookBlend === "Mix"
         Toggles {
             Layout.fillWidth: true
             model: [Store.tr("Chain"), Store.tr("Mix")]
-            current: s.lookBlend === "Mix" ? 1 : 0
+            current: lk.s.lookBlend === "Mix" ? 1 : 0
             onPicked: (i) => Store.cmd("lookBlend", { blend: i === 1 ? "Mix" : "Chain" })
         }
-        Caption { text: (Store.c.blendHint || ["", ""])[s.lookBlend === "Mix" ? 1 : 0] }
+        Caption { text: (Store.c.blendHint || ["", ""])[lk.s.lookBlend === "Mix" ? 1 : 0] }
     }
     // By count: rows live as long as the stack keeps its length, so a slider is never rebuilt under the pointer.
     Repeater {
@@ -37,7 +37,7 @@ ColumnLayout {
             row: index
             count: lk.looks.length
             which: "look"
-            flash: s.flashLook === index
+            flash: lk.s.flashLook === index
         }
     }
     RowLayout {
@@ -48,9 +48,9 @@ ColumnLayout {
             icon.source: "qrc:/icons/view-grid-symbolic.svg"
             icon.color: Theme.text
             checkable: true
-            checked: s.browsing === true
+            checked: lk.s.browsing === true
             tip: Store.tr("Browse the LUT library on this photo (B)")
-            onClicked: Store.cmd("browse", { on: !s.browsing })
+            onClicked: Store.cmd("browse", { on: !lk.s.browsing })
         }
         Icon { name: "document-open"; tip: Store.tr("Add a LUT from a file"); onClicked: Store.cmd("layerAdd", { which: "look", kind: "file" }) }
     }

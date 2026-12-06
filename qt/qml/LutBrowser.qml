@@ -1,5 +1,6 @@
+pragma ComponentBehavior: Bound
 import QtQuick
-import QtQuick.Controls
+import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import RawVibes
 
@@ -8,7 +9,9 @@ import RawVibes
 ColumnLayout {
     id: br
     readonly property var s: Store.s
-    readonly property var cards: s.gallery || []
+    // Through a string, so a publish that leaves the gallery alone (a hover publishes) rebuilds neither the filter nor the cards.
+    readonly property string cardsKey: JSON.stringify(br.s.gallery || [])
+    readonly property var cards: JSON.parse(cardsKey)
     spacing: 8
 
     RowLayout {
@@ -20,17 +23,16 @@ ColumnLayout {
         Icon {
             name: "applications-science"
             tip: Store.tr("Open the selected LUT in LUT Lab (to convert or combine it)")
-            enabled: s.selected !== null && s.selected !== undefined
+            enabled: br.s.selected !== null && br.s.selected !== undefined
             onClicked: Store.cmd("openInLab")
         }
     }
     Label {
         Layout.fillWidth: true
-        text: s.lutFolder ? s.lutFolder.split(/[\\/]/).pop() : Store.tr("No folder")
+        text: br.s.lutFolder ? br.s.lutFolder.split(/[\\/]/).pop() : Store.tr("No folder")
         color: Theme.dim; font.pixelSize: Theme.small; elide: Text.ElideMiddle
     }
     TextField {
-        id: search
         Layout.fillWidth: true
         placeholderText: Store.tr("Search LUTs")
         onTextChanged: Store.cmd("search", { text: text })
@@ -39,11 +41,11 @@ ColumnLayout {
     }
     Choice {
         Layout.fillWidth: true
-        visible: (s.groups || []).length > 2
+        visible: (br.s.groups || []).length > 2
         // Rebuilt only when the folders change, not on every publish (a hover publishes).
-        readonly property string groupsKey: (s.groups || []).join("\n")
+        readonly property string groupsKey: (br.s.groups || []).join("\n")
         model: groupsKey.split("\n")
-        currentIndex: s.groupIndex || 0
+        currentIndex: br.s.groupIndex || 0
         Accessible.name: Store.tr("Subfolder")
         onActivated: (i) => Store.cmd("group", { i: i })
     }
@@ -87,8 +89,8 @@ ColumnLayout {
             required property int index
             readonly property var card: Object.assign({ i: grid.shown[index] }, br.cards[grid.shown[index]] || {})
             width: grid.cellWidth; height: grid.cellHeight
-            readonly property bool selected: s.selected === card.i
-            readonly property bool previewed: s.candidate === card.i
+            readonly property bool selected: br.s.selected === cell.card.i
+            readonly property bool previewed: br.s.candidate === cell.card.i
             Rectangle {
                 anchors { fill: parent; margins: 4 }
                 radius: Theme.radius
@@ -101,29 +103,29 @@ ColumnLayout {
                     Image {
                         Layout.fillWidth: true
                         Layout.fillHeight: true
-                        source: Store.img("thumb/" + card.i)
+                        source: Store.img("thumb/" + cell.card.i)
                         fillMode: Image.PreserveAspectCrop
                         cache: false
                         clip: true
                         retainWhileLoading: true
-                        Rectangle { anchors.fill: parent; color: Theme.canvas; visible: !Store.gen("thumb/" + card.i); z: -1 }
+                        Rectangle { anchors.fill: parent; color: Theme.canvas; visible: !Store.gen("thumb/" + cell.card.i); z: -1 }
                         Label {
                             anchors { top: parent.top; right: parent.right; margins: 4 }
-                            text: card.badge
+                            text: cell.card.badge
                             color: Theme.text; font.pixelSize: Theme.tiny; font.weight: Font.Bold
                             padding: 2; leftPadding: 4; rightPadding: 4
                             background: Rectangle { color: "#b0000000"; radius: 3 }
                         }
                     }
-                    Label { Layout.fillWidth: true; text: card.title; color: Theme.text; font.pixelSize: Theme.small; elide: Text.ElideRight }
+                    Label { Layout.fillWidth: true; text: cell.card.title; color: Theme.text; font.pixelSize: Theme.small; elide: Text.ElideRight }
                 }
-                HoverHandler { id: hover; onHoveredChanged: if (hovered) Store.cmd("hover", { i: card.i }) }
+                HoverHandler { id: hover; onHoveredChanged: if (hovered) Store.cmd("hover", { i: cell.card.i }) }
                 TapHandler {
-                    onTapped: { grid.currentIndex = cell.index; Store.cmd("selectLut", { i: card.i }) }
-                    onDoubleTapped: Store.cmd("commit", { i: card.i })
+                    onTapped: { grid.currentIndex = cell.index; Store.cmd("selectLut", { i: cell.card.i }) }
+                    onDoubleTapped: Store.cmd("commit", { i: cell.card.i })
                 }
                 ToolTip.visible: hover.hovered
-                ToolTip.text: card.tip
+                ToolTip.text: cell.card.tip
                 ToolTip.delay: 900
             }
         }
@@ -137,9 +139,9 @@ ColumnLayout {
         id: dockScroll
         Layout.fillWidth: true
         Layout.preferredHeight: Math.min(320, docked.implicitHeight)
-        visible: (s.looks || []).length > 0
+        visible: (br.s.looks || []).length > 0
         clip: true
         contentWidth: availableWidth
-        Looks { id: docked; width: dockScroll.availableWidth; docked: true; WheelScroll { flick: dockScroll.contentItem } }
+        Looks { id: docked; width: dockScroll.availableWidth; docked: true; WheelScroll { flick: dockScroll.contentItem as Flickable } }
     }
 }

@@ -4,6 +4,7 @@
 // `lightsInset` (the zoom button's right edge) and `lightsEdge` (the close button's left one, the header's
 // margin on the right too), so the header fits them on any macOS.
 #include <AppKit/AppKit.h>
+#include <QtCore/QPointer>
 #include <QtCore/QVariant>
 #include <QtGui/QWindow>
 
@@ -14,17 +15,18 @@ void rv_unified_titlebar(QWindow *window) {
     ns.toolbarStyle = NSWindowToolbarStyleUnified;
     // The header shows the title, centred: the window keeps it for the Window menu and Mission Control.
     ns.titleVisibility = NSWindowTitleHidden;
-    // Once AppKit has laid the title bar out.
+    // Once AppKit has laid the title bar out; the window may be gone by then.
+    QPointer<QWindow> guard(window);
     dispatch_async(dispatch_get_main_queue(), ^{
         NSButton *close = [ns standardWindowButton:NSWindowCloseButton];
         NSButton *zoom = [ns standardWindowButton:NSWindowZoomButton];
         NSView *frame = ns.contentView.superview;
-        if (!close || !zoom || !frame) return;
+        if (!guard || !close || !zoom || !frame) return;
         const NSRect c = [close convertRect:close.bounds toView:frame];
         const NSRect z = [zoom convertRect:zoom.bounds toView:frame];
         const CGFloat depth = frame.isFlipped ? NSMidY(c) : NSHeight(frame.bounds) - NSMidY(c);
-        window->setProperty("lightsBand", QVariant(qRound(2 * depth)));
-        window->setProperty("lightsInset", QVariant(qRound(NSMaxX(z))));
-        window->setProperty("lightsEdge", QVariant(qRound(NSMinX(c))));
+        guard->setProperty("lightsBand", QVariant(qRound(2 * depth)));
+        guard->setProperty("lightsInset", QVariant(qRound(NSMaxX(z))));
+        guard->setProperty("lightsEdge", QVariant(qRound(NSMinX(c))));
     });
 }

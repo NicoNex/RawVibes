@@ -14,6 +14,10 @@ macro_rules! gettext {
 
 /// The interface's translation of `msgid`, or `msgid` itself.
 pub fn gettext(msgid: &str) -> String {
+    // gettext("") is the catalogue's header, not an empty string.
+    if msgid.is_empty() {
+        return String::new();
+    }
     let Ok(id) = CString::new(msgid) else { return msgid.to_owned() };
     // SAFETY: gettext returns a NUL-terminated static translation, or `id`, which outlives the copy.
     unsafe { CStr::from_ptr(gettext_sys::gettext(id.as_ptr())) }.to_string_lossy().into_owned()

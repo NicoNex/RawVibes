@@ -26,49 +26,49 @@ DialogShell {
             Layout.fillWidth: true
             columns: 2
             columnSpacing: 12; rowSpacing: 10
-            enabled: e.busy !== true
+            enabled: dlg.e.busy !== true
             Label { text: Store.tr("Format"); color: Theme.dim }
             Choice {
                 Layout.fillWidth: true
                 model: Store.c.formatNames
                 currentIndex: dlg.fi
-                onActivated: (i) => dlg.settings(dlg.formats[i].tag, e.quality, e.all)
+                onActivated: (i) => dlg.settings(dlg.formats[i].tag, dlg.e.quality, dlg.e.all)
             }
             Label { text: Store.tr("Quality"); color: Theme.dim; visible: dlg.fmt.lossy === true }
             SpinBox {
                 visible: dlg.fmt.lossy === true
                 from: 1; to: 100; editable: true
-                value: e.quality || 90
-                onValueModified: dlg.settings(e.format, value, e.all)
+                value: dlg.e.quality || 90
+                onValueModified: dlg.settings(dlg.e.format, value, dlg.e.all)
             }
             Label { text: Store.tr("HDR headroom"); color: Theme.dim; visible: dlg.fmt.hdr === true }
-            Label { text: e.headroom || ""; color: Theme.text; visible: dlg.fmt.hdr === true; wrapMode: Text.Wrap; Layout.fillWidth: true }
+            Label { text: dlg.e.headroom || ""; color: Theme.text; visible: dlg.fmt.hdr === true; wrapMode: Text.Wrap; Layout.fillWidth: true }
             Label { text: Store.tr("Size"); color: Theme.dim }
-            Label { text: e.size || ""; color: Theme.text; font.features: { "tnum": 1 } }
+            Label { text: dlg.e.size || ""; color: Theme.text; font.features: { "tnum": 1 } }
             Label { text: Store.tr("File size"); color: Theme.dim }
-            Label { text: e.estimate || "…"; color: Theme.text; font.features: { "tnum": 1 } }
+            Label { text: dlg.e.estimate || "…"; color: Theme.text; font.features: { "tnum": 1 } }
         }
         Switch2 {
-            visible: (e.roll || 0) > 1
-            enabled: e.busy !== true
+            visible: (dlg.e.roll || 0) > 1
+            enabled: dlg.e.busy !== true
             title: Store.tr("All photos in the filmstrip")
-            subtitle: e.allSubtitle || ""
-            checked: e.all === true
-            onToggled: (on) => dlg.settings(e.format, e.quality, on)
+            subtitle: dlg.e.allSubtitle || ""
+            checked: dlg.e.all === true
+            onToggled: (on) => dlg.settings(dlg.e.format, dlg.e.quality, on)
         }
         ColumnLayout {
             Layout.fillWidth: true
-            visible: e.busy === true
-            Label { text: e.step || (e.progress > 0.95 ? Store.tr("Saving…") : Store.tr("Developing…")); color: Theme.dim; font.pixelSize: Theme.small }
-            ProgressBar { Layout.fillWidth: true; value: e.progress || 0 }
+            visible: dlg.e.busy === true
+            Label { text: dlg.e.step || (dlg.e.progress > 0.95 ? Store.tr("Saving…") : Store.tr("Developing…")); color: Theme.dim; font.pixelSize: Theme.small }
+            ProgressBar { Layout.fillWidth: true; value: dlg.e.progress || 0 }
         }
         RowLayout {
             Layout.fillWidth: true
             Item { Layout.fillWidth: true }
-            Btn { text: Store.tr("Cancel"); flat: true; visible: e.busy !== true; onClicked: dlg.reject() }
+            Btn { text: Store.tr("Cancel"); flat: true; visible: dlg.e.busy !== true; onClicked: dlg.reject() }
             Btn {
-                text: e.busy === true ? Store.tr("Stop") : Store.tr("Export…")
-                highlighted: e.busy !== true
+                text: dlg.e.busy === true ? Store.tr("Stop") : Store.tr("Export…")
+                highlighted: dlg.e.busy !== true
                 onClicked: Store.cmd("exportGo")
             }
         }

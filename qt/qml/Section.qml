@@ -14,11 +14,16 @@ ColumnLayout {
     property alias header: extra.data
     default property alias content: body.data
     readonly property bool off: eye !== "" && (Store.s.off || []).indexOf(eye) >= 0
+    // False dims and locks header and body but not the section itself: its hover still serves a tooltip saying why.
+    property bool available: true
+    readonly property alias hovered: whole.hovered
     Layout.fillWidth: true
     spacing: 0
+    HoverHandler { id: whole }
 
     Rectangle {
         Layout.fillWidth: true
+        enabled: sec.available
         implicitHeight: 36
         radius: Theme.radius
         color: hover.hovered ? Theme.raised : "transparent"
@@ -54,6 +59,7 @@ ColumnLayout {
     ColumnLayout {
         id: body
         visible: sec.open
+        enabled: sec.available
         opacity: sec.off ? 0.45 : 1
         Layout.fillWidth: true
         Layout.leftMargin: 8

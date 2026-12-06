@@ -269,7 +269,11 @@ impl App {
     /// Exports the batch's photo once it is open, its looks loaded.
     pub(super) fn batch_ready(&mut self) {
         let Some(b) = self.batch.as_mut() else { return };
-        if b.waiting.is_none() || b.waiting != self.path || self.looks_loading || self.camera_pending || self.decoded.is_none()
+        if b.waiting.is_none()
+            || b.waiting != self.path
+            || self.looks_loading
+            || self.camera_pending
+            || self.decoded.is_none()
         {
             return;
         }

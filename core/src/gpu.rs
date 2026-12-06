@@ -1,6 +1,6 @@
 //! GPU engine (wgpu → Vulkan / Metal / DX12, native only) and its worker thread.
 
-use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
@@ -34,6 +34,11 @@ pub struct Gpu {
     no_lut: wgpu::Buffer,
     /// RAW load and develop passes (`raw.wgsl`).
     pub(crate) raw: crate::raw::Pipelines,
+    /// Memory is short (shared with the system, or it ran out once): exports take less, and longer.
+    low_memory: std::cell::Cell<bool>,
+    /// Larger buffers fail as if out of memory.
+    #[cfg(test)]
+    pub(crate) max_test_buffer: std::cell::Cell<u64>,
     pub name: String,
 }
 
@@ -96,9 +101,12 @@ impl Gpu {
         }))
         .map_err(|e| format!("no Vulkan/Metal GPU: {e}"))?;
         let info = adapter.get_info();
+        // Not Apple's: integrated too, but with the memory of a dedicated GPU.
+        let low_memory = info.device_type == wgpu::DeviceType::IntegratedGpu && info.backend != wgpu::Backend::Metal;
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
             label: Some("rawvibes"),
             required_limits: adapter.limits(),
+            memory_hints: if low_memory { wgpu::MemoryHints::MemoryUsage } else { wgpu::MemoryHints::Performance },
             ..Default::default()
         }))
         .map_err(|e| e.to_string())?;
@@ -129,6 +137,9 @@ impl Gpu {
             curves: uniform(CURVES * CURVE_RES * 4),
             no_lut: uniform(16),
             raw: crate::raw::Pipelines::new(&device),
+            low_memory: low_memory.into(),
+            #[cfg(test)]
+            max_test_buffer: u64::MAX.into(),
             name: format!("{} ({:?})", info.name, info.backend),
             device,
             queue,
@@ -662,18 +673,44 @@ struct Ai {
 const SMALL_COPY: u32 = 512;
 
 /// Linear working buffer per export strip, margin included: with its two
-/// scratch buffers and the two detail caches about 1 GB of VRAM.
-// shortcut: the caches never hit across strips; a no-cache develop would allow larger strips (less margin re-developed).
+/// scratch buffers about 600 MB of VRAM.
 const EXPORT_ROWS_BYTES: u64 = 192 << 20;
+/// The same when GPU memory is short.
+const EXPORT_ROWS_BYTES_LOW: u64 = 48 << 20;
+/// The fewest rows a strip has of its own.
+const EXPORT_MIN_ROWS: u32 = 16;
 
 /// The strip budget for `e`: EXPORT_ROWS_BYTES, raised until each strip keeps at least twice the
 /// detail tools' margin as rows of its own. Below that a strip is mostly margin, developed again by
 /// its neighbours: a 6000 px RAW with local contrast (865 px margin) took 10.8 s instead of 0.4 s.
-/// `export_photo` still caps it at the GPU's buffer limits.
-fn export_budget(e: &PhotoExport) -> u64 {
-    let margin = if e.decoded.is_raw() { e.develop.detail.support().ceil() as u64 } else { 0 };
-    let (w, _) = Decoded::fit_size(&e.crop, u32::MAX);
-    EXPORT_ROWS_BYTES.max((w as u64 + 2 * margin) * 16 * (4 * margin + 16))
+/// With `low` memory, less and with fewer rows: slower. `export_photo` still caps it at the GPU's
+/// buffer limits.
+fn export_budget(e: &PhotoExport, low: bool) -> u64 {
+    let margin = export_margin(e);
+    let normal = EXPORT_ROWS_BYTES.max(strip_bytes(e, 2 * margin + EXPORT_MIN_ROWS as u64));
+    if low { EXPORT_ROWS_BYTES_LOW.max(strip_bytes(e, (margin / 2).max(256))).min(normal) } else { normal }
+}
+
+/// What each strip of `e` develops all round for the detail tools (at full resolution, 1 px per px).
+fn export_margin(e: &PhotoExport) -> u64 {
+    if e.decoded.is_raw() { e.develop.detail.support().ceil() as u64 } else { 0 }
+}
+
+/// The linear working buffer of a strip of `rows` rows of `e`, its margin included.
+// shortcut: strips are as wide as the photo; tiles would take less still, if 16 rows ever run out of memory.
+fn strip_bytes(e: &PhotoExport, rows: u64) -> u64 {
+    let (w, margin) = (Decoded::fit_size(&e.crop, u32::MAX).0 as u64, export_margin(e));
+    (w + 2 * margin) * 16 * (rows + 2 * margin)
+}
+
+/// A caught panic is wgpu's for a failed allocation.
+fn out_of_memory(e: &(dyn std::any::Any + Send)) -> bool {
+    panic_text(e).is_some_and(|t| t.contains("Out of Memory"))
+}
+
+/// What a caught panic says.
+fn panic_text(e: &(dyn std::any::Any + Send)) -> Option<&str> {
+    e.downcast_ref::<&str>().copied().or_else(|| e.downcast_ref::<String>().map(String::as_str))
 }
 
 /// Lattice the look LUTs are composed on for export (the preview uses 33³).
@@ -849,25 +886,37 @@ impl Worker {
         }
     }
 
+    /// Frees the previews' working buffers: the next develop makes them again.
+    fn trim(&self) {
+        for p in [&self.raw_fit, &self.view, &self.small_slot].into_iter().flatten() {
+            p.work.take();
+        }
+    }
+
     /// `e`'s crop developed and graded at full resolution, in strips of at
-    /// most `strip_bytes` of linear working buffer; `None` once cancelled.
+    /// most `budget` bytes of linear working buffer, smaller ones each time the
+    /// GPU runs out of memory; `None` once cancelled.
     fn export_photo(
         &mut self,
         gpu: &Gpu,
         e: &PhotoExport,
-        strip_bytes: u64,
+        budget: u64,
         notify: &impl Fn(Done),
     ) -> Result<Option<Exported>, String> {
         let cancelled = || e.cancel.load(Ordering::Relaxed);
         let raw = e.decoded.is_raw();
+        if gpu.low_memory.get() {
+            self.trim();
+        }
         // A RAW exports from the GPU's copy. If that is gone (a GPU job failed) or is another photo
         // (one opened since), the file is read again, apart from what is being edited.
         if let Decoded::Raw { camera, .. } = &e.decoded {
             if !self.raw_camera.as_ref().is_some_and(|l| Arc::ptr_eq(l, camera)) {
+                self.trim(); // two RAWs on the GPU meanwhile
                 let mut other = Worker::default();
                 other.load_raw(gpu, 0, Arc::new(crate::raw::read_raw(&e.source)?))?;
                 other.raw_camera = Some(camera.clone());
-                return other.export_photo(gpu, e, strip_bytes, notify);
+                return other.export_photo(gpu, e, budget, notify);
             }
             self.sync_ca(gpu, e.develop.detail.ca_correct);
         }
@@ -893,40 +942,60 @@ impl Worker {
         let look = (!e.look.layers.is_empty())
             .then(|| gpu.upload_lut(&lab::compose(&e.look, EXPORT_LOOK, &|g| self.bake_cached(gpu, g))));
         let limits = gpu.device.limits();
-        let budget = strip_bytes.min(limits.max_storage_buffer_binding_size).min(limits.max_buffer_size);
-        // Each strip develops the detail tools' margin all round too (at full resolution, 1 px per px).
-        let margin = if raw { e.develop.detail.support().ceil() as u64 } else { 0 };
-        let rows = (budget / ((w as u64 + 2 * margin) * 16)).saturating_sub(2 * margin);
-        let rows = (rows as u32).clamp(16, h.max(16));
-        let mut out = Vec::with_capacity(w as usize * h as usize * 3);
-        let mut gains = Vec::with_capacity(if e.format.hdr() { w as usize * h as usize } else { 0 });
-        let mut slot = None;
-        for y0 in (0..h).step_by(rows as usize) {
-            if cancelled() {
-                return Ok(None);
+        let cap = limits.max_storage_buffer_binding_size.min(limits.max_buffer_size);
+        let rows_in = |budget: u64| {
+            let margin = export_margin(e);
+            let rows = (budget.min(cap) / ((w as u64 + 2 * margin) * 16)).saturating_sub(2 * margin);
+            (rows as u32).clamp(EXPORT_MIN_ROWS, h.max(EXPORT_MIN_ROWS))
+        };
+        let strips = |rows: u32| {
+            let mut out = Vec::with_capacity(w as usize * h as usize * 3);
+            let mut gains = Vec::with_capacity(if e.format.hdr() { w as usize * h as usize } else { 0 });
+            let mut slot = None;
+            for y0 in (0..h).step_by(rows as usize) {
+                if cancelled() {
+                    return Ok(None);
+                }
+                let y1 = (y0 + rows).min(h);
+                let strip = export::strip(&e.crop, h, y0, y1);
+                if raw {
+                    let gpu_raw = self.raw.as_ref().ok_or("the photo is not loaded")?;
+                    gpu.develop_stages(&mut slot, gpu_raw, &strip, w, y1 - y0, &e.develop, e.profile, false)?;
+                } else {
+                    gpu.fits(w as u64 * (y1 - y0) as u64 * 16)?;
+                    gpu.upload_into(
+                        &mut slot,
+                        &e.decoded.encode_region(&strip, w, y1 - y0, e.profile, &Develop::default()),
+                    );
+                }
+                let mut grade = e.grade.clone();
+                grade.params.frame(&strip, &e.crop);
+                if !e.format.hdr() {
+                    grade.params.hdr_stops = 0.0;
+                }
+                gpu.render16(slot.as_ref().expect("developed above"), &grade, look.as_ref(), &mut out, &mut gains);
+                notify(Done::ExportProgress(start + (1.0 - start) * y1 as f32 / h as f32));
             }
-            let y1 = (y0 + rows).min(h);
-            let strip = export::strip(&e.crop, h, y0, y1);
-            if raw {
-                let gpu_raw = self.raw.as_ref().ok_or("the photo is not loaded")?;
-                gpu.develop_into(&mut slot, gpu_raw, &strip, w, y1 - y0, &e.develop, e.profile)?;
+            let headroom = if e.format.hdr() { e.grade.params.hdr_stops } else { 0.0 };
+            Ok(Some(Exported { w, h, rgb: out, gains, headroom }))
+        };
+        let mut rows = rows_in(budget);
+        loop {
+            // wgpu panics when an allocation fails; the device survives it.
+            match catch_unwind(AssertUnwindSafe(|| strips(rows))) {
+                Ok(done) => return done,
+                Err(p) if out_of_memory(&*p) => gpu.recover(),
+                Err(p) => resume_unwind(p),
+            }
+            if !gpu.low_memory.replace(true) {
+                self.trim();
+                rows = rows.min(rows_in(export_budget(e, true)));
+            } else if rows > EXPORT_MIN_ROWS {
+                rows = (rows / 2).max(EXPORT_MIN_ROWS);
             } else {
-                gpu.fits(w as u64 * (y1 - y0) as u64 * 16)?;
-                gpu.upload_into(
-                    &mut slot,
-                    &e.decoded.encode_region(&strip, w, y1 - y0, e.profile, &Develop::default()),
-                );
+                return Err("not enough graphics memory: close other applications and try again".into());
             }
-            let mut grade = e.grade.clone();
-            grade.params.frame(&strip, &e.crop);
-            if !e.format.hdr() {
-                grade.params.hdr_stops = 0.0;
-            }
-            gpu.render16(slot.as_ref().expect("developed above"), &grade, look.as_ref(), &mut out, &mut gains);
-            notify(Done::ExportProgress(start + (1.0 - start) * y1 as f32 / h as f32));
         }
-        let headroom = if e.format.hdr() { e.grade.params.hdr_stops } else { 0.0 };
-        Ok(Some(Exported { w, h, rgb: out, gains, headroom }))
     }
 
     fn handle(&mut self, gpu: &Gpu, job: Job, notify: &impl Fn(Done)) {
@@ -1062,7 +1131,7 @@ impl Worker {
             }
             Job::ExportPhoto(e) => {
                 let cancelled = || e.cancel.load(Ordering::Relaxed);
-                let r = self.export_photo(gpu, &e, export_budget(&e), notify).and_then(|done| match done {
+                let r = self.export_photo(gpu, &e, export_budget(&e, gpu.low_memory.get()), notify).and_then(|done| match done {
                     Some(img) => export::save(&e.path, img, e.format, e.quality, &e.tags, cancelled)
                         .map(|saved| saved.then_some(e.path.clone())),
                     None => Ok(None),
@@ -1135,17 +1204,18 @@ pub fn spawn(notify: impl Fn(Done) + Send + 'static) -> (mpsc::Sender<Job>, std:
                         if failures >= 3 {
                             return notify(Done::Failed("GPU error, restart the application".into()));
                         }
-                        let why = e.downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| e.downcast_ref::<String>().cloned());
                         worker = Worker::default();
                         // The device itself may be lost (Windows resets one that hangs): a new one.
                         // Not there yet (the driver is still resetting): tried again at the next failure.
+                        let low = gpu.low_memory.get() || out_of_memory(&*e);
                         if let Ok(Ok(g)) = catch_unwind(Gpu::new) {
+                            g.low_memory.set(low || g.low_memory.get());
                             gpu = g;
                         }
                         (thumbs_left, ai_left) = (false, false);
                         notify(Done::Failed(format!(
                             "GPU job failed ({}): open the photo again",
-                            why.unwrap_or_else(|| "unknown error".into())
+                            panic_text(&*e).unwrap_or("unknown error")
                         )));
                     }
                 }
@@ -1375,6 +1445,18 @@ mod tests {
         assert_eq!((ew, eh, one.len()), (240, 160, many.len()));
         let worst = one.iter().zip(&many).map(|(a, b)| a.abs_diff(*b)).max().unwrap();
         assert!(worst <= 64, "strip seams differ by {worst}/65535");
+        // Out of memory until the strips are small enough: smaller ones, the same pixels.
+        let least = strip_bytes(&e, EXPORT_MIN_ROWS as u64);
+        gpu.low_memory.set(false);
+        gpu.max_test_buffer.set(least + least / 8);
+        let fitted = worker.export_photo(&gpu, &e, u64::MAX, &notify).unwrap().unwrap().rgb;
+        assert!(gpu.low_memory.get());
+        assert!(one.iter().zip(&fitted).all(|(a, b)| a.abs_diff(*b) <= 64));
+        // Never small enough: an error, and the worker still exports once there is memory again.
+        gpu.max_test_buffer.set(least - 1);
+        assert!(worker.export_photo(&gpu, &e, u64::MAX, &notify).is_err());
+        gpu.max_test_buffer.set(u64::MAX);
+        assert!(worker.export_photo(&gpu, &e, u64::MAX, &notify).unwrap().is_some());
         // HDR: the developed RAW hands its scene to the gain, one per pixel, above 1 (log2 > 0).
         let mut hdr = PhotoExport { format: PhotoFormat::UltraHdr, ..e };
         hdr.grade.params.hdr_stops = 2.0;
@@ -1426,7 +1508,7 @@ mod tests {
             tags: Default::default(),
         };
         eprintln!("margin {}", e.develop.detail.support().ceil());
-        for budget in [EXPORT_ROWS_BYTES, export_budget(&e), 4 * EXPORT_ROWS_BYTES] {
+        for budget in [export_budget(&e, true), EXPORT_ROWS_BYTES, export_budget(&e, false), 4 * EXPORT_ROWS_BYTES] {
             let t = std::time::Instant::now();
             worker.export_photo(&gpu, &e, budget, &notify).unwrap();
             eprintln!("budget {} MB: {:?}", budget >> 20, t.elapsed());

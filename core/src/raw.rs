@@ -740,6 +740,8 @@ pub(crate) fn grid(n: u32) -> (u32, u32) {
 
 impl Gpu {
     pub(crate) fn buffer(&self, bytes: u64, extra: wgpu::BufferUsages) -> wgpu::Buffer {
+        #[cfg(test)]
+        assert!(bytes <= self.max_test_buffer.get(), "wgpu error: Out of Memory");
         self.device.create_buffer(&wgpu::BufferDescriptor {
             label: None,
             size: bytes.max(16),
@@ -990,6 +992,23 @@ impl Gpu {
         dev: &Develop,
         profile: Profile,
     ) -> Result<(), String> {
+        self.develop_stages(slot, raw, r, w, h, dev, profile, true)
+    }
+
+    /// [`Gpu::develop_into`]; without `cache` the slow stages' results are not kept (an export never
+    /// develops the same strip twice), which saves a working buffer for each.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn develop_stages(
+        &self,
+        slot: &mut Option<GpuPhoto>,
+        raw: &GpuRaw,
+        r: &Region,
+        w: u32,
+        h: u32,
+        dev: &Develop,
+        profile: Profile,
+        cache: bool,
+    ) -> Result<(), String> {
         let (sx, sy) = (r.size[0] / w as f32, r.size[1] / h as f32);
         let scale = sx.max(sy);
         // Output pixels per full-resolution pixel; past 100% the tools keep full-resolution radii.
@@ -1087,7 +1106,9 @@ impl Gpu {
             if nr_on {
                 let lin = work.lin.clone();
                 self.denoise(&lin, work.scratch(self), lw, lh, s, d, noise);
-                keep(self, &work.lin, &mut work.after_nr, nr_key);
+                if cache {
+                    keep(self, &work.lin, &mut work.after_nr, nr_key);
+                }
             }
         }
         if from < 2 && haze_on {
@@ -1105,17 +1126,23 @@ impl Gpu {
                 self.airlight(raw, dev, profile);
                 self.dehaze(&lin, work.scratch(self), lw, lh, s, d.dehaze);
             }
-            keep(self, &work.lin, &mut work.after_haze, haze_key);
+            if cache {
+                keep(self, &work.lin, &mut work.after_haze, haze_key);
+            }
         }
         if from < 3 && tones_on {
             let lin = work.lin.clone();
             self.tones(&lin, work.scratch(self), lw, lh, s, d);
-            keep(self, &work.lin, &mut work.after_tones, tones_key);
+            if cache {
+                keep(self, &work.lin, &mut work.after_tones, tones_key);
+            }
         }
         if from < 4 && contrast_on {
             let lin = work.lin.clone();
             self.local_laplacian(&lin, work.scratch(self), lw, lh, s, d.local_contrast);
-            keep(self, &work.lin, &mut work.after_contrast, contrast_key);
+            if cache {
+                keep(self, &work.lin, &mut work.after_contrast, contrast_key);
+            }
         }
         if d.sharpen > 0.0 {
             let lin = work.lin.clone();
@@ -1130,6 +1157,14 @@ impl Gpu {
         let enc = self.raw.batch.take().expect("opened above");
         self.queue.submit([enc.finish()]);
         Ok(())
+    }
+
+    /// Drops what a develop that panicked left half done, and frees the buffers it no longer uses.
+    pub(crate) fn recover(&self) {
+        self.raw.batch.take();
+        self.raw.air_key.take();
+        // A lost device says so again at the next job.
+        let _ = self.device.poll(wgpu::PollType::wait_indefinitely());
     }
 
     fn copy(&self, from: &wgpu::Buffer, to: &wgpu::Buffer) {

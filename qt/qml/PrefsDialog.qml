@@ -45,6 +45,8 @@ DialogShell {
         StackLayout {
             id: pages
             width: parent.width
+            // A StackLayout is as tall as its tallest page: the scroll follows the page shown instead.
+            implicitHeight: children[currentIndex] ? children[currentIndex].implicitHeight : 0
             WheelScroll { flick: prefsScroll.contentItem as Flickable }
             ColumnLayout {
                 spacing: 10

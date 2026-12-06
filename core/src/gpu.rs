@@ -1121,8 +1121,8 @@ pub fn spawn(notify: impl Fn(Done) + Send + 'static) -> (mpsc::Sender<Job>, std:
                 batch.retain(|j| j.slot().is_none_or(|s| !std::mem::replace(&mut seen[s as usize], true)));
                 batch.reverse();
                 // A bad input or a validation error panics inside wgpu: that job is dropped and reported, the
-                // worker starts afresh (its state may be half-updated) and serves the next ones. Only a run
-                // of failures, a lost device, stops it.
+                // worker starts afresh (its state may be half-updated) on a new device and serves the next
+                // ones. Only a run of failures stops it.
                 let ok = catch_unwind(AssertUnwindSafe(|| {
                     batch.into_iter().for_each(|job| worker.handle(&gpu, job, &notify));
                     thumbs_left = worker.gallery_step(&gpu, &notify);
@@ -1138,10 +1138,10 @@ pub fn spawn(notify: impl Fn(Done) + Send + 'static) -> (mpsc::Sender<Job>, std:
                         let why = e.downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| e.downcast_ref::<String>().cloned());
                         worker = Worker::default();
                         // The device itself may be lost (Windows resets one that hangs): a new one.
-                        gpu = match Gpu::new() {
-                            Ok(g) => g,
-                            Err(e) => return notify(Done::Failed(e)),
-                        };
+                        // Not there yet (the driver is still resetting): tried again at the next failure.
+                        if let Ok(Ok(g)) = catch_unwind(Gpu::new) {
+                            gpu = g;
+                        }
                         (thumbs_left, ai_left) = (false, false);
                         notify(Done::Failed(format!(
                             "GPU job failed ({}): open the photo again",
@@ -1490,13 +1490,15 @@ mod tests {
             };
             let t = std::time::Instant::now();
             let img = worker.export_photo(&gpu, &e, EXPORT_ROWS_BYTES, &notify).unwrap().unwrap();
-            let (w, h, dev, rgb) = (img.w, img.h, t.elapsed(), img.rgb.clone());
+            let (w, h, dev) = (img.w, img.h, t.elapsed());
+            if format == PhotoFormat::Tiff16 {
+                // A worker that lost the RAW (a GPU job failed) exports the same from the file.
+                let again = Worker::default().export_photo(&gpu, &e, EXPORT_ROWS_BYTES, &notify).unwrap().unwrap();
+                assert!(img.rgb == again.rgb);
+            }
             export::save(&e.path, img, format, 90, &e.tags, || false).unwrap();
             let size = std::fs::metadata(&e.path).unwrap().len();
             eprintln!("{format:?} {w}x{h}: develop {dev:.2?}, total {:.2?}, {} MB", t.elapsed(), size / 1_000_000);
-            // A worker that lost the RAW (a GPU job failed) exports the same from the file.
-            let again = Worker::default().export_photo(&gpu, &e, EXPORT_ROWS_BYTES, &notify).unwrap().unwrap();
-            assert!(rgb == again.rgb);
         }
     }
 

@@ -5848,6 +5848,8 @@ impl App {
                 if self.exporting.take().is_some() {
                     self.ui.export_photo.set_busy(false);
                 }
+                // Nor does the photo a batch was waiting for.
+                self.batch_stop(sender);
                 self.toast(&gettext!("GPU error: {}", e))
             }
             Done::Graded { width, height, rgba, hdr, scopes: Scopes { histogram, waveform, vectorscope } } => {

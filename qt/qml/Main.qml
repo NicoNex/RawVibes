@@ -126,7 +126,7 @@ ApplicationWindow {
             Marks { visible: win.s.hasPhoto === true }
             Item { Layout.fillWidth: true }
             Icon {
-                name: "magic-wand"
+                name: "camera-photo"
                 tip: Store.tr("As in camera: white balance and exposure as shot")
                 enabled: win.s.raw === true
                 onClicked: Store.cmd("asInCamera")

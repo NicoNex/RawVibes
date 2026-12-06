@@ -7,7 +7,7 @@ import RawVibes
 // Presets: saved grades to apply to any photo.
 Icon {
     id: btn
-    name: "tag-outline"
+    name: "magic-wand"
     tip: Store.tr("Presets")
     onClicked: pop.open()
     Popup {

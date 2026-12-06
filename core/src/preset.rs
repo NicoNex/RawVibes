@@ -118,21 +118,10 @@ pub(crate) fn grade_from(input: Params, curves: Curves) -> Result<Grade, String>
             c.last_mut().expect("validated").1 = c[0].1; // red is one hue at both ends
         }
     }
-    // Only the grading fields come from the file; input and preview state stay neutral.
-    let mut params = Params::default();
-    let p = input;
-    (params.temperature, params.tint, params.exposure, params.contrast) =
-        (p.temperature, p.tint, p.exposure, p.contrast);
-    (params.highlights, params.shadows, params.whites, params.blacks) = (p.highlights, p.shadows, p.whites, p.blacks);
-    (params.saturation, params.vibrance, params.sat_shadows, params.sat_highlights) =
-        (p.saturation, p.vibrance, p.sat_shadows, p.sat_highlights);
-    (params.lift, params.gamma, params.gain, params.offset) = (p.lift, p.gamma, p.gain, p.offset);
-    (params.hue_shift, params.hue_sat, params.hue_lum) = (p.hue_shift, p.hue_sat, p.hue_lum);
-    (params.mixer, params.mono_mix) = (p.mixer, p.mono_mix);
-    params.mixer_mono = if p.mixer_mono > 0.5 { 1.0 } else { 0.0 };
-    params.mixer_free = if p.mixer_free > 0.5 { 1.0 } else { 0.0 };
-    (params.film_sat, params.film_density) = (p.film_sat, p.film_density);
-    (params.match_amount, params.match_ab) = (p.match_amount, p.match_ab);
+    // Only the grading fields come from the file (the others are never read): input and preview state are neutral.
+    let mut params = input;
+    params.mixer_mono = if input.mixer_mono > 0.5 { 1.0 } else { 0.0 };
+    params.mixer_free = if input.mixer_free > 0.5 { 1.0 } else { 0.0 };
     Ok(Grade { params, curves, filters: Vec::new() })
 }
 

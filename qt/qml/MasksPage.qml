@@ -60,6 +60,7 @@ ColumnLayout {
                 : pg.f.armed === "Radial" ? Store.tr("Drag on the photo from the centre out. Shift makes a circle.")
                 : pg.f.armed === "Color" ? Store.tr("Click the colour on the photo.")
                 : pg.f.list.length === 0 ? Store.tr("Edit only a part of the photo: pick a shape and draw it on the photo.")
+                : pg.f.painting && pg.f.brush.follow ? Store.tr("Keep the centre of the brush on what to paint: it stops where the colour changes. Alt erases.")
                 : pg.f.painting ? Store.tr("Paint on the photo. Alt erases, [ and ] change the size, Ctrl+wheel too.") : ""
             text: hint
             visible: hint !== ""
@@ -181,6 +182,16 @@ ColumnLayout {
                     onMoved: (v) => pg.edit({ Detail: [detail.modelData[1], v] })
                 }
             }
+        }
+    }
+    ColumnLayout {
+        Layout.fillWidth: true
+        visible: pg.has
+        spacing: 4
+        PhaseLabel { text: Store.tr("Effects") }
+        Section {
+            title: Store.tr("Film grain")
+            ValueSlider { Layout.fillWidth: true; label: Store.tr("Grain"); from: -100; value: pg.f.grain ?? 0; onMoved: (v) => pg.edit({ Grain: v }) }
         }
     }
 }

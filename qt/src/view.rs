@@ -4,6 +4,7 @@ use rawvibes_core::crop::PRESETS;
 use rawvibes_core::develop::{KELVIN, WB_PRESETS};
 use rawvibes_core::export::PhotoFormat;
 use rawvibes_core::grade::{BAND_HUE_RANGE, BAND_HUES};
+use rawvibes_core::grain::Film;
 use rawvibes_core::lab::{Blend, oklch_to_srgb};
 use rawvibes_core::masks::{Grip, Kind, Mask, Mode, PartField, TINTS, Target};
 use rawvibes_core::meta::{self, Exif, Policy, RawMetadata};
@@ -53,6 +54,7 @@ pub fn constants() -> Value {
             let [r, g, b] = c.map(|v| (v * 255.0).round() as u8);
             format!("#{r:02x}{g:02x}{b:02x}")
         }),
+        "films": std::iter::once(gettext("No grain")).chain(Film::ALL.map(film_name)).chain([gettext("Custom")]).collect::<Vec<_>>(),
         "brushSize": rawvibes_core::masks::Editor::default().brush.size(),
         "qualities": [gettext("Automatic"), gettext("Fast"), gettext("Balanced"), gettext("Best")],
         // Per curve channel: its no-change curve, and whether its ends wrap (hue).
@@ -133,6 +135,7 @@ pub fn state(app: &App) -> Value {
         "grid": app.ui.grid,
         // Grade
         "params": p,
+        "film": Film::index(&app.grade.params),
         "wheels": wheels,
         "band": b,
         "hue": [p.hue_shift[b], p.hue_sat[b], p.hue_lum[b]],
@@ -238,6 +241,19 @@ pub fn state(app: &App) -> Value {
     })
 }
 
+fn film_name(f: Film) -> String {
+    match f {
+        Film::Fine => gettext("Fine colour film, ISO 100"),
+        Film::Standard => gettext("Colour film, ISO 400"),
+        Film::Fast => gettext("Fast colour film, ISO 800"),
+        Film::Pushed => gettext("Pushed colour film, ISO 3200"),
+        Film::Tabular => gettext("Fine black & white, ISO 100"),
+        Film::Classic => gettext("Classic black & white, ISO 400"),
+        Film::MediumFormat => gettext("Medium format"),
+        Film::Super16 => gettext("Super 16 cinema"),
+    }
+}
+
 fn kind_name(k: Kind) -> String {
     match k {
         Kind::Linear => gettext("Linear"),
@@ -329,7 +345,8 @@ fn masks(app: &App) -> Value {
         "show": e.show,
         "tint": e.tint,
         "painting": painting,
-        "brush": { "size": e.brush.size(), "feather": e.brush.feather, "flow": e.brush.flow, "erase": e.brush.erase },
+        "brush": { "size": e.brush.size(), "feather": e.brush.feather, "flow": e.brush.flow, "erase": e.brush.erase, "follow": e.brush.follow, "edges": e.brush.edges },
+        "grain": selected.map(|f| f.adjust.grain),
         "canvas": canvas,
         "cursor": app.mask_cursor,
     })

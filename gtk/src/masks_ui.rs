@@ -142,11 +142,13 @@ pub struct MasksUi {
     brush_box: gtk::Box,
     brush: Vec<(BrushField, Slider)>,
     erase: adw::ToggleGroup,
+    pub follow: gtk::Switch,
     pick: gtk::ToggleButton,
     amount: Slider,
     details: Vec<(DetailField, Slider)>,
     /// The detail section, for RAWs.
     pub detail: gtk::Box,
+    grain: Slider,
     /// Where the grading tools go while this tab shows.
     pub grading: gtk::Box,
     /// The controls are being set from the state: their echoes are not edits.
@@ -328,6 +330,7 @@ impl MasksUi {
             (BrushField::Size, gettext("Size"), 5.0, Editor::default().brush.size() as f64),
             (BrushField::Feather, gettext("Feather"), 0.0, 60.0),
             (BrushField::Flow, gettext("Flow"), 1.0, 100.0),
+            (BrushField::Edges, gettext("Edge sensitivity"), 1.0, 50.0),
         ]
         .into_iter()
         .map(|(f, label, min, default)| {
@@ -336,6 +339,19 @@ impl MasksUi {
             (f, s)
         })
         .collect();
+        let follow = gtk::Switch::builder().valign(gtk::Align::Center).build();
+        follow.update_property(&[gtk::accessible::Property::Label(&gettext("Follow edges"))]);
+        let snd = send.clone();
+        follow.connect_active_notify(move |s| snd(Edit::Follow(s.is_active())));
+        let follow_row = gtk::Box::builder()
+            .spacing(6)
+            .css_classes(["slider-row"])
+            .tooltip_text(gettext("Paint only what is like the colour under the centre of the brush (A)"))
+            .build();
+        follow_row.append(&gtk::Label::builder().label(gettext("Follow edges")).xalign(0.0).hexpand(true).build());
+        follow_row.append(&follow);
+        // Above how closely it does, the last slider.
+        brush_box.insert_child_after(&follow_row, brush.iter().rev().nth(1).map(|(_, s)| &s.root));
         let clear = gtk::Button::builder().label(gettext("Clear strokes")).css_classes(["flat"]).build();
         let snd = send.clone();
         clear.connect_clicked(move |_| snd(Edit::ClearBrush));
@@ -395,6 +411,7 @@ impl MasksUi {
         let detail = vbox(12);
         detail.append(&crate::phase_label(&gettext("Detail")));
         detail.append(&section_with(&gettext("Presence and noise"), &detail_box, &[], true));
+        let grain = slider(gettext("Grain"), -100.0, 100.0, 0.0, 0, None, Box::new(Edit::Grain));
         let grading = vbox(0);
         grading.add_css_class("mask-tools");
         let selected = vbox(12);
@@ -403,6 +420,10 @@ impl MasksUi {
         selected.append(&section_with(&gettext("Shapes"), &mask, &[], true));
         selected.append(&grading);
         selected.append(&detail);
+        selected.append(&crate::phase_label(&gettext("Effects")));
+        let effects = vbox(4);
+        effects.append(&grain.root);
+        selected.append(&section_with(&gettext("Film grain"), &effects, &[], true));
         // Double-click a mask to name it, as in other editors.
         // Before the list's own clicks, and after they moved the focus.
         let twice = gtk::GestureClick::builder().propagation_phase(gtk::PropagationPhase::Capture).build();
@@ -438,10 +459,12 @@ impl MasksUi {
             brush_box,
             brush,
             erase,
+            follow,
             pick,
             amount,
             details,
             detail,
+            grain,
             grading,
             syncing,
             sender: sender.clone(),
@@ -469,6 +492,9 @@ impl MasksUi {
             _ if masks.is_empty() => {
                 Some(gettext("Edit only a part of the photo: pick a shape and draw it on the photo."))
             }
+            _ if e.painting(masks) && e.brush.follow => Some(gettext(
+                "Keep the centre of the brush on what to paint: it stops where the colour changes. Alt erases.",
+            )),
             _ if e.painting(masks) => {
                 Some(gettext("Paint on the photo. Alt erases, [ and ] change the size, Ctrl+wheel too."))
             }
@@ -501,6 +527,7 @@ impl MasksUi {
             self.pick.set_visible(matches!(shape, Some(Shape::Color { .. })));
             self.pick.set_active(e.armed.is_some_and(|a| a.1 == Target::Replace));
             self.amount.adj.set_value(f.amount as f64);
+            self.grain.adj.set_value(f.adjust.grain as f64);
             for (field, s) in &self.details {
                 s.adj.set_value(f.detail.value(*field) as f64);
             }
@@ -510,8 +537,11 @@ impl MasksUi {
                 BrushField::Size => e.brush.size(),
                 BrushField::Feather => e.brush.feather,
                 BrushField::Flow => e.brush.flow,
+                BrushField::Edges => e.brush.edges,
             } as f64);
+            s.root.set_visible(*field != BrushField::Edges || e.brush.follow);
         }
+        self.follow.set_active(e.brush.follow);
         self.erase.set_active_name(Some(if e.brush.erase { "erase" } else { "paint" }));
         self.overlay.queue_draw();
         self.syncing.set(false);
@@ -743,6 +773,12 @@ fn draw(o: &gtk::DrawingArea, cr: &cairo::Context, c: &Canvas, pointer: Option<(
             cr.line_to(px, py + 4.0);
         }
         stroke(cr, false);
+        // What it paints is like what is here.
+        if e.brush.follow {
+            cr.new_path();
+            cr.arc(px, py, 8.0, 0.0, std::f64::consts::TAU);
+            stroke(cr, false);
+        }
         return;
     }
     if e.armed.is_some() {

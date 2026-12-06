@@ -133,6 +133,16 @@ impl Detail {
             + on(d.usm, 9.0)
     }
 
+    /// Only what moves things in the photo, all else neutral.
+    pub fn geometry(&self) -> Self {
+        Self {
+            lens: self.lens,
+            lens_dist_amount: self.lens_dist_amount,
+            lens_distortion: self.lens_distortion,
+            ..Default::default()
+        }
+    }
+
     /// Shadows or highlights is on (the tone equalizer runs).
     pub fn tones_on(&self) -> bool {
         self.shadows != 0.0 || self.highlights != 0.0

@@ -93,6 +93,12 @@ pub const PARAMS: &[(&str, Field)] = &[
     ("vignette_mid", |p| &mut p.vignette_mid),
     ("vignette_round", |p| &mut p.vignette_round),
     ("vignette_feather", |p| &mut p.vignette_feather),
+    ("grain", |p| &mut p.grain),
+    ("grain_size", |p| &mut p.grain_size),
+    ("grain_roughness", |p| &mut p.grain_roughness),
+    ("grain_color", |p| &mut p.grain_color),
+    ("grain_shadows", |p| &mut p.grain_shadows),
+    ("grain_highlights", |p| &mut p.grain_highlights),
 ];
 
 /// The development's detail amounts by name.
@@ -161,6 +167,7 @@ pub fn command(name: &str, a: &Value) -> Option<Msg> {
         "grid" => Msg::Grid(b(a, "on")),
         "mergeHdr" => Msg::MergeHdr,
         "set" => Msg::Set(lookup(PARAMS, &s(a, "key"))?, f(a, "v")),
+        "film" => Msg::Film(u(a, "i")),
         "wheel" => Msg::Wheel(u(a, "i"), f(a, "x") as f32, f(a, "y") as f32),
         "wheelLuma" => Msg::WheelLuma(u(a, "i"), f(a, "v")),
         "band" => Msg::Band(u(a, "i")),

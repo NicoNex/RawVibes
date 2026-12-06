@@ -89,6 +89,14 @@ Section {
         ValueSlider { Layout.fillWidth: true; label: Store.tr("Size"); from: 5; to: 100; neutral: Store.c.brushSize; value: mask.page.f.brush.size ?? 5; onMoved: (v) => mask.page.edit({ Brush: ["Size", v] }) }
         ValueSlider { Layout.fillWidth: true; label: Store.tr("Feather"); from: 0; to: 100; neutral: 60; value: mask.page.f.brush.feather ?? 0; onMoved: (v) => mask.page.edit({ Brush: ["Feather", v] }) }
         ValueSlider { Layout.fillWidth: true; label: Store.tr("Flow"); from: 1; to: 100; neutral: 100; value: mask.page.f.brush.flow ?? 1; onMoved: (v) => mask.page.edit({ Brush: ["Flow", v] }) }
+        Switch2 {
+            title: Store.tr("Follow edges")
+            checked: mask.page.f.brush.follow === true
+            onToggled: (on) => mask.page.edit({ Follow: on })
+            HoverHandler { id: followHover }
+            ToolTip.visible: followHover.hovered; ToolTip.text: Store.tr("Paint only what is like the colour under the centre of the brush (A)"); ToolTip.delay: 600
+        }
+        ValueSlider { visible: mask.page.f.brush.follow === true; Layout.fillWidth: true; label: Store.tr("Edge sensitivity"); from: 1; to: 100; neutral: 50; value: mask.page.f.brush.edges ?? 50; onMoved: (v) => mask.page.edit({ Brush: ["Edges", v] }) }
         Btn { Layout.alignment: Qt.AlignHCenter; flat: true; text: Store.tr("Clear strokes"); onClicked: mask.page.edit("ClearBrush") }
     }
     Repeater {

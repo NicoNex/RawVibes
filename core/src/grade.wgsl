@@ -12,6 +12,7 @@ struct Params {
     film_sat: f32, film_density: f32,
     match_amount: f32, match_ab: array<f32, 6>, soft_light: f32, hue: f32,
     vignette: f32, vignette_mid: f32, vignette_round: f32, vignette_feather: f32,
+    grain: f32, grain_size: f32, grain_roughness: f32, grain_color: f32, grain_shadows: f32, grain_highlights: f32,
     input: u32, gamut: array<f32, 9>, split: f32, width: u32, height: u32, lut_size: u32, overlay: u32,
     vignette_view: array<f32, 4>, vignette_aspect: f32,
     hdr_stops: f32, scene: u32,
@@ -25,6 +26,9 @@ struct Params {
 @group(0) @binding(4) var<storage, read_write> dst_lut: array<vec4<f32>>;
 @group(0) @binding(5) var<storage, read> ext_lut: array<vec4<f32>>;
 @group(0) @binding(6) var<storage, read_write> dst_hdr: array<u32>;
+// The film grain's tile (grain.rs): a layer a tone.
+@group(0) @binding(10) var grain_film: texture_2d_array<f32>;
+@group(0) @binding(11) var repeating: sampler;
 // Compiled twice (gpu.rs): as is for photos with masks; without the parts between `//{` and `//}`, and
 // with `p` for `q`, for all others and the LUTs.
 //{
@@ -36,7 +40,7 @@ struct Params {
 
 // masks.rs
 const MAX_MASKS: u32 = 32u;
-const HEAD: u32 = 22u;
+const HEAD: u32 = 23u;
 // The controls at the pixel being graded: the grade's own plus what its masks add.
 var<private> q: Params;
 // How much of each mask applies there.
@@ -587,6 +591,92 @@ fn vignette(idx: u32, c: vec3<f32>) -> vec3<f32> {
     return c + (1.0 - c) * (k * t);
 }
 
+// Where pixel `idx` is on the photo, in image units (masks.rs).
+fn image_at(idx: u32) -> vec2<f32> {
+    let px = vec2(f32(idx % p.width), f32(idx / p.width)) + 0.5;
+    let m = p.image_map;
+    if m[2] == 0.0 && m[3] == 0.0 { return px / f32(max(p.width, p.height)); }
+    let uv = px / vec2(f32(p.width), f32(p.height));
+    return vec2(m[0], m[1]) + uv.x * vec2(m[2], m[3]) + uv.y * vec2(m[4], m[5]);
+}
+
+// A pixel to the right on the photo, in image units.
+fn image_step() -> vec2<f32> {
+    let x = vec2(p.image_map[2], p.image_map[3]) / f32(p.width);
+    return select(x, vec2(1.0 / f32(max(p.width, p.height)), 0.0), x.x == 0.0 && x.y == 0.0);
+}
+
+// -------------------------------------------------------------- film grain
+// The last finish; never baked. Newson et al.'s Boolean model from its tile (grain.rs), anchored to the
+// photo: zooming in shows the same grains larger, a reduced export averages them.
+
+const GRAIN_TONES: f32 = 16.0;
+const GRAIN_SIDE: f32 = 512.0;
+// A mean grain's radii along the photo's long side, at size 0.
+const GRAIN_SCALE: f32 = 8000.0;
+// The model's own contrast is a small format's, seen at 1:1.
+const GRAIN_CONTRAST: f32 = 0.3;
+
+struct Film { uv: array<vec2<f32>, 3>, weight: vec3<f32>, lod: f32 }
+
+// The three places of the tile blended at `at` (in tiles): by-example noise (Heitz & Neyret 2018), which
+// neither repeats nor loses contrast.
+fn film_at(at: vec2<f32>, lod: f32) -> Film {
+    let s = vec2(at.x - at.y * 0.57735027, at.y * 1.1547005);
+    let base = floor(s);
+    let f = s - base;
+    var corners = array<vec2<f32>, 3>(base, base + vec2(0.0, 1.0), base + vec2(1.0, 0.0));
+    var w = vec3(1.0 - f.x - f.y, f.y, f.x);
+    if w.x < 0.0 {
+        corners[0] = base + 1.0;
+        w = vec3(-w.x, 1.0 - f.x, 1.0 - f.y);
+    }
+    w = w * w;
+    var out: Film;
+    for (var i = 0u; i < 3u; i++) {
+        let c = corners[i];
+        out.uv[i] = at + fract(sin(vec2(dot(c, vec2(127.1, 311.7)), dot(c, vec2(269.5, 183.3)))) * 43758.5453);
+    }
+    out.weight = w / length(w);
+    out.lod = lod;
+    return out;
+}
+
+// How far the film of tone `u` is from it, `shift` away in the tile.
+fn film(at: Film, shift: vec2<f32>, u: f32) -> f32 {
+    let x = clamp(u, 0.0, 1.0) * GRAIN_TONES;
+    let k = min(floor(x), GRAIN_TONES - 1.0);
+    var sum = 0.0;
+    for (var i = 0u; i < 3u; i++) {
+        let uv = at.uv[i] + shift;
+        let a = textureSampleLevel(grain_film, repeating, uv, i32(k), at.lod).r;
+        let b = textureSampleLevel(grain_film, repeating, uv, i32(k) + 1, at.lod).r;
+        sum += at.weight[i] * (mix(a, b, x - k) * 255.0 - 128.0) / 135.0;
+    }
+    return sum;
+}
+
+fn grain(idx: u32, g: vec3<f32>) -> vec3<f32> {
+    let amount = clamp(q.grain, 0.0, 100.0) * 0.01 * GRAIN_CONTRAST;
+    if amount == 0.0 { return g; }
+    let c = clamp(g, vec3(0.0), vec3(1.0));
+    let scale = GRAIN_SCALE * exp2(-0.015 * p.grain_size);
+    let at = film_at(image_at(idx) * scale / GRAIN_SIDE, log2(max(length(image_step()) * scale, 1.0)));
+    // One film for the three channels, or one each, as colour film's layers.
+    let grey = vec3(film(at, vec2(0.0), c.r), film(at, vec2(0.0), c.g), film(at, vec2(0.0), c.b));
+    let k = clamp(p.grain_color * 0.01, 0.0, 1.0);
+    var d = grey;
+    if k > 0.0 {
+        let dyes = vec3(grey.r, film(at, vec2(0.37, 0.61), c.g), film(at, vec2(0.71, 0.23), c.b));
+        // Mixed, two films vary less than either; red's are one.
+        d = mix(grey, dyes, k) / vec3(1.0, vec2(sqrt(k * k + (1.0 - k) * (1.0 - k))));
+    }
+    let y = dot(c, LUMA);
+    let tones = 1.0 + 0.01 * (p.grain_shadows * (1.0 - smoothstep(0.1, 0.55, y)) + p.grain_highlights * smoothstep(0.45, 0.9, y));
+    // Not clipping: what was in range stays there.
+    return clamp(g + d * amount * max(tones, 0.0), min(g, vec3(0.0)), max(g, vec3(1.0)));
+}
+
 //{
 // ---------------------------------------------------------------- masks
 // What a mask covers of a pixel is its parts combined in order; what it adds to the grade's controls
@@ -619,6 +709,31 @@ fn brush_at(layer: u32, x: i32, y: i32) -> f32 {
     return f32((brushes[i / 4u] >> (8u * (i % 4u))) & 255u) / 255.0;
 }
 
+// A brush that follows edges, at pixel `idx`: joint bilateral upsampling (Kopf et al. 2007), so that its edges
+// are the photo's own at any zoom, not the raster's.
+fn brush_edges(layer: u32, at: vec2<f32>, idx: u32) -> f32 {
+    // Raster pixels a pixel takes: one or more, and there is nothing to refine.
+    let step = length(image_step()) * f32(BRUSH_RES);
+    if step >= 1.0 { return brush(layer, at); }
+    let x = at * f32(BRUSH_RES) - 0.5;
+    let first = vec2<i32>(floor(x)) - 1;
+    let here = vec2<i32>(vec2(idx % p.width, idx / p.width));
+    let right = normalize(image_step());
+    let c = src[idx].rgb;
+    var sum = vec2(0.0);
+    for (var j = 0; j < 16; j++) {
+        let i = first + vec2(j % 4, j / 4);
+        let d = vec2<f32>(i) - x;
+        // The photo's pixel there.
+        let o = here + vec2<i32>(round(vec2(dot(d, right), dot(d, vec2(-right.y, right.x))) / step));
+        if o.x < 0 || o.y < 0 || o.x >= i32(p.width) || o.y >= i32(p.height) { continue; }
+        let e = src[u32(o.y) * p.width + u32(o.x)].rgb - c;
+        let w = exp(-0.5 * dot(d, d) - dot(e, e) / (2.0 * 0.05 * 0.05)) + 1e-6;
+        sum += vec2(brush_at(layer, i.x, i.y), 1.0) * w;
+    }
+    return select(brush(layer, at), sum.x / sum.y, sum.y > 0.0);
+}
+
 fn brush(layer: u32, at: vec2<f32>) -> f32 {
     let x = at * f32(BRUSH_RES) - 0.5;
     let i = vec2<i32>(floor(x));
@@ -627,7 +742,7 @@ fn brush(layer: u32, at: vec2<f32>) -> f32 {
         mix(brush_at(layer, i.x, i.y + 1), brush_at(layer, i.x + 1, i.y + 1), f.x), f.y);
 }
 
-fn part_mask(k: u32, at: vec2<f32>, lab: vec3<f32>) -> f32 {
+fn part_mask(k: u32, at: vec2<f32>, lab: vec3<f32>, idx: u32) -> f32 {
     let a = masks[k + 1u];
     let b = masks[k + 2u];
     switch u32(masks[k].x) {
@@ -640,7 +755,10 @@ fn part_mask(k: u32, at: vec2<f32>, lab: vec3<f32>) -> f32 {
             let r = length(vec2(b.x * d.x + b.y * d.y, b.x * d.y - b.y * d.x) / a.zw);
             return 1.0 - smoothstep(1.0 - max(b.z, 0.005), 1.0, r);
         }
-        case 2u: { return brush(u32(a.x), at); }
+        case 2u: {
+            if a.y > 0.5 { return brush_edges(u32(a.x), at, idx); }
+            return brush(u32(a.x), at);
+        }
         case 3u: { // luminance
             let f = max(a.z, 0.005);
             return smoothstep(a.x - f, a.x, lab.x) * (1.0 - smoothstep(a.y, a.y + f, lab.x));
@@ -658,10 +776,7 @@ fn local_controls(idx: u32, c: vec3<f32>) -> vec3<f32> {
     q = p;
     shown_mask = 0.0;
     detailed = src[idx];
-    let uv = (vec2(f32(idx % p.width), f32(idx / p.width)) + 0.5) / vec2(f32(p.width), f32(p.height));
-    let m = p.image_map;
-    var at = vec2(m[0], m[1]) + uv.x * vec2(m[2], m[3]) + uv.y * vec2(m[4], m[5]);
-    if m[2] == 0.0 && m[3] == 0.0 { at = uv * vec2(f32(p.width), f32(p.height)) / f32(max(p.width, p.height)); }
+    let at = image_at(idx);
     let lab = lin_to_oklab(srgb_to_lin(to_display(c)));
     for (var i = 0u; i < mask_count(); i++) {
         let f = masks[1u + HEAD * i];
@@ -672,7 +787,7 @@ fn local_controls(idx: u32, c: vec3<f32>) -> vec3<f32> {
         for (var j = 0u; j < u32(f.y); j++) {
             let part = u32(f.x) + 3u * j;
             let head = masks[part];
-            var v = part_mask(part, at, lab);
+            var v = part_mask(part, at, lab, idx);
             if head.z > 0.5 { v = 1.0 - v; }
             v *= head.w;
             switch u32(head.y) {
@@ -698,6 +813,7 @@ fn local_controls(idx: u32, c: vec3<f32>) -> vec3<f32> {
             q.sat_shadows += w * control(i, 10u); q.sat_highlights += w * control(i, 11u);
             q.film_sat += w * control(i, 66u); q.film_density += w * control(i, 67u);
             q.soft_light += w * control(i, 75u); q.hue += w * control(i, 76u);
+            q.grain += w * control(i, 81u);
         }
         if (groups & 2u) != 0u {
             for (var n = 0u; n < 4u; n++) {
@@ -734,7 +850,7 @@ fn show_mask(c: vec3<f32>) -> vec3<f32> {
 //}
 
 // The grade, the optional look LUT after it (lut_size 0 = none), the
-// creative vignette: what the preview shows and the export writes.
+// creative vignette and the film grain: what the preview shows and the export writes.
 fn look_graded(idx: u32, source: vec3<f32>) -> vec3<f32> {
     var c = source;
     //{
@@ -742,7 +858,7 @@ fn look_graded(idx: u32, source: vec3<f32>) -> vec3<f32> {
     //}
     var g = grade_unclamped(c);
     if p.lut_size > 0u { g = tetrahedral(clamp(g, vec3(0.0), vec3(1.0))); }
-    return vignette(idx, g);
+    return grain(idx, vignette(idx, g));
 }
 
 // Workgroups are laid out on a 2-D grid (`raw::grid`): x alone tops out at 65535 × 256 ≈ 16.7 M pixels.

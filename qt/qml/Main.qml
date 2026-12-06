@@ -384,6 +384,7 @@ ApplicationWindow {
         { keys: ["Delete"], shown: "Del", label: Store.tr("Delete the mask"), when: () => win.s.tab === "masks" && win.keysFree, act: () => Store.cmd("mask", { edit: "DeleteSelected" }) },
         { keys: ["["], shown: "[", label: Store.tr("Smaller brush"), when: () => win.s.tab === "masks", act: () => Store.cmd("mask", { edit: { Brush: ["Size", win.s.masks.brush.size - 4] } }) },
         { keys: ["]"], shown: "]", label: Store.tr("Larger brush"), when: () => win.s.tab === "masks", act: () => Store.cmd("mask", { edit: { Brush: ["Size", win.s.masks.brush.size + 4] } }) },
+        { keys: ["A"], shown: "A", label: Store.tr("Brush follows edges"), when: () => win.s.tab === "masks", act: () => Store.cmd("mask", { edit: { Follow: !win.s.masks.brush.follow } }) },
         { keys: ["Alt+4"], shown: "Alt+4", label: Store.tr("Metadata view"), act: () => Store.cmd("tab", { tab: "meta" }) },
         { keys: ["Alt+5"], shown: "Alt+5", label: Store.tr("LUT Lab view"), act: () => Store.cmd("tab", { tab: "lab" }) },
         { keys: ["B"], shown: "B", label: Store.tr("Browse LUTs"), act: () => Store.cmd("browse", { on: !win.s.browsing }) },

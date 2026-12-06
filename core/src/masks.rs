@@ -6,6 +6,8 @@
 //! to the grade's own controls, weighted by what it covers, so overlapping masks add up without
 //! clipping in between. `grade.wgsl` evaluates the masks per pixel; brush strokes are rasterised here.
 
+use std::sync::atomic::{AtomicU64, Ordering};
+
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
@@ -113,7 +115,7 @@ pub struct Mask {
     /// The shapes it is made of, combined in order.
     pub parts: Vec<Part>,
     /// The grade's controls, added to the photo's own: all but the channel mixer's black & white,
-    /// the reference match and the vignette.
+    /// the reference match, the vignette and the grain's character.
     #[serde(default)]
     pub adjust: Params,
     /// Curves after the photo's own.
@@ -237,6 +239,9 @@ pub struct Stroke {
     pub flow: f32,
     #[serde(default)]
     pub erase: bool,
+    /// How closely it keeps to the colours under its centre, 1–100; 0 does not follow edges.
+    #[serde(default)]
+    pub edges: f32,
 }
 
 impl Shape {
@@ -281,8 +286,8 @@ impl Shape {
                     .into_iter()
                     .map(|s| {
                         s.points.iter().try_for_each(|p| point(*p).map(|_| ()))?;
-                        let (feather, flow) = (percent(s.feather)?, percent(s.flow)?);
-                        Some(Stroke { radius: radius(s.radius)?.min(1.0), feather, flow, ..s })
+                        let (feather, flow, edges) = (percent(s.feather)?, percent(s.flow)?, percent(s.edges)?);
+                        Some(Stroke { radius: radius(s.radius)?.min(1.0), feather, flow, edges, ..s })
                     })
                     .collect::<Option<_>>()?,
             },
@@ -407,7 +412,7 @@ pub(crate) fn pack(
     developed: &[LocalDetail],
     mut layer: impl FnMut(&[Stroke]) -> usize,
 ) -> Vec<[f32; 4]> {
-    const HEAD: usize = 22;
+    const HEAD: usize = 23;
     let masks = &masks[..masks.len().min(MAX)];
     let mut out = vec![[masks.len() as f32, 0.0, 0.0, 0.0]];
     let mut first = 1 + HEAD * masks.len();
@@ -439,7 +444,9 @@ pub(crate) fn pack(
                 let (s, c) = angle.to_radians().sin_cos();
                 [[center[0], center[1], radii[0], radii[1]], [c, s, feather / 100.0, 0.0]]
             }
-            Shape::Brush { strokes } => [[layer(strokes) as f32, 0.0, 0.0, 0.0], [0.0; 4]],
+            Shape::Brush { strokes } => {
+                [[layer(strokes) as f32, follows_edges(strokes) as u32 as f32, 0.0, 0.0], [0.0; 4]]
+            }
             Shape::Luminance { low, high, feather } => [[low / 100.0, high / 100.0, feather / 100.0, 0.0], [0.0; 4]],
             Shape::Color { lab, range, feather } => {
                 [[lab[0], lab[1], lab[2], range / 100.0], [feather / 100.0, 0.0, 0.0, 0.0]]
@@ -468,7 +475,7 @@ const HUE_CURVES: u32 = 32;
 fn groups(f: &Mask) -> u32 {
     let look = Grade { params: f.adjust, curves: f.curves.clone(), masks: Vec::new() };
     let on = [
-        &[Stage::WhiteBalance, Stage::Tone, Stage::Color, Stage::Film][..],
+        &[Stage::WhiteBalance, Stage::Tone, Stage::Color, Stage::Film, Stage::Grain][..],
         &[Stage::Wheels],
         &[Stage::Selective],
         &[Stage::Mixer],
@@ -487,6 +494,75 @@ fn groups(f: &Mask) -> u32 {
 // shortcut: 2048 px over the long side softens a hard brush edge to ~4 px of a 48 MP photo; raise it if that shows.
 pub(crate) const BRUSH_RES: usize = 2048;
 
+fn follows_edges(strokes: &[Stroke]) -> bool {
+    strokes.iter().any(|s| s.edges > 0.0)
+}
+
+/// `masks` need the photo's [`Guide`].
+pub(crate) fn need_guide(masks: &[Mask]) -> bool {
+    let shapes = masks.iter().take(MAX).flat_map(|m| &m.parts).map(|p| &p.shape);
+    shapes.into_iter().any(|s| matches!(s, Shape::Brush { strokes } if follows_edges(strokes)))
+}
+
+/// The photo a brush follows the edges of: whole, before any edit but the lens corrections (they move the
+/// edges), in OKLab, over the brush raster's pixels.
+pub(crate) struct Guide {
+    /// Told apart by it, never 0.
+    id: u64,
+    w: usize,
+    lab: Vec<[f32; 3]>,
+}
+
+impl Guide {
+    /// Its size for a photo of this size.
+    pub fn size((w, h): (u32, u32)) -> (u32, u32) {
+        let k = BRUSH_RES as f32 / w.max(h) as f32;
+        let side = |v: u32| ((v as f32 * k).round() as u32).max(1);
+        (side(w), side(h))
+    }
+
+    pub fn new(photo: &Photo, profile: Profile) -> Self {
+        let mut lab: Vec<_> = photo.pixels.par_iter().map(|c| source_lab([c[0], c[1], c[2]], profile)).collect();
+        // As exposed for its highlights: in the dark frame of a night the edges are as far apart.
+        let mut l: Vec<f32> = lab.iter().step_by(17).map(|c| c[0]).collect();
+        let at = l.len() * 99 / 100;
+        let k = (0.9 / l.select_nth_unstable_by(at, f32::total_cmp).1.max(0.3)).max(1.0);
+        lab.par_iter_mut().for_each(|c| *c = c.map(|v| v * k));
+        static IDS: AtomicU64 = AtomicU64::new(1);
+        Self { id: IDS.fetch_add(1, Ordering::Relaxed), w: photo.width as usize, lab }
+    }
+
+    fn at(&self, x: usize, y: usize) -> Option<&[f32; 3]> {
+        (x < self.w).then(|| self.lab.get(y * self.w + x)).flatten()
+    }
+
+    /// The colour a brush of radius `r` pixels picks up at `at`, and how far from it still belongs: further
+    /// where the colours there already differ (texture, noise).
+    fn pick(&self, at: Point, r: f32, edges: f32) -> Option<([f32; 3], f32)> {
+        let n = (r * 0.05).clamp(1.0, 6.0) as i32;
+        let near = || {
+            (-n..=n).flat_map(move |y| (-n..=n).map(move |x| [x, y])).filter_map(move |d| {
+                let [x, y] = [0, 1].map(|i| at[i] as i32 + d[i]);
+                (x >= 0 && y >= 0).then(|| self.at(x as usize, y as usize)).flatten()
+            })
+        };
+        let count = near().count() as f32;
+        if count == 0.0 {
+            return None;
+        }
+        let mean: [f32; 3] = std::array::from_fn(|i| near().map(|c| c[i]).sum::<f32>() / count);
+        let spread = (near().map(|c| unlike(c, &mean)).sum::<f32>() / count).sqrt();
+        // From a third of the way to white at 1 to a hardly visible difference at 100.
+        Some((mean, 0.3 * (0.1f32).powf(edges / 100.0) + (1.5 * spread).min(0.1)))
+    }
+}
+
+/// How unlike two colours are, squared; hue and saturation count more than lightness.
+fn unlike(a: &[f32; 3], b: &[f32; 3]) -> f32 {
+    let d = [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+    d[0] * d[0] + 4.0 * (d[1] * d[1] + d[2] * d[2])
+}
+
 /// A brush's strokes rasterised, kept so that a stroke being painted only adds its new segments.
 #[derive(Default)]
 pub(crate) struct Raster {
@@ -495,31 +571,40 @@ pub(crate) struct Raster {
     base: Vec<u8>,
     top: Vec<u8>,
     done: usize,
+    /// The guide they followed (its id), or 0.
+    guide: u64,
     /// When it was last rendered with.
     pub used: u64,
 }
 
 impl Raster {
-    pub fn holds(&self, strokes: &[Stroke]) -> bool {
-        !self.base.is_empty() && self.strokes == strokes
+    pub fn holds(&self, strokes: &[Stroke], guide: Option<&Guide>) -> bool {
+        !self.base.is_empty() && self.strokes == strokes && self.followed(strokes, guide)
+    }
+
+    fn followed(&self, strokes: &[Stroke], guide: Option<&Guide>) -> bool {
+        self.guide == guide.map_or(0, |g| g.id) || !(follows_edges(strokes) || follows_edges(&self.strokes))
     }
 
     /// `strokes` can be made from what is here: more of the last stroke, strokes after it, or the last one undone.
-    pub fn continues(&self, strokes: &[Stroke]) -> bool {
-        !self.base.is_empty() && strokes.get(..self.done) == Some(&self.strokes[..self.done]) && {
-            let more = |s: &Stroke, last: &Stroke| {
-                s.points.starts_with(&last.points)
-                    && (s.radius, s.feather, s.flow, s.erase) == (last.radius, last.feather, last.flow, last.erase)
-            };
-            let (now, last) = (strokes.get(self.done), self.strokes.get(self.done));
-            now.zip(last).is_none_or(|(s, last)| more(s, last))
-        }
+    pub fn continues(&self, strokes: &[Stroke], guide: Option<&Guide>) -> bool {
+        !self.base.is_empty()
+            && self.followed(strokes, guide)
+            && strokes.get(..self.done) == Some(&self.strokes[..self.done])
+            && {
+                let more = |s: &Stroke, last: &Stroke| {
+                    s.points.starts_with(&last.points)
+                        && Stroke { points: Vec::new(), ..*s } == Stroke { points: Vec::new(), ..*last }
+                };
+                let (now, last) = (strokes.get(self.done), self.strokes.get(self.done));
+                now.zip(last).is_none_or(|(s, last)| more(s, last))
+            }
     }
 
     /// The raster of `strokes`, 0–255.
-    pub fn paint(&mut self, strokes: &[Stroke]) -> Vec<u8> {
+    pub fn paint(&mut self, strokes: &[Stroke], guide: Option<&Guide>) -> Vec<u8> {
         let mut from = 0;
-        if !self.continues(strokes) {
+        if !self.continues(strokes, guide) {
             self.base = vec![0; BRUSH_RES * BRUSH_RES];
             self.top = vec![0; BRUSH_RES * BRUSH_RES];
             self.done = 0;
@@ -537,9 +622,10 @@ impl Raster {
                 });
                 (self.done, from) = (i, 0);
             }
-            stamp(&mut self.top, &strokes[i], from);
+            stamp(&mut self.top, &strokes[i], from, guide);
         }
         self.strokes = strokes.to_vec();
+        self.guide = guide.map_or(0, |g| g.id);
         let erase = strokes.last().is_some_and(|s| s.erase);
         self.base.par_iter().zip(&self.top).map(|(&b, &t)| over(b, t, erase)).collect()
     }
@@ -553,7 +639,7 @@ fn over(b: u8, t: u8, erase: bool) -> u8 {
 }
 
 /// The segments of `s` from point `from` on, into `out`: the strongest coverage where they overlap.
-fn stamp(out: &mut [u8], s: &Stroke, from: usize) {
+fn stamp(out: &mut [u8], s: &Stroke, from: usize, guide: Option<&Guide>) {
     let points = &s.points[from.min(s.points.len())..];
     let ends: Vec<(Point, Point)> =
         if let [p] = points { vec![(*p, *p)] } else { points.windows(2).map(|w| (w[0], w[1])).collect() };
@@ -561,6 +647,39 @@ fn stamp(out: &mut [u8], s: &Stroke, from: usize) {
     let (r, flow) = (s.radius * res, s.flow * 2.55);
     // A hard edge still spans a pixel.
     let inner = (r * (1.0 - s.feather / 100.0)).min(r - 1.0);
+    if s.edges > 0.0
+        && let Some(g) = guide
+    {
+        let dabs: Vec<_> = ends
+            .iter()
+            .flat_map(|&(a, b)| {
+                let n = (len(sub(b, a)) / (s.radius * 0.15)).ceil().max(1.0);
+                (1..=n as usize).map(move |i| [0, 1].map(|k| (a[k] + (b[k] - a[k]) * i as f32 / n) * res))
+            })
+            .chain(points.first().map(|p| p.map(|v| v * res)))
+            .filter_map(|at| Some((at, g.pick(at, r, s.edges)?)))
+            .collect();
+        out.par_chunks_mut(BRUSH_RES).enumerate().for_each(|(y, row)| {
+            let py = y as f32 + 0.5;
+            for (at, (color, reach)) in dabs.iter().filter(|d| (py - d.0[1]).abs() < r) {
+                let half = (r * r - (py - at[1]).powi(2)).sqrt();
+                let x0 = (at[0] - half).clamp(0.0, res) as usize;
+                let x1 = ((at[0] + half).ceil().clamp(0.0, res) as usize).min(g.w);
+                let Some(labs) = g.lab.get(y * g.w + x0..y * g.w + x1) else { continue };
+                for (x, (o, lab)) in row[x0..x1].iter_mut().zip(labs).enumerate() {
+                    let v = [(x0 + x) as f32 + 0.5 - at[0], py - at[1]];
+                    let dist = (v[0] * v[0] + v[1] * v[1]).sqrt();
+                    let most = flow * (1.0 - smoothstep(inner, r, dist));
+                    if (most + 0.5) as u8 <= *o {
+                        continue;
+                    }
+                    let like = 1.0 - smoothstep(0.5 * reach, 1.2 * reach, unlike(lab, color).sqrt());
+                    *o = (*o).max((most * like + 0.5) as u8);
+                }
+            }
+        });
+        return;
+    }
     out.par_chunks_mut(BRUSH_RES).enumerate().for_each(|(y, row)| {
         let py = y as f32 + 0.5;
         for (a, b) in &ends {
@@ -818,6 +937,9 @@ pub struct Brush {
     pub feather: f32,
     pub flow: f32,
     pub erase: bool,
+    /// It keeps to what is like the colour under its centre, and how closely (1–100).
+    pub follow: bool,
+    pub edges: f32,
 }
 
 impl Brush {
@@ -848,6 +970,7 @@ pub enum Edit {
     Show(bool),
     Tint(usize),
     Amount(f32),
+    Grain(f32),
     Detail(DetailField, f32),
     ResetAdjust,
     Part(usize),
@@ -858,6 +981,7 @@ pub enum Edit {
     Field(PartField, f32),
     Brush(BrushField, f32),
     Erase(bool),
+    Follow(bool),
     ClearBrush,
 }
 
@@ -875,6 +999,7 @@ pub enum BrushField {
     Size,
     Feather,
     Flow,
+    Edges,
 }
 
 impl Part {
@@ -961,7 +1086,7 @@ impl Default for Editor {
             mask: None,
             part: 0,
             armed: None,
-            brush: Brush { radius: 0.04, feather: 60.0, flow: 100.0, erase: false },
+            brush: Brush { radius: 0.04, feather: 60.0, flow: 100.0, erase: false, follow: false, edges: 50.0 },
             show: true,
             tint: 0,
             peek: None,
@@ -1087,8 +1212,14 @@ impl Editor {
         }
         if self.painting(masks) {
             let b = self.brush;
-            let stroke =
-                Stroke { points: vec![p], radius: b.radius, feather: b.feather, flow: b.flow, erase: b.erase != erase };
+            let stroke = Stroke {
+                points: vec![p],
+                radius: b.radius,
+                feather: b.feather,
+                flow: b.flow,
+                erase: b.erase != erase,
+                edges: if b.follow { b.edges } else { 0.0 },
+            };
             if let Some(Shape::Brush { strokes }) = self.shape_mut(masks) {
                 strokes.push(stroke);
             }
@@ -1208,12 +1339,18 @@ impl Editor {
                 BrushField::Size => e.brush.set_size(v),
                 BrushField::Feather => e.brush.feather = v,
                 BrushField::Flow => e.brush.flow = v,
+                BrushField::Edges => e.brush.edges = v.clamp(1.0, 100.0),
             },
             Edit::Erase(on) => e.brush.erase = on,
+            Edit::Follow(on) => e.brush.follow = on,
             // An adjustment: the mask must not cover what it does.
             Edit::Amount(v) => {
                 e.quiet = true;
                 masks.get_mut(i).into_iter().for_each(|f| f.amount = v);
+            }
+            Edit::Grain(v) => {
+                e.quiet = true;
+                masks.get_mut(i).into_iter().for_each(|f| f.adjust.grain = v.clamp(-100.0, 100.0));
             }
             Edit::Detail(d, v) => {
                 e.quiet = true;
@@ -1385,6 +1522,7 @@ mod tests {
             feather: 50.0,
             flow: 60.0,
             erase,
+            edges: 0.0,
         };
         let (a, b, c) = ([0.2, 0.2], [0.4, 0.3], [0.5, 0.6]);
         let steps = [
@@ -1396,25 +1534,54 @@ mod tests {
         ];
         let mut r = Raster::default();
         for (i, s) in steps.iter().enumerate() {
-            assert_eq!(r.continues(s), i > 0);
-            assert!(r.paint(s) == Raster::default().paint(s), "step {i}");
+            assert_eq!(r.continues(s, None), i > 0);
+            assert!(r.paint(s, None) == Raster::default().paint(s, None), "step {i}");
         }
         let at = |img: &[u8], p: Point| {
             img[(p[1] * BRUSH_RES as f32) as usize * BRUSH_RES + (p[0] * BRUSH_RES as f32) as usize]
         };
-        let img = r.paint(&steps[4]);
+        let img = r.paint(&steps[4], None);
         assert_eq!(at(&img, a), 153); // 60%
         assert_eq!(at(&img, b), 214); // twice
         assert_eq!(at(&img, c), 86); // twice, then 60% erased
         assert_eq!(at(&img, [0.8, 0.8]), 0);
         // The last stroke undone, then another painted.
         for s in [&steps[4][..2], &steps[4]] {
-            assert!(r.continues(s) && r.paint(s) == Raster::default().paint(s));
+            assert!(r.continues(s, None) && r.paint(s, None) == Raster::default().paint(s, None));
         }
         // Further back it starts over.
-        assert!(!r.continues(&steps[1]));
-        assert!(r.paint(&steps[1]) == Raster::default().paint(&steps[1]));
-        assert!(r.paint(&[]).iter().all(|v| *v == 0));
+        assert!(!r.continues(&steps[1], None));
+        assert!(r.paint(&steps[1], None) == Raster::default().paint(&steps[1], None));
+        assert!(r.paint(&[], None).iter().all(|v| *v == 0));
+    }
+
+    /// A brush that follows edges keeps to the side its centre is on, painted bit by bit or at once.
+    #[test]
+    fn strokes_follow_edges() {
+        // A flat sky over a darker, noisy ground.
+        let (w, h) = Guide::size((3000, 2000));
+        let pixels = (0..w * h)
+            .map(|i| {
+                let noise = (i * 7919 % 13) as f32 * 0.004;
+                if i / w < h / 2 { [0.5 + noise, 0.7, 0.9, 1.0] } else { [0.3, 0.3 + noise, 0.2, 1.0] }
+            })
+            .collect();
+        let guide = Some(Guide::new(&Photo { width: w, height: h, pixels }, Profile::Standard));
+        let edge = h as f32 / 2.0 / w as f32;
+        let mut s = Stroke { points: vec![], radius: 0.05, feather: 0.0, flow: 100.0, erase: false, edges: 50.0 };
+        let mut r = Raster::default();
+        for x in [0.3, 0.4, 0.5] {
+            s.points.push([x, edge - 0.02]);
+            r.paint(&[s.clone()], guide.as_ref());
+        }
+        let img = r.paint(&[s.clone()], guide.as_ref());
+        assert!(img == Raster::default().paint(&[s.clone()], guide.as_ref()));
+        let at =
+            |img: &[u8], y: f32| img[(y * BRUSH_RES as f32) as usize * BRUSH_RES + (0.4 * BRUSH_RES as f32) as usize];
+        assert_eq!((at(&img, edge - 0.004), at(&img, edge + 0.004)), (255, 0));
+        // Not following them, or without the photo, it crosses; another photo starts over.
+        assert_eq!(at(&Raster::default().paint(&[s.clone()], None), edge + 0.004), 255);
+        assert!(r.holds(&[s.clone()], guide.as_ref()) && !r.holds(&[s], None));
     }
 
     #[test]

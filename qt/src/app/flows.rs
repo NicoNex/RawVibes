@@ -734,6 +734,7 @@ impl App {
         self.ui.picker = false;
         self.zoom = None;
         self.reset_crop();
+        self.send(Job::SetDecoded(decoded.clone()));
         self.decoded = Some(decoded);
         self.path = Some(path.clone());
         self.develop = Develop::default();

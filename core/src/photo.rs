@@ -112,6 +112,15 @@ impl Decoded {
         }
     }
 
+    /// The same photo, decoded at the same time.
+    pub(crate) fn is(&self, other: &Decoded) -> bool {
+        match (self, other) {
+            (Decoded::Raw { camera: a, .. }, Decoded::Raw { camera: b, .. }) => Arc::ptr_eq(a, b),
+            (Decoded::Raster(a), Decoded::Raster(b)) => Arc::ptr_eq(a, b),
+            _ => false,
+        }
+    }
+
     pub fn is_raw(&self) -> bool {
         matches!(self, Decoded::Raw { .. })
     }

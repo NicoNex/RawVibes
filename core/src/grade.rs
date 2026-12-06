@@ -86,6 +86,14 @@ pub struct Params {
     pub vignette_mid: f32,
     pub vignette_round: f32,
     pub vignette_feather: f32,
+    /// Film grain (finish, not in LUTs; `grain.rs`): amount 0–100, size and roughness −100..100 around
+    /// their defaults, colour 0–100 (0 = monochrome), and how much more or less in shadows and highlights.
+    pub grain: f32,
+    pub grain_size: f32,
+    pub grain_roughness: f32,
+    pub grain_color: f32,
+    pub grain_shadows: f32,
+    pub grain_highlights: f32,
     /// Input decoder id ([`Profile::curve`]); 0 = display-referred Rec.709.
     #[serde(skip)]
     pub input: u32,
@@ -139,6 +147,21 @@ impl Params {
         self.image_map = [o[0], o[1], r[0] - o[0], r[1] - o[1], d[0] - o[0], d[1] - o[1]];
         self.vignette_view = shown.rect_in(crop);
         self.vignette_aspect = crop.size[0] / crop.size[1];
+    }
+
+    pub(crate) fn grain_values(&self) -> [f32; 6] {
+        [self.grain, self.grain_size, self.grain_roughness, self.grain_color, self.grain_shadows, self.grain_highlights]
+    }
+
+    pub(crate) fn set_grain(&mut self, v: [f32; 6]) {
+        [
+            self.grain,
+            self.grain_size,
+            self.grain_roughness,
+            self.grain_color,
+            self.grain_shadows,
+            self.grain_highlights,
+        ] = v;
     }
 
     /// Makes the LUT's input domain the signal of `profile`.
@@ -195,10 +218,11 @@ pub enum Stage {
     HueCurves,
     Match,
     Vignette,
+    Grain,
 }
 
 impl Stage {
-    pub const ALL: [Stage; 11] = [
+    pub const ALL: [Stage; 12] = [
         Stage::Match,
         Stage::WhiteBalance,
         Stage::Tone,
@@ -210,6 +234,7 @@ impl Stage {
         Stage::Wheels,
         Stage::Curves,
         Stage::Vignette,
+        Stage::Grain,
     ];
 }
 
@@ -260,6 +285,7 @@ impl Grade {
                 (p.vignette, p.vignette_mid) = (d.vignette, d.vignette_mid);
                 (p.vignette_round, p.vignette_feather) = (d.vignette_round, d.vignette_feather);
             }
+            Stage::Grain => p.set_grain(d.grain_values()),
             Stage::HueCurves => (HUE_HUE..=LUM_SAT).for_each(|c| curves[c] = neutral_curve(c)),
             Stage::Match => {
                 (p.match_amount, p.match_ab) = (d.match_amount, d.match_ab);
@@ -368,8 +394,11 @@ mod tests {
     fn params_layout_matches_wgsl() {
         // 12 scalars + 4×4 wheels + 3×8 hue + mixer 9+1+3+1 + film 2 + match 1+6
         // + soft light + vignette 4 + input + 3×3 gamut + split,width,height,lut_size,overlay
-        // + vignette view 4 + aspect + hdr stops, scene + image map 6 + mask 1+3 + hue
-        assert_eq!(std::mem::size_of::<Params>(), (12 + 16 + 24 + 14 + 2 + 7 + 1 + 4 + 1 + 9 + 5 + 5 + 2 + 10 + 1) * 4);
+        // + vignette view 4 + aspect + hdr stops, scene + image map 6 + mask 1+3 + hue + grain 6
+        assert_eq!(
+            std::mem::size_of::<Params>(),
+            (12 + 16 + 24 + 14 + 2 + 7 + 1 + 4 + 1 + 9 + 5 + 5 + 2 + 10 + 1 + 6) * 4
+        );
     }
 
     #[test]

@@ -53,6 +53,7 @@ use rawvibes_core::grade::{
     BAND_HUE_RANGE, BAND_HUES, CURVES, Curve, Grade, HUE_HUE, HUE_SAT, LUM_SAT, LUMA, MASTER, Params, Stage,
     neutral_curve,
 };
+use rawvibes_core::grain::Film;
 use rawvibes_core::lab::{Blend, Layer, Source, Stack, oklch_to_srgb};
 use rawvibes_core::lut::{self, Format, Lut3d, LutEntry, MAX_LIBRARY};
 use rawvibes_core::makernote::CameraLut;
@@ -130,6 +131,8 @@ enum Msg {
     /// The preview encoded for a profile.
     Encoded(Profile, Arc<Photo>),
     Set(Field, f64),
+    /// The grain of a film (`Film::pick`).
+    Film(u32),
     Wheel(usize, f32, f32),
     WheelLuma(usize, f64),
     Band(usize),
@@ -1493,6 +1496,7 @@ impl App {
             w.set(v[0] as f64, v[1] as f64);
             luma.adj.set_value(v[2] as f64);
         }
+        sb.film.set_selected(Film::index(&self.grade.params) as u32);
         sb.curves.set_all(&curves);
         sb.hue_curves.set_all(&curves);
         sb.mixer.mono.set_active(p.mixer_mono > 0.5);
@@ -2689,6 +2693,7 @@ struct Sidebar {
     /// The grading tools, which the Masks tab shows too.
     tools: gtk::Box,
     sliders: Vec<(Slider, Field)>,
+    film: gtk::DropDown,
     wheels: Vec<(ColorWheel, Slider)>,
     hue: [Slider; 3],
     curves: CurveEditor,
@@ -3514,6 +3519,25 @@ fn build_sidebar(sender: &ComponentSender<App>, crop: &gtk::Box, masks: &gtk::Bo
     add(&vig, &gettext("Feather"), -100.0, 100.0, 0, None, |p| &mut p.vignette_feather);
     photo.append(&phase_label(&gettext("Effects")));
     photo.append(&eye_section(&gettext("Vignette"), &vig, false, &[], sender, Off::Grade(Stage::Vignette)));
+    let grain = vbox(4);
+    let names: Vec<String> =
+        std::iter::once(gettext("No grain")).chain(Film::ALL.map(film_name)).chain([gettext("Custom")]).collect();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    let film = gtk::DropDown::from_strings(&names);
+    film.set_hexpand(true);
+    film.update_property(&[gtk::accessible::Property::Label(&gettext("Film"))]);
+    let snd = sender.clone();
+    film.connect_selected_notify(move |d| edit(&snd, Msg::Film(d.selected())));
+    let film_row = gtk::Box::builder().css_classes(["slider-row"]).build();
+    film_row.append(&film);
+    grain.append(&film_row);
+    add(&grain, &gettext("Amount"), 0.0, 100.0, 0, None, |p| &mut p.grain);
+    add(&grain, &gettext("Size"), -100.0, 100.0, 0, None, |p| &mut p.grain_size);
+    add(&grain, &gettext("Roughness"), -100.0, 100.0, 0, None, |p| &mut p.grain_roughness);
+    add(&grain, &gettext("Colour"), 0.0, 100.0, 0, None, |p| &mut p.grain_color);
+    add(&grain, &gettext("In the shadows"), -100.0, 100.0, 0, None, |p| &mut p.grain_shadows);
+    add(&grain, &gettext("In the highlights"), -100.0, 100.0, 0, None, |p| &mut p.grain_highlights);
+    photo.append(&eye_section(&gettext("Film grain"), &grain, false, &[], sender, Off::Grade(Stage::Grain)));
     panel.append(&photo);
     panel.append(&grade);
     let meta = MetaUi::new(sender);
@@ -3574,6 +3598,7 @@ fn build_sidebar(sender: &ComponentSender<App>, crop: &gtk::Box, masks: &gtk::Bo
         grade,
         tools,
         sliders,
+        film,
         wheels,
         hue,
         curves,
@@ -4392,6 +4417,8 @@ impl SimpleComponent for App {
                 }
             }),
         );
+        let (b, root) = (masks_ui.follow.clone(), masks_ui.root.clone());
+        shortcut("a", Box::new(move || b.set_active(b.is_active() != root.is_mapped())));
         for (key, step) in [("bracketleft", -4.0), ("bracketright", 4.0)] {
             let (snd, root, c) = (sender.clone(), masks_ui.root.clone(), masks_ui.canvas.clone());
             shortcut(
@@ -4911,6 +4938,7 @@ impl SimpleComponent for App {
                 self.ui.window.set_title(Some(&format!("{} — RawVibes", file_label(&path))));
                 self.zoom = None;
                 self.reset_crop();
+                self.send(Job::SetDecoded(decoded.clone()));
                 self.decoded = Some(decoded);
                 self.path = Some(path);
                 self.develop = Develop::default();
@@ -4975,7 +5003,17 @@ impl SimpleComponent for App {
                     self.show_source();
                 }
             }
-            Msg::Set(field, v) => self.edit_look(|p, _| *field(p) = v as f32),
+            Msg::Set(field, v) => {
+                self.edit_look(|p, _| *field(p) = v as f32);
+                SHOWING.set(true);
+                self.ui.sidebar.film.set_selected(Film::index(&self.grade.params) as u32);
+                SHOWING.set(false);
+            }
+            Msg::Film(i) => {
+                Film::pick(i as usize, &mut self.grade.params);
+                self.show_look();
+                self.render();
+            }
             Msg::Wheel(i, x, y) => self.edit_look(|p, _| {
                 let w = wheel_mut(p, i);
                 (w[0], w[1]) = (x, y);
@@ -6294,6 +6332,7 @@ fn shortcuts_dialog() -> adw::ShortcutsDialog {
         (gettext("Delete the mask"), "Delete"),
         (gettext("Smaller brush"), "bracketleft"),
         (gettext("Larger brush"), "bracketright"),
+        (gettext("Brush follows edges"), "a"),
         (gettext("Metadata view"), "<Alt>4"),
         (gettext("LUT Lab view"), "<Alt>5"),
         (gettext("Browse LUTs"), "b"),
@@ -6469,6 +6508,19 @@ fn no_photo_to_match() -> String {
 /// Display-encoded float pixels as RGBA8, for thumbnails.
 fn rgba8(pixels: &[[f32; 4]]) -> Vec<u8> {
     pixels.iter().flat_map(|p| p.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8)).collect()
+}
+
+fn film_name(f: Film) -> String {
+    match f {
+        Film::Fine => gettext("Fine colour film, ISO 100"),
+        Film::Standard => gettext("Colour film, ISO 400"),
+        Film::Fast => gettext("Fast colour film, ISO 800"),
+        Film::Pushed => gettext("Pushed colour film, ISO 3200"),
+        Film::Tabular => gettext("Fine black & white, ISO 100"),
+        Film::Classic => gettext("Classic black & white, ISO 400"),
+        Film::MediumFormat => gettext("Medium format"),
+        Film::Super16 => gettext("Super 16 cinema"),
+    }
 }
 
 #[cfg(test)]

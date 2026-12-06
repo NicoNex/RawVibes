@@ -323,6 +323,14 @@ fn grade_cases() -> Vec<Case> {
         c.base = Box::new(|p| p.vignette = -80.0);
         cases.push(c);
     }
+    // Grain: how much a flat grey varies.
+    let varies = |px: &[[f32; 3]]| {
+        let grey = mean(px, |_, _| true, |c| c[0]);
+        mean(px, |_, _| true, |c| (c[0] - grey).abs())
+    };
+    let mut c = case("grain amount", |p, v| p.grain = v, (0.0, 100.0), varies, Dir::Up);
+    c.base = Box::new(|p| p.image_map = [0.0, 0.0, 0.01, 0.0, 0.0, 0.01]); // close enough to see it
+    cases.push(c);
     cases
 }
 
@@ -334,7 +342,7 @@ fn audit_grade_sliders() {
     let (chart, grey) = (gpu.upload(&chart()), gpu.upload(&grey));
     let mut fails = Vec::new();
     for c in grade_cases() {
-        let photo = if c.name.starts_with("vignette") { &grey } else { &chart };
+        let photo = if c.name.starts_with("vignette") || c.name.starts_with("grain") { &grey } else { &chart };
         let render = |v: f32| {
             let mut g = Grade::default();
             (c.base)(&mut g.params);

@@ -16,6 +16,7 @@ use rawvibes_core::develop::{Detail, Develop};
 use rawvibes_core::export::{self, PhotoFormat};
 use rawvibes_core::gpu::{self, Done, Job};
 use rawvibes_core::grade::{CURVES, Curve, Grade, MASTER, Params, Stage, neutral_curve};
+use rawvibes_core::grain::Film;
 use rawvibes_core::lab::Blend;
 use rawvibes_core::lensdb;
 use rawvibes_core::lut::{Format, Lut3d, LutEntry};
@@ -238,6 +239,8 @@ pub enum Msg {
     RawRead(u64, PathBuf, Result<Arc<RawData>, String>),
     Encoded(Profile, Arc<Photo>),
     Set(Field, f64),
+    /// The grain of a film (`Film::pick`).
+    Film(usize),
     Wheel(usize, f32, f32),
     WheelLuma(usize, f64),
     Band(usize),
@@ -1297,6 +1300,10 @@ impl App {
                 }
             }
             Msg::Set(field, v) => self.edit_look(|p, _| *field(p) = v as f32),
+            Msg::Film(i) => {
+                Film::pick(i, &mut self.grade.params);
+                self.render();
+            }
             Msg::Wheel(i, x, y) => self.edit_look(|p, _| {
                 let w = wheel_mut(p, i);
                 (w[0], w[1]) = (x, y);

@@ -5,7 +5,7 @@ import QtQuick.Layouts
 import RawVibes
 
 // The Photo tab: the photo's signal, then its development (RAWs only), in the order they are usually done:
-// light and colour, geometry, detail judged at 100%, then the vignette effect.
+// light and colour, geometry, detail judged at 100%, then the vignette and the grain.
 ColumnLayout {
     id: page
     readonly property var s: Store.s
@@ -254,6 +254,34 @@ ColumnLayout {
                 required property var modelData
                 Layout.fillWidth: true
                 label: modelData[1]
+                value: page.s.params ? page.s.params[modelData[0]] : 0
+                onMoved: (v) => Store.cmd("set", { key: modelData[0], v: v })
+            }
+        }
+    }
+    Section {
+        title: Store.tr("Film grain")
+        eye: "g:Grain"
+        open: false
+        Choice {
+            Layout.fillWidth: true
+            model: Store.c.films
+            currentIndex: page.s.film || 0
+            Accessible.name: Store.tr("Film")
+            onActivated: (i) => {
+                Store.cmd("film", { i: i })
+                // "Custom" picks nothing: back to the film there is.
+                currentIndex = Qt.binding(() => page.s.film || 0)
+            }
+        }
+        Repeater {
+            model: [["grain", Store.tr("Amount"), 0], ["grain_size", Store.tr("Size"), -100], ["grain_roughness", Store.tr("Roughness"), -100],
+                    ["grain_color", Store.tr("Colour"), 0], ["grain_shadows", Store.tr("In the shadows"), -100], ["grain_highlights", Store.tr("In the highlights"), -100]]
+            ValueSlider {
+                required property var modelData
+                Layout.fillWidth: true
+                label: modelData[1]
+                from: modelData[2]
                 value: page.s.params ? page.s.params[modelData[0]] : 0
                 onMoved: (v) => Store.cmd("set", { key: modelData[0], v: v })
             }

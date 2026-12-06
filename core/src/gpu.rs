@@ -12,13 +12,13 @@ use crate::export::{self, Exported, PhotoFormat};
 use crate::grade::{CURVE_RES, CURVES, Grade, Params};
 use crate::lab::{self, Blend, Layer, Source, Stack};
 use crate::lut::{Format, Lut3d};
-use crate::masks::{BRUSH_RES, LocalDetail, Mask, Shape, details, pack};
+use crate::masks::{BRUSH_RES, Guide, LocalDetail, Mask, Shape, details, need_guide, pack};
 use crate::matching::{self, Match};
 use crate::photo::{Decoded, Photo, RAW_SMALL, THUMB_MAX};
 use crate::profiles::Profile;
 use crate::raw::{GpuRaw, RawData};
 use crate::scopes::Scopes;
-use crate::view::Region;
+use crate::view::{Pyramid, Region};
 
 pub struct Gpu {
     pub(crate) device: wgpu::Device,
@@ -36,6 +36,9 @@ pub struct Gpu {
     no_lut: wgpu::Buffer,
     /// The masks' brush strokes, rasterised.
     brushes: std::cell::RefCell<Brushes>,
+    /// Film grain, by roughness; the first, of none, for photos without.
+    grain: std::cell::RefCell<Vec<(Option<i32>, wgpu::TextureView)>>,
+    repeating: wgpu::Sampler,
     /// RAW load and develop passes (`raw.wgsl`).
     pub(crate) raw: crate::raw::Pipelines,
     /// Exports start in small strips, slower: the GPU shares a small RAM, or an export lost the device.
@@ -84,6 +87,8 @@ pub struct GpuPhoto {
     pub(crate) scene: std::cell::Cell<bool>,
     /// The same RAW developed with the details its masks ask for, one after the other, and which those are.
     alts: std::cell::RefCell<Option<(wgpu::Buffer, Vec<LocalDetail>)>>,
+    /// What its masks' brushes follow the edges of.
+    guide: std::cell::RefCell<Option<Arc<Guide>>>,
     pub(crate) width: u32,
     pub(crate) height: u32,
 }
@@ -127,6 +132,25 @@ pub(crate) fn shader<'a>(
             cache: None,
         })
     }
+}
+
+/// A square 8-bit texture of `count` layers, with its mipmaps.
+fn layers(device: &wgpu::Device, side: u32, count: u32, mips: u32) -> (wgpu::Texture, wgpu::TextureView) {
+    let t = device.create_texture(&wgpu::TextureDescriptor {
+        label: None,
+        size: wgpu::Extent3d { width: side, height: side, depth_or_array_layers: count },
+        mip_level_count: mips,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::R8Unorm,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    });
+    let view = t.create_view(&wgpu::TextureViewDescriptor {
+        dimension: Some(wgpu::TextureViewDimension::D2Array),
+        ..Default::default()
+    });
+    (t, view)
 }
 
 /// The system's RAM in KB, which an integrated GPU shares; `None` on macOS, where it is never short.
@@ -190,6 +214,15 @@ impl Gpu {
             curves: uniform(CURVES * CURVE_RES * 4),
             no_lut: uniform(16),
             brushes: Default::default(),
+            grain: vec![(None, layers(&device, 1, 1, 1).1)].into(),
+            repeating: device.create_sampler(&wgpu::SamplerDescriptor {
+                address_mode_u: wgpu::AddressMode::Repeat,
+                address_mode_v: wgpu::AddressMode::Repeat,
+                mag_filter: wgpu::FilterMode::Linear,
+                min_filter: wgpu::FilterMode::Linear,
+                mipmap_filter: wgpu::MipmapFilterMode::Linear,
+                ..Default::default()
+            }),
             raw: crate::raw::Pipelines::new(&device),
             low_memory: low_memory.into(),
             #[cfg(test)]
@@ -224,10 +257,17 @@ impl Gpu {
     }
 
     pub(crate) fn bind(&self, pipeline: &wgpu::ComputePipeline, entries: &[(u32, &wgpu::Buffer)]) -> wgpu::BindGroup {
-        let entries: Vec<_> = entries
-            .iter()
-            .map(|(b, buf)| wgpu::BindGroupEntry { binding: *b, resource: buf.as_entire_binding() })
-            .collect();
+        let entries: Vec<_> = entries.iter().map(|(b, buf)| (*b, buf.as_entire_binding())).collect();
+        self.bind_all(pipeline, entries)
+    }
+
+    fn bind_all(
+        &self,
+        pipeline: &wgpu::ComputePipeline,
+        entries: Vec<(u32, wgpu::BindingResource)>,
+    ) -> wgpu::BindGroup {
+        let entries: Vec<_> =
+            entries.into_iter().map(|(binding, resource)| wgpu::BindGroupEntry { binding, resource }).collect();
         self.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: None,
             layout: &pipeline.get_bind_group_layout(0),
@@ -264,6 +304,7 @@ impl Gpu {
                 hdr: Default::default(),
                 scene: Default::default(),
                 alts: Default::default(),
+                guide: Default::default(),
                 width: w,
                 height: h,
             });
@@ -315,8 +356,48 @@ impl Gpu {
         GpuLut { buf: self.storage(bytemuck::cast_slice(&data)), size: lut.size as u32 }
     }
 
+    /// The film grain `grade` asks for.
+    fn grain_film(&self, grade: &Grade) -> wgpu::TextureView {
+        use crate::grain::{MIPS, SIDE, TONES, tile};
+        let tiles = &mut *self.grain.borrow_mut();
+        // In steps too small to see: a drag makes few.
+        let roughness = (grade.params.grain_roughness / 5.0).round() as i32;
+        let on = grade.params.grain != 0.0 || grade.masks.iter().any(|m| m.adjust.grain != 0.0);
+        let wanted = on.then_some(roughness);
+        if !tiles.iter().any(|t| t.0 == wanted) {
+            let (texture, new) = layers(&self.device, SIDE as u32, TONES as u32, MIPS as u32);
+            for (z, mips) in tile(roughness as f32 * 5.0).iter().enumerate() {
+                for (m, px) in mips.iter().enumerate() {
+                    let side = (SIDE >> m) as u32;
+                    self.queue.write_texture(
+                        wgpu::TexelCopyTextureInfo {
+                            texture: &texture,
+                            mip_level: m as u32,
+                            origin: wgpu::Origin3d { x: 0, y: 0, z: z as u32 },
+                            aspect: wgpu::TextureAspect::All,
+                        },
+                        px,
+                        wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(side), rows_per_image: None },
+                        wgpu::Extent3d { width: side, height: side, depth_or_array_layers: 1 },
+                    );
+                }
+            }
+            // The oldest goes.
+            if tiles.len() > 4 {
+                tiles.remove(1);
+            }
+            tiles.push((wanted, new));
+        }
+        tiles.iter().find(|t| t.0 == wanted).expect("made above").1.clone()
+    }
+
     /// The masks for `grade.wgsl`, and their brush rasters.
-    fn mask_buffers(&self, masks: &[Mask], developed: &[LocalDetail]) -> (wgpu::Buffer, wgpu::Buffer) {
+    fn mask_buffers(
+        &self,
+        masks: &[Mask],
+        developed: &[LocalDetail],
+        guide: Option<&Guide>,
+    ) -> (wgpu::Buffer, wgpu::Buffer) {
         const LAYER: u64 = (BRUSH_RES * BRUSH_RES) as u64;
         let b = &mut *self.brushes.borrow_mut();
         let strokes = || {
@@ -326,7 +407,8 @@ impl Gpu {
             })
         };
         // Where each brush goes: where it is, where it was being painted, a place no other needs, a new one.
-        let mut places: Vec<Option<usize>> = strokes().map(|s| b.layers.iter().position(|l| l.holds(s))).collect();
+        let mut places: Vec<Option<usize>> =
+            strokes().map(|s| b.layers.iter().position(|l| l.holds(s, guide))).collect();
         for (i, s) in strokes().enumerate() {
             if places[i].is_some() {
                 continue;
@@ -334,7 +416,7 @@ impl Gpu {
             let free = |n: &usize| !places.contains(&Some(*n));
             let oldest = (0..b.layers.len()).filter(free).min_by_key(|&n| b.layers[n].used);
             let spare = oldest.filter(|_| b.layers.len() >= BRUSH_LAYERS);
-            let place = (0..b.layers.len()).filter(free).find(|&n| b.layers[n].continues(s)).or(spare);
+            let place = (0..b.layers.len()).filter(free).find(|&n| b.layers[n].continues(s, guide)).or(spare);
             let place = place.unwrap_or_else(|| {
                 let mut enc = self.device.create_command_encoder(&Default::default());
                 let usage = wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::COPY_SRC;
@@ -347,7 +429,7 @@ impl Gpu {
                 b.layers.push(Default::default());
                 b.layers.len() - 1
             });
-            let pixels = b.layers[place].paint(s);
+            let pixels = b.layers[place].paint(s, guide);
             self.queue.write_buffer(b.buf.as_ref().expect("made with its layer"), LAYER * place as u64, &pixels);
             places[i] = Some(place);
         }
@@ -478,12 +560,19 @@ impl Gpu {
         });
         let mut entries = vec![(0, &self.params), (1, &self.curves), (2, &photo.src), (5, lut)];
         let alts = photo.alts.borrow();
-        let buffers = masked.then(|| self.mask_buffers(&grade.masks, alts.as_ref().map_or(&[], |a| &a.1)));
+        let buffers = masked.then(|| {
+            let developed = alts.as_ref().map_or(&[][..], |a| &a.1);
+            self.mask_buffers(&grade.masks, developed, photo.guide.borrow().as_deref())
+        });
         if let Some((masks, brushes)) = &buffers {
             entries.extend([(7, masks), (8, brushes), (9, alts.as_ref().map_or(&self.no_lut, |a| &a.0))]);
         }
         entries.extend([3, 6].into_iter().zip(outputs.iter().map(|o| o.0)));
-        let bind = self.bind(pipeline, &entries);
+        let film = self.grain_film(grade);
+        let mut entries: Vec<_> = entries.into_iter().map(|(b, buf)| (b, buf.as_entire_binding())).collect();
+        entries.push((10, wgpu::BindingResource::TextureView(&film)));
+        entries.push((11, wgpu::BindingResource::Sampler(&self.repeating)));
+        let bind = self.bind_all(pipeline, entries);
         self.run_all(pipeline, &bind, photo.width * photo.height, outputs)
     }
 
@@ -560,6 +649,8 @@ fn after(base: &Lut3d, lut: &Lut3d) -> Lut3d {
 }
 
 pub enum Job {
+    /// The photo opened: what brushes that follow edges look at.
+    SetDecoded(Decoded),
     SetPhoto(Arc<Photo>),
     /// A RAW to develop on the GPU from now on (replaces the previous one);
     /// answered by `Done::RawLoaded` with the same generation.
@@ -772,6 +863,10 @@ struct Worker {
     raw_ca: bool,
     /// The CA-corrected data, computed once per photo (`None` inside: not a Bayer RAW).
     ca_data: Option<Option<Arc<RawData>>>,
+    /// The photo open, the detail it is shown with, and what brushes follow of it.
+    decoded: Option<Decoded>,
+    detail: crate::develop::Detail,
+    guide: Option<(Decoded, crate::develop::Detail, Arc<Guide>)>,
     /// The whole (cropped) uploaded photo — a raster or the test chart — and its pixels.
     fit: Option<GpuPhoto>,
     source: Option<Arc<Photo>>,
@@ -1044,6 +1139,51 @@ impl Worker {
         }
     }
 
+    /// The whole of `d` as `size`, before any edit but `geometry`.
+    fn reference(
+        &self,
+        gpu: &Gpu,
+        d: &Decoded,
+        geometry: &crate::develop::Detail,
+        (w, h): (u32, u32),
+    ) -> Option<Arc<Photo>> {
+        let (full_w, full_h) = d.size();
+        let region = Region::whole(full_w, full_h);
+        let dev = Develop { detail: *geometry, ..Default::default() };
+        let Decoded::Raw { camera, .. } = d else {
+            return Some(d.encode_region(&region, w, h, Profile::Standard, &dev));
+        };
+        let raw = self.raw.as_ref().filter(|_| self.raw_camera.as_ref().is_some_and(|c| Arc::ptr_eq(c, camera)))?;
+        let mut slot = None;
+        gpu.develop_stages(&mut slot, raw, &region, w, h, &dev, Profile::Standard, false).ok()?;
+        Some(Arc::new(gpu.read_photo(&slot?)))
+    }
+
+    /// What `masks`' brushes follow the edges of in `d`, shown with `detail`; `None` if they follow none.
+    fn guide(&mut self, gpu: &Gpu, masks: &[Mask], d: &Decoded, detail: &crate::develop::Detail) -> Option<Arc<Guide>> {
+        if !need_guide(masks) {
+            return None;
+        }
+        let geometry = detail.geometry();
+        if let Some((of, with, guide)) = &self.guide
+            && of.is(d)
+            && *with == geometry
+        {
+            return Some(guide.clone());
+        }
+        let photo = self.reference(gpu, d, &geometry, Guide::size(d.size()))?;
+        // shortcut: a log raster is followed as the log signal it is, flatter; pass its profile if edges get lost.
+        let guide = Arc::new(Guide::new(&photo, Profile::Standard));
+        self.guide = Some((d.clone(), geometry, guide.clone()));
+        Some(guide)
+    }
+
+    /// [`Worker::guide`] for the photo open.
+    fn shown_guide(&mut self, gpu: &Gpu, masks: &[Mask]) -> Option<Arc<Guide>> {
+        let detail = self.detail;
+        self.decoded.clone().and_then(|d| self.guide(gpu, masks, &d, &detail))
+    }
+
     /// Frees the previews' working buffers: the next develop makes them again.
     fn trim(&self) {
         let alts = self.alt_slots.iter().flatten().flatten();
@@ -1098,6 +1238,20 @@ impl Worker {
             }
         }
         let (w, h) = Decoded::fit_size(&e.crop, u32::MAX);
+        let mut guide =
+            || catch_unwind(AssertUnwindSafe(|| self.guide(gpu, &e.grade.masks, &e.decoded, &e.develop.detail)));
+        let guide = match guide() {
+            Ok(g) => g,
+            Err(p) if out_of_memory(&*p) => {
+                gpu.recover();
+                self.trim();
+                self.guide(gpu, &e.grade.masks, &e.decoded, &e.develop.detail)
+            }
+            Err(p) => resume_unwind(p),
+        };
+        // Rows developed past a strip's own: brushes that follow edges read around each pixel.
+        let around =
+            if guide.is_some() { e.decoded.size().0.max(e.decoded.size().1) * 2 / BRUSH_RES as u32 + 2 } else { 0 };
         let look = (!e.look.layers.is_empty())
             .then(|| gpu.upload_lut(&lab::compose(&e.look, EXPORT_LOOK, &|g| self.bake_cached(gpu, g))));
         let limits = gpu.device.limits();
@@ -1118,10 +1272,12 @@ impl Worker {
                     return Ok(None);
                 }
                 let y1 = (y0 + rows).min(h);
-                let strip = export::strip(&e.crop, h, y0, y1);
+                let (top, bottom) = (y0.saturating_sub(around), (y1 + around).min(h));
+                let rows = bottom - top;
+                let strip = export::strip(&e.crop, h, top, bottom);
                 if raw {
                     let gpu_raw = self.raw.as_ref().ok_or("the photo is not loaded")?;
-                    gpu.develop_stages(&mut slot, gpu_raw, &strip, w, y1 - y0, &e.develop, e.profile, false)?;
+                    gpu.develop_stages(&mut slot, gpu_raw, &strip, w, rows, &e.develop, e.profile, false)?;
                     let photo = slot.as_ref().expect("developed above");
                     gpu.develop_alts(
                         photo,
@@ -1134,10 +1290,10 @@ impl Worker {
                         false,
                     )?;
                 } else {
-                    gpu.fits(w as u64 * (y1 - y0) as u64 * 16)?;
+                    gpu.fits(w as u64 * rows as u64 * 16)?;
                     gpu.upload_into(
                         &mut slot,
-                        &e.decoded.encode_region(&strip, w, y1 - y0, e.profile, &Develop::default()),
+                        &e.decoded.encode_region(&strip, w, rows, e.profile, &Develop::default()),
                     );
                 }
                 let mut grade = e.grade.clone();
@@ -1145,7 +1301,13 @@ impl Worker {
                 if !e.format.hdr() {
                     grade.params.hdr_stops = 0.0;
                 }
-                gpu.render16(slot.as_ref().expect("developed above"), &grade, look.as_ref(), &mut out, &mut gains);
+                let photo = slot.as_ref().expect("developed above");
+                photo.guide.replace(guide.clone());
+                let (mut rgb, mut gain) = (Vec::new(), Vec::new());
+                gpu.render16(photo, &grade, look.as_ref(), &mut rgb, &mut gain);
+                let own = ((y0 - top) * w) as usize..((y1 - top) * w) as usize;
+                out.extend(&rgb[3 * own.start..3 * own.end]);
+                gains.extend(gain.get(own).unwrap_or_default());
                 notify(Done::ExportProgress(start + (1.0 - start) * y1 as f32 / h as f32));
             }
             let headroom = if e.format.hdr() { e.grade.params.hdr_stops } else { 0.0 };
@@ -1178,6 +1340,7 @@ impl Worker {
 
     fn handle(&mut self, gpu: &Gpu, job: Job, notify: &impl Fn(Done)) {
         match job {
+            Job::SetDecoded(d) => (self.decoded, self.guide) = (Some(d), None),
             Job::SetPhoto(p) => {
                 // Always back to the whole photo; same pixels (e.g. only the input
                 // profile changed, or a zoom-out): keep the upload.
@@ -1199,6 +1362,7 @@ impl Worker {
                 notify(Done::RawLoaded(generation, path, loaded));
             }
             Job::DevelopRaw { generation, region, width, height, develop, details, profile, view } => {
+                self.detail = develop.detail;
                 self.sync_ca(gpu, develop.detail.ca_correct);
                 #[cfg(feature = "ai")]
                 self.ai_begin(gpu, develop.detail.nr_ai, notify);
@@ -1255,7 +1419,9 @@ impl Worker {
                 });
             }
             Job::Render(grade, split) => {
+                let guide = self.shown_guide(gpu, &grade.masks);
                 let Some(ph) = self.shown() else { return };
+                ph.guide.replace(guide);
                 // shortcut: the scopes read the SDR rendition; give them a stops scale above SDR white for HDR.
                 let (rgba, hdr) = if grade.params.hdr_stops > 0.0 {
                     let (rgba, hdr) = gpu.render_hdr(ph, &grade, self.look.as_ref(), split);
@@ -1282,6 +1448,7 @@ impl Worker {
                 self.roll = (generation, roll);
             }
             Job::RenderRoll(grades, active) => {
+                let shown = active.and_then(|i| self.shown_guide(gpu, &grades.get(i)?.masks));
                 let generation = self.roll.0;
                 for ((index, f), grade) in self.roll.1.iter_mut().enumerate().zip(grades) {
                     // shortcut: other photos' looks are not loaded, so their frames show the grade only.
@@ -1289,7 +1456,18 @@ impl Worker {
                     let key = (grade, look.is_some());
                     if f.last.as_ref() != Some(&key) {
                         let ph = &f.gpu;
+                        // The open photo's own, its rasters already made; the others' from what the strip has of them.
+                        let guide = shown.clone().filter(|_| active == Some(index));
+                        ph.guide.replace(guide.or_else(|| {
+                            need_guide(&key.0.masks).then(|| {
+                                let (w, h) = Guide::size((ph.width, ph.height));
+                                let large = Pyramid::new((*f.photo).clone());
+                                let region = Region::whole(ph.width, ph.height);
+                                Arc::new(Guide::new(&large.resample(&region, w, h), Profile::Standard))
+                            })
+                        }));
                         let rgba = gpu.render(ph, &key.0, look, 0.0);
+                        ph.guide.take();
                         notify(Done::RollFrame { generation, index, width: ph.width, height: ph.height, rgba });
                         f.last = Some(key);
                     }
@@ -1328,7 +1506,9 @@ impl Worker {
                 notify(Done::PhotoExported(r));
             }
             Job::ExportFrame(grade) => {
+                let guide = self.shown_guide(gpu, &grade.masks);
                 let Some(ph) = self.whole() else { return };
+                ph.guide.replace(guide);
                 let (mut rgb, mut gains) = (Vec::new(), Vec::new());
                 gpu.render16(ph, &grade, self.look.as_ref(), &mut rgb, &mut gains);
                 let headroom = grade.params.hdr_stops;
@@ -1612,7 +1792,9 @@ mod tests {
         };
         let mut grade = Grade::default();
         grade.params.vignette = -60.0;
+        (grade.params.grain, grade.params.grain_color) = (40.0, 50.0);
         let mut editor = crate::masks::Editor::default();
+        editor.brush.follow = true;
         for (kind, at) in [(crate::masks::Kind::Radial, [0.5, 0.35]), (crate::masks::Kind::Brush, [0.4, 0.4])] {
             editor.begin(&mut grade.masks, kind, crate::masks::Target::New);
             editor.press(&mut grade.masks, at, 0.01, false, || None);
@@ -1914,7 +2096,8 @@ mod tests {
         };
         let linear = Shape::Linear { from: [0.4, 0.0], to: [0.6, 0.0] };
         let radial = Shape::Radial { center: [0.25, 0.25], radii: [0.1, 0.1], angle: 0.0, feather: 0.0 };
-        let stroke = Stroke { points: vec![[0.75, 0.25]], radius: 0.1, feather: 0.0, flow: 100.0, erase: false };
+        let stroke =
+            Stroke { points: vec![[0.75, 0.25]], radius: 0.1, feather: 0.0, flow: 100.0, erase: false, edges: 0.0 };
         let brush = Shape::Brush { strokes: vec![stroke] };
         let grade = |masks| Grade { masks, ..Default::default() };
         let at = |g: &Grade, x: usize, y: usize| gpu.render(&photo, g, None, 0.0)[(y * 64 + x) * 4];
@@ -2101,6 +2284,50 @@ mod tests {
         let at = |x: u32, y: u32| out[((y * w + x) * 4) as usize];
         assert!(at(0, 0) + 20 < at(w / 2, h / 2), "corner {} centre {}", at(0, 0), at(w / 2, h / 2));
         assert!(at(w / 2, h / 2).abs_diff(128) <= 1);
+    }
+
+    /// Film grain keeps the tones, leaves black and white alone, is the same film zoomed in, finer from afar,
+    /// and never reaches a LUT.
+    #[test]
+    fn film_grain() {
+        let Ok(gpu) = Gpu::new() else { return eprintln!("no GPU, skipped") };
+        let photo = gpu.upload(&grey(400, 400));
+        let mut g = Grade::default();
+        (g.params.grain, g.params.grain_color) = (50.0, 50.0);
+        let mut view = |size: f32, p: &GpuPhoto| {
+            g.params.image_map = [0.2, 0.2, size, 0.0, 0.0, size];
+            gpu.render(p, &g, None, 0.0)
+        };
+        let stats = |px: &[u8]| {
+            let v: Vec<f32> = px.iter().step_by(4).map(|v| *v as f32).collect();
+            let mean = v.iter().sum::<f32>() / v.len() as f32;
+            (mean, (v.iter().map(|v| (v - mean).powi(2)).sum::<f32>() / v.len() as f32).sqrt())
+        };
+        let (near, far) = (view(0.05, &photo), view(0.8, &photo));
+        let (a, b) = (stats(&near), stats(&far));
+        assert!((a.0 - 128.0).abs() < 1.5 && (b.0 - 128.0).abs() < 1.5, "{a:?} {b:?}");
+        assert!(a.1 > 4.0 && b.1 < a.1 / 3.0 && b.1 > 0.2, "{a:?} {b:?}");
+        assert!(near.as_chunks::<4>().0.iter().any(|c| c[0] != c[1]));
+        // Twice as close: every other pixel's neighbourhood is the same film.
+        let close = view(0.025, &photo);
+        let at = |px: &[u8], x: usize, y: usize| px[(y * 400 + x) * 4] as f32;
+        let same = (0..400 * 400).filter(|i| i % 2 == 0).map(|i| (i % 400, i / 400));
+        let worst = same.map(|(x, y)| (at(&close, x, y) - at(&near, x / 2, y / 2)).abs()).sum::<f32>() / 80_000.0;
+        assert!(worst < 0.6 * a.1, "{worst}");
+        for v in [0.0, 1.0] {
+            let flat = gpu.upload(&Photo { width: 4, height: 4, pixels: vec![[v, v, v, 1.0]; 16] });
+            assert!(view(0.1, &flat).as_chunks::<4>().0.iter().all(|c| c[0] as f32 == v * 255.0));
+        }
+        assert_eq!(gpu.bake(&g, 9, String::new()).data, gpu.bake(&Grade::default(), 9, String::new()).data);
+        // Under a mask only, with none on the photo.
+        g.params.grain = 0.0;
+        g.params.image_map = [0.0; 6];
+        let mut mask = Mask::new(Shape::Linear { from: [0.4, 0.0], to: [0.6, 0.0] });
+        mask.adjust.grain = 80.0;
+        g.masks = vec![mask];
+        let px = gpu.render(&photo, &g, None, 0.0);
+        let row = |x0: usize| px[..1600].as_chunks::<4>().0[x0..x0 + 100].iter().any(|c| c[0] != 128);
+        assert!(row(0) && !row(300));
     }
 
     /// The creative vignette is a finish: it never reaches a LUT.

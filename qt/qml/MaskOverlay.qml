@@ -91,6 +91,8 @@ Item {
         readonly property real r: ov.t && ov.t.brush !== null ? ov.t.brush / ov.canvas.dpr : 0
         Ring { r: brush.r }
         Ring { r: brush.r * (1 - brush.b.feather / 100); dashed: true; visible: r > 2 && brush.b.feather > 0 }
+        // What it paints is like what is here.
+        Ring { r: 8; visible: brush.b.follow === true }
         // Plus paints, minus erases.
         Item {
             x: ov.pointer.mouseX; y: ov.pointer.mouseY

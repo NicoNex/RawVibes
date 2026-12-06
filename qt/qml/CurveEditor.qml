@@ -23,19 +23,11 @@ ColumnLayout {
     function points(ch) { return (s.curves || [])[ch] || neutral(ch) }
     function colour(ch) { return ch < 4 ? rgb[ch] : rgb[0] }
 
-    RowLayout {
+    Toggles {
         Layout.fillWidth: true
-        Toggles {
-            Layout.fillWidth: true
-            model: ed.names
-            current: ed.active - ed.first
-            onPicked: (i) => { ed.active = ed.first + i; plot.requestPaint() }
-        }
-        Btn {
-            text: Store.tr("Reset curve")
-            flat: true
-            onClicked: Store.cmd("curve", { ch: ed.active, points: ed.neutral(ed.active) })
-        }
+        model: ed.names
+        current: ed.active - ed.first
+        onPicked: (i) => { ed.active = ed.first + i; plot.requestPaint() }
     }
 
     Canvas {
@@ -154,6 +146,12 @@ ColumnLayout {
                 if (i >= 0) { pts.splice(i, 1); send() }
             }
         }
+    }
+    Btn {
+        Layout.alignment: Qt.AlignRight
+        text: Store.tr("Reset curve")
+        flat: true
+        onClicked: Store.cmd("curve", { ch: ed.active, points: ed.neutral(ed.active) })
     }
     Caption { text: ed.hint; visible: ed.hint !== "" }
 }

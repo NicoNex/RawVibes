@@ -33,6 +33,7 @@ Rectangle {
                 onClicked: seg.picked(index)
                 contentItem: Label {
                     text: b.modelData
+                    elide: Text.ElideRight
                     horizontalAlignment: Text.AlignHCenter
                     verticalAlignment: Text.AlignVCenter
                     color: b.checked ? Theme.accentInk : Theme.dim

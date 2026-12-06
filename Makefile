@@ -192,10 +192,10 @@ dmg_image = rm -f "$(3)" && if diskutil image create from --help >/dev/null 2>&1
 	else hdiutil create -volname "$(2)" -srcfolder $(1) -format UDZO "$(3)"; fi
 
 # The Qt interface as a .app: macdeployqt brings Qt's frameworks and plugins, the QML modules
-# the UI imports, and every other Homebrew library it links. Needs Homebrew qt, gettext, jpeg-xl,
+# the UI imports, and every other Homebrew library it links. Needs Homebrew qtdeclarative, qtsvg, gettext, jpeg-xl,
 # cmake, nasm, librsvg and lensfun.
 QTAPP := target/RawVibes-Qt.app
-dmg-qt: release models target/RawVibes.icns
+dmg-qt: qt models target/RawVibes.icns
 	rm -rf $(QTAPP) target/dmg-qt target/$(BIN)-qt-$(VERSION).dmg
 	install -d $(QTAPP)/Contents/MacOS $(QTAPP)/Contents/Resources
 	install -m755 target/release/$(BIN)-qt $(QTAPP)/Contents/MacOS/$(BIN)-qt

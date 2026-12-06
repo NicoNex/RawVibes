@@ -78,12 +78,10 @@ in one opens with its edits in the other.
 | | GTK 4 interface | Qt 6 interface |
 |---|---|---|
 | **Linux** | Yes, with HDR preview | Yes, with HDR preview |
-| **macOS** | Yes | Yes, with HDR preview (best choice for HDR screens) |
+| **macOS** | From source | Yes, with HDR preview |
 | **Windows** | | Yes, with HDR preview |
 
-On Linux, pick the one you like. On macOS, take the Qt interface if your screen is
-HDR (every recent MacBook Pro is): only it shows the brighter highlights while you
-edit. On Windows, the Qt interface is the app.
+On Linux, pick the one you like. On macOS and Windows, the Qt interface is the app.
 
 <img src="docs/screenshots/qt-photo.jpg" alt="The Qt interface of RawVibes on a Lumix S9 RAW of an Icelandic sunset over a glacier lagoon, with the HDR preview switched on in the Photo tab" width="100%">
 
@@ -378,8 +376,8 @@ tools/   lensfun database converter, model converter
 
 ## Install
 
-Every push to `master` builds the Arch Linux packages, two macOS disk images (GTK
-and Qt) and a Windows installer, and publishes them in the
+Every push to `master` builds the Arch Linux packages, a macOS disk image and a
+Windows installer, and publishes them in the
 [latest release](https://github.com/NicoNex/RawVibes/releases/latest). Once
 installed, RawVibes shows up under *Open With* when you right-click a photo or a RAW.
 
@@ -419,12 +417,12 @@ Other targets: `make test`, `make check` (format, clippy and tests), `make pot`
 
 ### macOS (Apple silicon)
 
-Two disk images: `rawvibes-qt-*.dmg` (Qt, with the HDR preview) and `rawvibes-*.dmg`
-(GTK). Open one, drag the app to Applications, and follow its `README.txt`: the app
-is not signed with an Apple Developer ID, so you clear the quarantine flag once with
-`xattr -cr /Applications/RawVibes-Qt.app` (or `RawVibes.app`). To build them
-yourself, install `qt gtk4 libadwaita adwaita-icon-theme librsvg jpeg-xl cmake nasm
-gettext dylibbundler lensfun` with Homebrew and run `make dmg-qt` or `make dmg`.
+Open `rawvibes-qt-*.dmg`, drag the app to Applications, and follow its `README.txt`:
+the app is not signed with an Apple Developer ID, so you clear the quarantine flag
+once with `xattr -cr /Applications/RawVibes-Qt.app`. To build it yourself, install
+`qtdeclarative qtsvg librsvg jpeg-xl cmake nasm gettext lensfun` with Homebrew and run `make dmg-qt`.
+For the GTK interface, add `gtk4 libadwaita adwaita-icon-theme dylibbundler` and run
+`make dmg`.
 
 ### Windows (x64)
 

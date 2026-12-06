@@ -34,11 +34,20 @@ jobs:
           pacman -Syu --noconfirm --needed base-devel git rust vulkan-icd-loader gettext unzip \
             python-onnx python-numpy cmake nasm lensfun libjxl ${{ matrix.deps }}
       - uses: actions/checkout@v7
+      - run: echo "VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n1)" >> "$GITHUB_ENV"
+      - uses: Swatinem/rust-cache@v2
+        # Where makepkg builds, and the cargo home of the user it runs as.
+        env:
+          CARGO_HOME: /home/builder/.cargo
+        with:
+          key: ${{ matrix.target }}
+          workspaces: ". -> packaging/arch/src/rawvibes-${{ env.VERSION }}/target"
+          cache-bin: "false"
       - name: Build with makepkg
         # makepkg refuses to run as root.
         run: |
           useradd -m builder
-          chown -R builder .
+          chown -R builder . /home/builder
           sudo -u builder git config --global --add safe.directory "$PWD"
           sudo -u builder bash tools/ci-make.sh ${{ matrix.target }}
       - uses: actions/upload-artifact@v7
@@ -48,7 +57,7 @@ jobs:
           if-no-files-found: error
 
   macos:
-    name: macOS disk images (GTK and Qt)
+    name: macOS disk image (Qt)
     needs: [models]
     runs-on: macos-latest
     timeout-minutes: 90
@@ -56,21 +65,23 @@ jobs:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+        with:
+          key: qt
       - name: Install build dependencies
         run: |
-          brew install gtk4 libadwaita adwaita-icon-theme librsvg gettext dylibbundler jpeg-xl cmake nasm lensfun qt
+          brew install librsvg gettext jpeg-xl cmake nasm lensfun qtdeclarative qtsvg
           echo "GETTEXT_DIR=$(brew --prefix gettext)" >> "$GITHUB_ENV"
       - uses: actions/download-artifact@v8
         with:
           name: models
           path: models/rawnind
-      - name: Build the .dmg files
+      - name: Build the .dmg
         # The models came converted: -o keeps make from fetching the archive to convert them again.
-        run: bash tools/ci-make.sh -o target/models/rawdenoise-nind.dtmodel dmg dmg-qt
+        run: bash tools/ci-make.sh -o target/models/rawdenoise-nind.dtmodel dmg-qt
       - uses: actions/upload-artifact@v7
         with:
           name: rawvibes-macos
-          path: target/rawvibes-*.dmg
+          path: target/rawvibes-qt-*.dmg
           if-no-files-found: error
 
   # The AI models, converted once for macOS and Windows (MSYS2 does not package onnx).
@@ -165,10 +176,10 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           gh release delete latest --cleanup-tag --yes || true
-          gh release create latest dist/* --target "$GITHUB_SHA" --title "Latest build" --latest --notes "Built from ${GITHUB_SHA::7} on master. RawVibes comes with two interfaces over the same engine and edits: GTK (Linux, macOS) and Qt (Linux, macOS, Windows; HDR preview on HDR screens).
+          gh release create latest dist/* --target "$GITHUB_SHA" --title "Latest build" --latest --notes "Built from ${GITHUB_SHA::7} on master. RawVibes comes with two interfaces over the same engine and edits: GTK (Linux) and Qt (Linux, macOS, Windows; HDR preview on HDR screens).
 
           **Arch Linux:** \`sudo pacman -U rawvibes-[0-9]*.pkg.tar.zst\` (GTK) or \`rawvibes-qt-*.pkg.tar.zst\` (Qt), one of the two.
 
-          **macOS (Apple silicon):** open \`rawvibes-*.dmg\` (GTK) or \`rawvibes-qt-*.dmg\` (Qt), drag the app to Applications, then run \`xattr -cr /Applications/RawVibes.app\` (or \`RawVibes-Qt.app\`) once: the app is not signed with an Apple Developer ID.
+          **macOS (Apple silicon):** open \`rawvibes-qt-*.dmg\`, drag the app to Applications, then run \`xattr -cr /Applications/RawVibes-Qt.app\` once: the app is not signed with an Apple Developer ID.
 
           **Windows (x64):** run \`rawvibes-qt-*-windows-setup.exe\`, then open RawVibes from the Start menu. The installer is not signed: if SmartScreen stops it, choose *More info*, then *Run anyway*."

@@ -5,7 +5,7 @@ import QtQuick.Controls.impl
 import QtQuick.Layouts
 import RawVibes
 
-// The tabs (Photo, Grade, Filters, Metadata, LUT Lab), the scopes (pinned on top, or scrolling with the tab) and the tab's controls.
+// The tabs (Photo, Grade, Masks, Metadata, LUT Lab), the scopes (pinned on top, or scrolling with the tab) and the tab's controls.
 ColumnLayout {
     id: side
     readonly property var s: Store.s
@@ -16,11 +16,11 @@ ColumnLayout {
     TabBar {
         id: tabs
         Layout.fillWidth: true
-        readonly property var keys: ["photo", "grade", "filters", "meta", "lab"]
+        readonly property var keys: ["photo", "grade", "masks", "meta", "lab"]
         currentIndex: Math.max(0, keys.indexOf(side.s.tab))
         background: Rectangle { color: Theme.panel; Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Theme.line } }
         Repeater {
-            model: [[Store.tr("Photo"), "camera-shutter"], [Store.tr("Grade"), "rawvibes-grade"], [Store.tr("Filters"), "rawvibes-filters"], [Store.tr("Metadata"), "tag-outline"], [Store.tr("LUT Lab"), "rawvibes-lut"]]
+            model: [[Store.tr("Photo"), "camera-shutter"], [Store.tr("Grade"), "rawvibes-grade"], [Store.tr("Masks"), "rawvibes-masks"], [Store.tr("Metadata"), "tag-outline"], [Store.tr("LUT Lab"), "rawvibes-lut"]]
             TabButton {
                 id: tab
                 required property var modelData
@@ -32,6 +32,7 @@ ColumnLayout {
                 icon.color: checked ? Theme.accent : Theme.dim
                 display: AbstractButton.TextUnderIcon
                 font.pixelSize: Theme.small
+                leftPadding: 0; rightPadding: 0
                 ToolTip.visible: hovered; ToolTip.text: modelData[0] + " (Alt+" + (index + 1) + ")"; ToolTip.delay: 800
                 contentItem: IconLabel {
                     icon: tab.icon; text: tab.text; display: tab.display; spacing: 2
@@ -95,7 +96,7 @@ ColumnLayout {
             }
             PhotoPage { Layout.fillWidth: true; visible: side.s.tab === "photo" }
             GradePage { Layout.fillWidth: true; visible: side.s.tab === "grade" }
-            FiltersPage { Layout.fillWidth: true; visible: side.s.tab === "filters" }
+            MasksPage { Layout.fillWidth: true; visible: side.s.tab === "masks" }
             MetaPage { Layout.fillWidth: true; visible: side.s.tab === "meta" }
             LabPage { Layout.fillWidth: true; visible: side.s.tab === "lab" }
             Btn {

@@ -4,22 +4,22 @@ import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import RawVibes
 
-// The selected filter's mask: its shapes, how they combine, and the selected shape's controls.
+// The selected mask's shapes, how they combine, and the selected shape's controls.
 Section {
     id: mask
-    // The Filters tab, whose filter this is.
+    // The Masks tab.
     required property var page
-    title: Store.tr("Mask")
+    title: Store.tr("Shapes")
     ColumnLayout {
         Layout.fillWidth: true
         spacing: 1
         Repeater {
             model: mask.page.f.parts.length
-            FilterRow {
+            MaskRow {
                 id: pr
                 required property int index
                 readonly property var e: mask.page.f.parts[index] || ({})
-                icon: e.icon || "rawvibes-filters"
+                icon: e.icon || "rawvibes-masks"
                 label: e.name || ""
                 current: mask.page.f.part === index
                 onPicked: mask.page.edit({ Part: index })
@@ -39,7 +39,7 @@ Section {
         Layout.fillWidth: true
         spacing: 2
         Repeater {
-            model: Store.c.filterModes || []
+            model: Store.c.maskModes || []
             Btn {
                 id: combine
                 required property var modelData

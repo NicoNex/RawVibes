@@ -20,6 +20,8 @@ QtObject {
     }
     // The Metadata tab's link to Preferences.
     signal prefsRequested()
+    // F2: the selected mask's name, to type over.
+    signal renameMask()
     // A toast is drawn over the photo: the HDR surface, a native window above every Qt Quick item,
     // steps aside for it (PhotoCanvas checks menus, dialogs and tooltips by where they are).
     property bool covered: false

@@ -6,7 +6,7 @@
 use bytemuck::{Pod, Zeroable};
 use serde::{Deserialize, Serialize};
 
-use crate::filters::Filter;
+use crate::masks::Mask;
 use crate::profiles::Profile;
 use crate::view::Region;
 
@@ -77,6 +77,8 @@ pub struct Params {
     pub match_ab: [f32; 6],
     /// RawTherapee's soft light (0..100; RT's default is 30): per pixel, so in LUTs.
     pub soft_light: f32,
+    /// Every hue turned, in degrees.
+    pub hue: f32,
     /// Creative vignette (finish, not in LUTs): amount (−100 darkens … 100
     /// lightens), midpoint, roundness (−100 rectangle, 0 frame-shaped
     /// ellipse, 100 circle) and feather, all −100..100 around their defaults.
@@ -116,11 +118,11 @@ pub struct Params {
     /// exposed scene's max channel (a log input decodes the scene instead).
     #[serde(skip)]
     pub scene: u32,
-    /// Where the rendered image is on the photo, for the filters (image units, see `filters.rs`): its
+    /// Where the rendered image is on the photo, for the masks (image units, see `masks.rs`): its
     /// top left corner, then its width and height as vectors. All zero = the whole photo.
     #[serde(skip)]
     pub image_map: [f32; 6],
-    /// Preview only: the filter whose mask to show, from 1 (0 = none), and its colour.
+    /// Preview only: the mask to show over the photo, from 1 (0 = none), and its colour.
     #[serde(skip)]
     pub mask_show: u32,
     #[serde(skip)]
@@ -129,7 +131,7 @@ pub struct Params {
 
 impl Params {
     /// Renders `shown`, a part of `crop` of a `w` × `h` photo: where the creative vignette and the
-    /// filters fall on it.
+    /// masks fall on it.
     pub fn frame(&mut self, shown: &Region, crop: &Region, (w, h): (u32, u32)) {
         let long = w.max(h).max(1) as f32;
         let [x, y] = shown.size.map(|v| v / 2.0);
@@ -170,12 +172,12 @@ pub struct Grade {
     pub params: Params,
     pub curves: [Curve; CURVES],
     /// Adjustments to parts of the photo: not in presets, nor in LUTs.
-    pub filters: Vec<Filter>,
+    pub masks: Vec<Mask>,
 }
 
 impl Default for Grade {
     fn default() -> Self {
-        Self { params: Params::default(), curves: std::array::from_fn(neutral_curve), filters: Vec::new() }
+        Self { params: Params::default(), curves: std::array::from_fn(neutral_curve), masks: Vec::new() }
     }
 }
 
@@ -218,11 +220,11 @@ impl Grade {
     }
 
     /// The grade with a neutral input decoding: what a preset stores, since
-    /// the input and the filters belong to the photo, not to the look.
+    /// the input and the masks belong to the photo, not to the look.
     pub fn neutral_input(&self) -> Self {
         let mut g = self.clone();
         (g.params.input, g.params.gamut) = (0, [0.0; 9]);
-        g.filters.clear();
+        g.masks.clear();
         g
     }
 
@@ -230,7 +232,7 @@ impl Grade {
     pub fn neutralized(&self) -> Self {
         let mut n = self.clone();
         Stage::ALL.into_iter().for_each(|s| n.bypass(s));
-        n.filters.clear();
+        n.masks.clear();
         n
     }
 
@@ -245,7 +247,7 @@ impl Grade {
             }
             Stage::Color => {
                 (p.saturation, p.vibrance) = (d.saturation, d.vibrance);
-                (p.sat_shadows, p.sat_highlights) = (d.sat_shadows, d.sat_highlights);
+                (p.sat_shadows, p.sat_highlights, p.hue) = (d.sat_shadows, d.sat_highlights, d.hue);
             }
             Stage::Wheels => (p.lift, p.gamma, p.gain, p.offset) = (d.lift, d.gamma, d.gain, d.offset),
             Stage::Selective => (p.hue_shift, p.hue_sat, p.hue_lum) = (d.hue_shift, d.hue_sat, d.hue_lum),
@@ -366,8 +368,8 @@ mod tests {
     fn params_layout_matches_wgsl() {
         // 12 scalars + 4×4 wheels + 3×8 hue + mixer 9+1+3+1 + film 2 + match 1+6
         // + soft light + vignette 4 + input + 3×3 gamut + split,width,height,lut_size,overlay
-        // + vignette view 4 + aspect + hdr stops, scene + image map 6 + mask 1+3
-        assert_eq!(std::mem::size_of::<Params>(), (12 + 16 + 24 + 14 + 2 + 7 + 1 + 4 + 1 + 9 + 5 + 5 + 2 + 10) * 4);
+        // + vignette view 4 + aspect + hdr stops, scene + image map 6 + mask 1+3 + hue
+        assert_eq!(std::mem::size_of::<Params>(), (12 + 16 + 24 + 14 + 2 + 7 + 1 + 4 + 1 + 9 + 5 + 5 + 2 + 10 + 1) * 4);
     }
 
     #[test]

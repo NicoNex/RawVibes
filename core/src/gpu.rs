@@ -9,10 +9,10 @@ use wgpu::util::DeviceExt;
 
 use crate::develop::Develop;
 use crate::export::{self, Exported, PhotoFormat};
-use crate::filters::{BRUSH_RES, Filter, Shape, pack};
 use crate::grade::{CURVE_RES, CURVES, Grade, Params};
 use crate::lab::{self, Blend, Layer, Source, Stack};
 use crate::lut::{Format, Lut3d};
+use crate::masks::{BRUSH_RES, LocalDetail, Mask, Shape, details, pack};
 use crate::matching::{self, Match};
 use crate::photo::{Decoded, Photo, RAW_SMALL, THUMB_MAX};
 use crate::profiles::Profile;
@@ -23,17 +23,18 @@ use crate::view::Region;
 pub struct Gpu {
     pub(crate) device: wgpu::Device,
     pub(crate) queue: wgpu::Queue,
-    preview: wgpu::ComputePipeline,
-    preview_hdr: wgpu::ComputePipeline,
+    /// The grade as previewed, with its HDR rendition and as exported: for photos without masks, and
+    /// with (made for the first one).
+    renders: Renders,
+    masked: std::cell::OnceCell<Renders>,
     apply: wgpu::ComputePipeline,
     bake: wgpu::ComputePipeline,
-    export16: wgpu::ComputePipeline,
     /// Persistent uniforms, rewritten per frame with `queue.write_buffer`.
     params: wgpu::Buffer,
     curves: wgpu::Buffer,
     /// Bound in place of a look LUT when there is none.
     no_lut: wgpu::Buffer,
-    /// The filters' brush strokes, rasterised.
+    /// The masks' brush strokes, rasterised.
     brushes: std::cell::RefCell<Brushes>,
     /// RAW load and develop passes (`raw.wgsl`).
     pub(crate) raw: crate::raw::Pipelines,
@@ -43,6 +44,30 @@ pub struct Gpu {
     #[cfg(test)]
     pub(crate) max_test_buffer: std::cell::Cell<u64>,
     pub name: String,
+}
+
+struct Renders {
+    preview: wgpu::ComputePipeline,
+    preview_hdr: wgpu::ComputePipeline,
+    export16: wgpu::ComputePipeline,
+}
+
+const GRADE: &str = include_str!("grade.wgsl");
+
+impl Renders {
+    fn new(pipeline: impl Fn(&str) -> wgpu::ComputePipeline) -> Self {
+        let [preview, preview_hdr, export16] = ["preview", "preview_hdr", "export16"].map(pipeline);
+        Self { preview, preview_hdr, export16 }
+    }
+}
+
+/// `grade.wgsl` for photos without masks: what costs time only for them is left out.
+fn without_masks(source: &str) -> String {
+    let mut out = String::new();
+    for (i, part) in source.split("//{").enumerate() {
+        out += if i == 0 { part } else { part.split_once("//}").expect("closed").1 };
+    }
+    out.replace("q.", "p.")
 }
 
 /// A photo resident on the GPU together with its output/readback buffers,
@@ -57,6 +82,8 @@ pub struct GpuPhoto {
     hdr: std::cell::OnceCell<(wgpu::Buffer, wgpu::Buffer)>,
     /// A developed RAW: its alpha holds the exposed scene (Standard profile) for the HDR gain.
     pub(crate) scene: std::cell::Cell<bool>,
+    /// The same RAW developed with the details its masks ask for, one after the other, and which those are.
+    alts: std::cell::RefCell<Option<(wgpu::Buffer, Vec<LocalDetail>)>>,
     pub(crate) width: u32,
     pub(crate) height: u32,
 }
@@ -64,7 +91,7 @@ pub struct GpuPhoto {
 /// Brush rasters, one after the other in `buf`; the one unused longest gives its place to the next.
 #[derive(Default)]
 struct Brushes {
-    layers: Vec<crate::filters::Raster>,
+    layers: Vec<crate::masks::Raster>,
     buf: Option<wgpu::Buffer>,
     renders: u64,
 }
@@ -142,14 +169,9 @@ impl Gpu {
             ..Default::default()
         }))
         .map_err(|e| e.to_string())?;
-        let pipeline = shader(&device, "grade.wgsl", include_str!("grade.wgsl"));
-        let (preview, preview_hdr, apply, bake, export16) = (
-            pipeline("preview"),
-            pipeline("preview_hdr"),
-            pipeline("apply_lut"),
-            pipeline("bake"),
-            pipeline("export16"),
-        );
+        let pipeline = shader(&device, "grade.wgsl", &without_masks(GRADE));
+        let renders = Renders::new(&pipeline);
+        let [apply, bake] = ["apply_lut", "bake"].map(&pipeline);
         drop(pipeline); // it borrows `device`, which moves into Self below
         let uniform = |size: usize| {
             device.create_buffer(&wgpu::BufferDescriptor {
@@ -160,11 +182,10 @@ impl Gpu {
             })
         };
         Ok(Self {
-            preview,
-            preview_hdr,
+            renders,
+            masked: Default::default(),
             apply,
             bake,
-            export16,
             params: uniform(std::mem::size_of::<Params>()),
             curves: uniform(CURVES * CURVE_RES * 4),
             no_lut: uniform(16),
@@ -225,6 +246,7 @@ impl Gpu {
     pub(crate) fn upload_into(&self, slot: &mut Option<GpuPhoto>, photo: &Photo) {
         let p = self.photo_slot(slot, photo.width, photo.height);
         p.scene.set(false);
+        p.alts.take();
         self.queue.write_buffer(&p.src, 0, bytemuck::cast_slice(&photo.pixels));
     }
 
@@ -241,6 +263,7 @@ impl Gpu {
                 work: Default::default(),
                 hdr: Default::default(),
                 scene: Default::default(),
+                alts: Default::default(),
                 width: w,
                 height: h,
             });
@@ -248,17 +271,56 @@ impl Gpu {
         slot.as_ref().expect("set above")
     }
 
+    /// Develops `photo`'s RAW once more with each of `details`, its masks' own; `slots` keep their working buffers.
+    #[allow(clippy::too_many_arguments)]
+    fn develop_alts(
+        &self,
+        photo: &GpuPhoto,
+        slots: &mut Vec<Option<GpuPhoto>>,
+        raw: &GpuRaw,
+        r: &Region,
+        dev: &Develop,
+        details: &[LocalDetail],
+        profile: Profile,
+        cache: bool,
+    ) -> Result<(), String> {
+        // Each keeps its working buffers for the next frame (~250 MB), or all share one's.
+        let own = cache && details.len() <= 2 && !self.low_memory.get();
+        slots.resize_with(if own { details.len() } else { details.len().min(1) }, || None);
+        if details.is_empty() {
+            photo.alts.take();
+            return Ok(());
+        }
+        let size = photo.src.size();
+        self.fits(size * details.len() as u64)?;
+        let mut alts = photo.alts.borrow_mut();
+        let n = details.len();
+        let old = alts.take().filter(|a| a.1.len() == n);
+        let buf = old.map_or_else(|| self.buffer(size * n as u64, wgpu::BufferUsages::COPY_DST), |a| a.0);
+        for (i, detail) in details.iter().enumerate() {
+            let slot = &mut slots[if own { i } else { 0 }];
+            let dev = Develop { detail: detail.over(&dev.detail), ..*dev };
+            self.develop_stages(slot, raw, r, photo.width, photo.height, &dev, profile, own)?;
+            let mut enc = self.device.create_command_encoder(&Default::default());
+            let src = &slot.as_ref().expect("developed above").src;
+            enc.copy_buffer_to_buffer(src, 0, &buf, i as u64 * size, size);
+            self.queue.submit([enc.finish()]);
+        }
+        *alts = Some((buf, details.to_vec()));
+        Ok(())
+    }
+
     pub fn upload_lut(&self, lut: &Lut3d) -> GpuLut {
         let data: Vec<[f32; 4]> = lut.data.iter().map(|&[r, g, b]| [r, g, b, 1.0]).collect();
         GpuLut { buf: self.storage(bytemuck::cast_slice(&data)), size: lut.size as u32 }
     }
 
-    /// The filters for `grade.wgsl`, and their brush rasters.
-    fn filter_buffers(&self, filters: &[Filter]) -> (wgpu::Buffer, wgpu::Buffer) {
+    /// The masks for `grade.wgsl`, and their brush rasters.
+    fn mask_buffers(&self, masks: &[Mask], developed: &[LocalDetail]) -> (wgpu::Buffer, wgpu::Buffer) {
         const LAYER: u64 = (BRUSH_RES * BRUSH_RES) as u64;
         let b = &mut *self.brushes.borrow_mut();
         let strokes = || {
-            filters.iter().flat_map(|f| &f.parts).filter_map(|p| match &p.shape {
+            masks.iter().flat_map(|f| &f.parts).filter_map(|p| match &p.shape {
                 Shape::Brush { strokes } => Some(&strokes[..]),
                 _ => None,
             })
@@ -292,7 +354,7 @@ impl Gpu {
         b.renders += 1;
         places.iter().flatten().for_each(|&n| b.layers[n].used = b.renders);
         let mut places = places.into_iter();
-        let packed = pack(filters, |_| places.next().flatten().expect("placed above"));
+        let packed = pack(masks, developed, |_| places.next().flatten().expect("placed above"));
         (self.storage(bytemuck::cast_slice(&packed)), b.buf.clone().unwrap_or_else(|| self.no_lut.clone()))
     }
 
@@ -357,7 +419,7 @@ impl Gpu {
 
     /// Graded preview as RGBA8, optionally seen through a look LUT.
     pub fn render(&self, photo: &GpuPhoto, grade: &Grade, look: Option<&GpuLut>, split: f32) -> Vec<u8> {
-        self.grade_pass(&self.preview, photo, grade, look, split, &[(&photo.out, &photo.staging)]).swap_remove(0)
+        self.grade_pass(|r| &r.preview, photo, grade, look, split, &[(&photo.out, &photo.staging)]).swap_remove(0)
     }
 
     /// The graded preview with its HDR rendition (`grade.params.hdr_stops` > 0):
@@ -366,7 +428,7 @@ impl Gpu {
         let n = photo.width as u64 * photo.height as u64;
         let (hdr, hdr_staging) = photo.hdr.get_or_init(|| self.output(n * 8));
         let outputs = [(&photo.out, &photo.staging), (hdr, hdr_staging)];
-        let [sdr, hdr] = <[_; 2]>::try_from(self.grade_pass(&self.preview_hdr, photo, grade, look, split, &outputs))
+        let [sdr, hdr] = <[_; 2]>::try_from(self.grade_pass(|r| &r.preview_hdr, photo, grade, look, split, &outputs))
             .expect("two outputs");
         (sdr, hdr)
     }
@@ -384,7 +446,7 @@ impl Gpu {
     ) {
         // shortcut: new output buffers per strip; keep them per export if allocation shows in profiles.
         let (out, staging) = self.output(photo.width as u64 * photo.height as u64 * 8);
-        let rgba = self.grade_pass(&self.export16, photo, grade, look, 0.0, &[(&out, &staging)]).swap_remove(0);
+        let rgba = self.grade_pass(|r| &r.export16, photo, grade, look, 0.0, &[(&out, &staging)]).swap_remove(0);
         // A Vec<u8> may be unaligned for a u16 cast: read the little-endian pairs.
         let px = rgba.as_chunks::<8>().0;
         into.extend(px.iter().flat_map(|p| [0, 2, 4].map(|i| u16::from_le_bytes([p[i], p[i + 1]]))));
@@ -398,7 +460,7 @@ impl Gpu {
     #[allow(clippy::too_many_arguments)]
     fn grade_pass(
         &self,
-        pipeline: &wgpu::ComputePipeline,
+        pipeline: impl Fn(&Renders) -> &wgpu::ComputePipeline,
         photo: &GpuPhoto,
         grade: &Grade,
         look: Option<&GpuLut>,
@@ -407,9 +469,19 @@ impl Gpu {
     ) -> Vec<Vec<u8>> {
         self.write_photo_params(grade, photo, look, split);
         let lut = look.map_or(&self.no_lut, |l| &l.buf);
-        let (filters, brushes) = self.filter_buffers(&grade.filters);
-        let mut entries =
-            vec![(0, &self.params), (1, &self.curves), (2, &photo.src), (5, lut), (7, &filters), (8, &brushes)];
+        // Masks all off cost nothing.
+        let masked = grade.params.mask_show > 0 || grade.masks.iter().any(|m| m.on && m.amount > 0.0);
+        let pipeline = pipeline(if masked {
+            self.masked.get_or_init(|| Renders::new(shader(&self.device, "grade.wgsl", GRADE)))
+        } else {
+            &self.renders
+        });
+        let mut entries = vec![(0, &self.params), (1, &self.curves), (2, &photo.src), (5, lut)];
+        let alts = photo.alts.borrow();
+        let buffers = masked.then(|| self.mask_buffers(&grade.masks, alts.as_ref().map_or(&[], |a| &a.1)));
+        if let Some((masks, brushes)) = &buffers {
+            entries.extend([(7, masks), (8, brushes), (9, alts.as_ref().map_or(&self.no_lut, |a| &a.0))]);
+        }
         entries.extend([3, 6].into_iter().zip(outputs.iter().map(|o| o.0)));
         let bind = self.bind(pipeline, &entries);
         self.run_all(pipeline, &bind, photo.width * photo.height, outputs)
@@ -500,6 +572,8 @@ pub enum Job {
         width: u32,
         height: u32,
         develop: Develop,
+        /// Each mask's own detail (`masks::details`).
+        details: Vec<LocalDetail>,
         profile: Profile,
         view: bool,
     },
@@ -626,7 +700,7 @@ pub enum Done {
         rgba: Vec<u8>,
         /// The HDR rendition (RGBA16F, GTK's rec2100-linear) when the preview asked for it.
         hdr: Option<Vec<u8>>,
-        /// None while a filter's mask covers the photo.
+        /// None while a mask covers the photo.
         scopes: Option<Scopes>,
     },
     Lab {
@@ -709,6 +783,8 @@ struct Worker {
     show_raw: bool,
     /// A zoomed view, rendered instead of the whole photo while there is one.
     view: Option<GpuPhoto>,
+    /// The masks' own develops of the whole RAW, and of the view.
+    alt_slots: [Vec<Option<GpuPhoto>>; 2],
     /// Scratch slot of the small CPU copy of the developed RAW.
     small_slot: Option<GpuPhoto>,
     thumb: Option<GpuPhoto>,
@@ -772,7 +848,10 @@ fn export_budget(e: &PhotoExport, low: bool) -> u64 {
 
 /// What each strip of `e` develops all round for the detail tools (at full resolution, 1 px per px).
 fn export_margin(e: &PhotoExport) -> u64 {
-    if e.decoded.is_raw() { e.develop.detail.support().ceil() as u64 } else { 0 }
+    let own = &e.develop.detail;
+    let all = details(&e.grade.masks);
+    let support = all.iter().map(|d| d.over(own)).chain([*own]).map(|d| d.support()).fold(0.0, f32::max);
+    if e.decoded.is_raw() { support.ceil() as u64 } else { 0 }
 }
 
 /// The linear working buffer of a strip of `rows` rows of `e`, its margin included.
@@ -967,7 +1046,8 @@ impl Worker {
 
     /// Frees the previews' working buffers: the next develop makes them again.
     fn trim(&self) {
-        for p in [&self.raw_fit, &self.view, &self.small_slot].into_iter().flatten() {
+        let alts = self.alt_slots.iter().flatten().flatten();
+        for p in [&self.raw_fit, &self.view, &self.small_slot].into_iter().flatten().chain(alts) {
             p.work.take();
         }
     }
@@ -1025,12 +1105,14 @@ impl Worker {
         let rows_in = |budget: u64| {
             let margin = export_margin(e);
             let rows = (budget.min(cap) / ((w as u64 + 2 * margin) * 16)).saturating_sub(2 * margin);
+            // The develops its masks' detail takes share one buffer.
+            let rows = rows.min(budget.min(cap) / (w as u64 * 16 * details(&e.grade.masks).len().max(1) as u64));
             (rows as u32).clamp(EXPORT_MIN_ROWS, h.max(EXPORT_MIN_ROWS))
         };
         let strips = |rows: u32| {
             let mut out = Vec::with_capacity(w as usize * h as usize * 3);
             let mut gains = Vec::with_capacity(if e.format.hdr() { w as usize * h as usize } else { 0 });
-            let mut slot = None;
+            let (mut slot, mut alts) = (None, Vec::new());
             for y0 in (0..h).step_by(rows as usize) {
                 if cancelled() {
                     return Ok(None);
@@ -1040,6 +1122,17 @@ impl Worker {
                 if raw {
                     let gpu_raw = self.raw.as_ref().ok_or("the photo is not loaded")?;
                     gpu.develop_stages(&mut slot, gpu_raw, &strip, w, y1 - y0, &e.develop, e.profile, false)?;
+                    let photo = slot.as_ref().expect("developed above");
+                    gpu.develop_alts(
+                        photo,
+                        &mut alts,
+                        gpu_raw,
+                        &strip,
+                        &e.develop,
+                        &details(&e.grade.masks),
+                        e.profile,
+                        false,
+                    )?;
                 } else {
                     gpu.fits(w as u64 * (y1 - y0) as u64 * 16)?;
                     gpu.upload_into(
@@ -1089,6 +1182,7 @@ impl Worker {
                 // Always back to the whole photo; same pixels (e.g. only the input
                 // profile changed, or a zoom-out): keep the upload.
                 self.view = None;
+                self.alt_slots[1].clear();
                 let same = |s: &Option<Arc<Photo>>| s.as_ref().is_some_and(|s| Arc::ptr_eq(s, &p));
                 // The thumbnails follow what is shown, the test chart included.
                 self.set_thumb(gpu, &p);
@@ -1104,16 +1198,23 @@ impl Worker {
                 let loaded = self.load_raw(gpu, generation, data);
                 notify(Done::RawLoaded(generation, path, loaded));
             }
-            Job::DevelopRaw { generation, region, width, height, develop, profile, view } => {
+            Job::DevelopRaw { generation, region, width, height, develop, details, profile, view } => {
                 self.sync_ca(gpu, develop.detail.ca_correct);
                 #[cfg(feature = "ai")]
                 self.ai_begin(gpu, develop.detail.nr_ai, notify);
                 let Some(raw) = &self.raw else { return };
+                let alts = &mut self.alt_slots[view as usize];
                 // shortcut: a develop too large for the GPU is skipped (the preview stays); only a huge HiDPI canvas gets there.
                 let slot = if view { &mut self.view } else { &mut self.raw_fit };
                 let start = std::time::Instant::now();
                 if gpu.develop_into(slot, raw, &region, width, height, &develop, profile).is_err() {
                     return;
+                }
+                let shown = slot.as_ref().expect("developed");
+                // Too much for this GPU: the masks go without their detail.
+                if gpu.develop_alts(shown, alts, raw, &region, &develop, &details, profile, true).is_err() {
+                    shown.alts.take();
+                    alts.clear();
                 }
                 if view {
                     return notify(Done::Developed { generation, view, profile, photo: None, cost: 0.0 });
@@ -1137,6 +1238,7 @@ impl Worker {
                 }
             }
             Job::SetView(p) => {
+                self.alt_slots = Default::default(); // not a RAW
                 gpu.upload_into(&mut self.view, &p);
             }
             Job::SetLook(stack) => {
@@ -1357,6 +1459,7 @@ mod tests {
                 width: 512,
                 height: 384,
                 develop,
+                details: Vec::new(),
                 profile: Profile::Standard,
                 view: false,
             };
@@ -1402,6 +1505,7 @@ mod tests {
         let mut develop = Develop::default();
         develop.detail.nr_ai = true;
         let job = |generation| Job::DevelopRaw {
+            details: Vec::new(),
             generation,
             region: Region { center: [1200.0, 900.0], size: [2400.0, 1800.0], angle: 0.0 },
             width: 300,
@@ -1457,6 +1561,7 @@ mod tests {
                 width: 64,
                 height: 64,
                 develop,
+                details: Vec::new(),
                 profile: Profile::Standard,
                 view: false,
             };
@@ -1507,13 +1612,13 @@ mod tests {
         };
         let mut grade = Grade::default();
         grade.params.vignette = -60.0;
-        let mut editor = crate::filters::Editor::default();
-        for (kind, at) in [(crate::filters::Kind::Radial, [0.5, 0.35]), (crate::filters::Kind::Brush, [0.4, 0.4])] {
-            editor.begin(&mut grade.filters, kind, crate::filters::Target::New);
-            editor.press(&mut grade.filters, at, 0.01, false, || None);
-            editor.release(&mut grade.filters, at, 0.01);
+        let mut editor = crate::masks::Editor::default();
+        for (kind, at) in [(crate::masks::Kind::Radial, [0.5, 0.35]), (crate::masks::Kind::Brush, [0.4, 0.4])] {
+            editor.begin(&mut grade.masks, kind, crate::masks::Target::New);
+            editor.press(&mut grade.masks, at, 0.01, false, || None);
+            editor.release(&mut grade.masks, at, 0.01);
         }
-        grade.filters.iter_mut().for_each(|f| f.adjust.exposure = 1.0);
+        grade.masks.iter_mut().for_each(|f| (f.adjust.exposure, f.detail.sharpness) = (1.0, 40.0));
         // Another photo's Decoded (same camera, same size) never exports this one's pixels: its own file is read, missing here.
         let other = Decoded::raw(
             Photo { width: 4, height: 3, pixels: vec![[0.2; 4]; 12] },
@@ -1717,6 +1822,7 @@ mod tests {
             width: 1000,
             height: 667,
             develop,
+            details: Vec::new(),
             profile: Profile::Standard,
             view,
         };
@@ -1793,28 +1899,26 @@ mod tests {
         assert!(worst <= 8 && mean < 0.5, "65³ LUT vs direct grade: worst {worst}/255, mean {mean}");
     }
 
-    /// Filters change what is under their masks and nothing else; combined parts, the crop's map and
+    /// Masks change what they cover and nothing else; combined parts, the crop's map and
     /// the shown mask.
     #[test]
-    fn filters_stay_under_their_masks() {
-        use crate::filters::{Adjust, Filter, Mode, Part, Shape, Stroke};
+    fn masks_change_only_what_they_cover() {
+        use crate::masks::{Mask, Mode, Part, Shape, Stroke};
         let Ok(gpu) = Gpu::new() else { return eprintln!("no GPU, skipped") };
         let photo = gpu.upload(&grey(64, 32));
         let part = |shape, mode| Part { shape, mode, invert: false, opacity: 100.0 };
-        let filter = |parts| Filter {
-            name: String::new(),
-            on: true,
-            amount: 100.0,
-            parts,
-            adjust: Adjust { exposure: 1.0, ..Default::default() },
+        let mask = |parts: Vec<Part>| {
+            let mut f = Mask { parts, ..Mask::new(Shape::Brush { strokes: Vec::new() }) };
+            f.adjust.exposure = 1.0;
+            f
         };
         let linear = Shape::Linear { from: [0.4, 0.0], to: [0.6, 0.0] };
         let radial = Shape::Radial { center: [0.25, 0.25], radii: [0.1, 0.1], angle: 0.0, feather: 0.0 };
         let stroke = Stroke { points: vec![[0.75, 0.25]], radius: 0.1, feather: 0.0, flow: 100.0, erase: false };
         let brush = Shape::Brush { strokes: vec![stroke] };
-        let grade = |filters| Grade { filters, ..Default::default() };
+        let grade = |masks| Grade { masks, ..Default::default() };
         let at = |g: &Grade, x: usize, y: usize| gpu.render(&photo, g, None, 0.0)[(y * 64 + x) * 4];
-        let mut g = grade(vec![filter(vec![part(linear.clone(), Mode::Add)])]);
+        let mut g = grade(vec![mask(vec![part(linear.clone(), Mode::Add)])]);
         let [l, m, r] = [2, 32, 62].map(|x| at(&g, x, 16));
         assert!(l > m && m > r && r == 128, "{l} {m} {r}");
         // As the whole grade with that exposure, where the mask is full.
@@ -1822,26 +1926,25 @@ mod tests {
         whole.params.exposure = 1.0;
         assert_eq!(l, at(&whole, 2, 16));
         // Switched off, and mapped onto the photo's right half.
-        g.filters[0].on = false;
+        g.masks[0].on = false;
         assert_eq!(at(&g, 2, 16), 128);
-        g.filters[0].on = true;
+        g.masks[0].on = true;
         g.params.image_map = [0.6, 0.0, 0.4, 0.0, 0.0, 0.2];
         assert_eq!(at(&g, 2, 16), 128);
         // Minus a circle; intersected with it; inverted.
-        let mut g = grade(vec![filter(vec![part(linear, Mode::Add), part(radial, Mode::Subtract)])]);
+        let mut g = grade(vec![mask(vec![part(linear, Mode::Add), part(radial, Mode::Subtract)])]);
         assert_eq!((at(&g, 16, 16), at(&g, 2, 16)), (128, l));
-        g.filters[0].parts[1].mode = Mode::Intersect;
+        g.masks[0].parts[1].mode = Mode::Intersect;
         assert_eq!((at(&g, 16, 16), at(&g, 2, 16)), (l, 128));
-        g.filters[0].parts[1].invert = true;
+        g.masks[0].parts[1].invert = true;
         assert_eq!((at(&g, 16, 16), at(&g, 2, 16)), (128, l));
         // A brush, a tonal and a colour range (grey is OKLab 60%).
-        let g = grade(vec![filter(vec![part(brush, Mode::Add)])]);
+        let g = grade(vec![mask(vec![part(brush, Mode::Add)])]);
         assert_eq!((at(&g, 48, 16), at(&g, 16, 16)), (l, 128));
-        let range =
-            |low, high| grade(vec![filter(vec![part(Shape::Luminance { low, high, feather: 5.0 }, Mode::Add)])]);
+        let range = |low, high| grade(vec![mask(vec![part(Shape::Luminance { low, high, feather: 5.0 }, Mode::Add)])]);
         assert_eq!((at(&range(50.0, 70.0), 0, 0), at(&range(80.0, 100.0), 0, 0)), (l, 128));
-        let lab = crate::filters::source_lab([0.5; 3], Profile::Standard);
-        let color = |lab| grade(vec![filter(vec![part(Shape::Color { lab, range: 20.0, feather: 0.0 }, Mode::Add)])]);
+        let lab = crate::masks::source_lab([0.5; 3], Profile::Standard);
+        let color = |lab| grade(vec![mask(vec![part(Shape::Color { lab, range: 20.0, feather: 0.0 }, Mode::Add)])]);
         assert_eq!((at(&color(lab), 0, 0), at(&color([lab[0], 0.2, 0.0]), 0, 0)), (l, 128));
         // The mask shown: red where it is.
         let mut g = g;
@@ -1851,43 +1954,90 @@ mod tests {
         assert!(rgb(48)[0] > rgb(48)[1] + 80 && rgb(16) == [128; 3]);
     }
 
-    /// Each filter control does what the grade's own control does.
+    /// Every control and curve of a mask over the whole photo does what the grade's own does.
     #[test]
-    fn filter_controls_match_the_grade() {
-        use crate::filters::{ADJUST_RANGE, Adjust, Filter, Mode, Part, Shape};
+    fn mask_controls_match_the_grade() {
+        use crate::masks::{Mask, Shape};
         let Ok(gpu) = Gpu::new() else { return eprintln!("no GPU, skipped") };
         let photo = gpu.upload(&Photo {
             width: 64,
             height: 1,
             pixels: (0..64).map(|i| i as f32 / 63.0).map(|t| [t, (t * 7.0) % 1.0, 1.0 - t, 1.0]).collect(),
         });
-        let fields: [fn(&mut Params) -> &mut f32; 10] = [
-            |p| &mut p.temperature,
-            |p| &mut p.tint,
-            |p| &mut p.exposure,
-            |p| &mut p.contrast,
-            |p| &mut p.highlights,
-            |p| &mut p.shadows,
-            |p| &mut p.whites,
-            |p| &mut p.blacks,
-            |p| &mut p.saturation,
-            |p| &mut p.vibrance,
-        ];
-        for (i, field) in fields.into_iter().enumerate() {
-            for k in [-1.0, -0.4, 0.3, 1.0] {
-                let v = k * ADJUST_RANGE[i];
-                let mut want = Grade::default();
-                *field(&mut want.params) = v;
-                let mut adjust = Adjust::default();
-                *adjust.value_mut(i) = v;
-                assert_eq!(adjust.values()[i], v);
-                let all = Shape::Luminance { low: 0.0, high: 100.0, feather: 100.0 };
-                let parts = vec![Part { shape: all, mode: Mode::Add, invert: false, opacity: 100.0 }];
-                let filters = vec![Filter { name: String::new(), on: true, amount: 100.0, parts, adjust }];
-                let got = gpu.render(&photo, &Grade { filters, ..Default::default() }, None, 0.0);
-                let want = gpu.render(&photo, &want, None, 0.0);
-                assert!(got.iter().zip(&want).all(|(a, b)| a.abs_diff(*b) <= 1), "control {i} at {v}");
+        let check = |name: &str, want: &Grade| {
+            let all = Shape::Luminance { low: 0.0, high: 100.0, feather: 100.0 };
+            let mask = Mask { adjust: want.params, curves: want.curves.clone(), ..Mask::new(all) };
+            let got = gpu.render(&photo, &Grade { masks: vec![mask], ..Default::default() }, None, 0.0);
+            let want = gpu.render(&photo, want, None, 0.0);
+            assert_ne!(want, gpu.render(&photo, &Grade::default(), None, 0.0), "{name} does nothing");
+            let worst = got.iter().zip(&want).map(|(a, b)| a.abs_diff(*b)).max();
+            assert!(worst <= Some(1), "{name}: {worst:?}");
+        };
+        // Every float a mask adds, by its place in Params: not the black & white mixer (61–65), the
+        // match (68–74), nor what comes after the hue.
+        for i in (0..61).chain([66, 67, 75, 76]) {
+            // The wheels' fourth value is unused.
+            if (12..28).contains(&i) && i % 4 == 3 {
+                continue;
             }
+            for v in if (66..76).contains(&i) { [40.0, 90.0] } else { [-60.0, 35.0] } {
+                let mut want = Grade::default();
+                let k = match i {
+                    2 | 12..28 => 0.02,
+                    _ => 1.0,
+                };
+                bytemuck::cast_slice_mut::<Params, f32>(std::slice::from_mut(&mut want.params))[i] = v * k;
+                check(&format!("control {i} at {}", v * k), &want);
+            }
+        }
+        for ch in 0..crate::grade::MATCH_L {
+            let mut want = Grade::default();
+            want.curves[ch] = vec![(0.0, 0.45), (0.4, 0.7), (1.0, 0.45)];
+            check(&format!("curve {ch}"), &want);
+        }
+    }
+
+    /// A mask's detail acts under its mask only, and the same exported as previewed.
+    #[test]
+    fn mask_detail_stays_under_its_mask() {
+        use crate::masks::{LocalDetail, Mask, Shape};
+        let Ok(gpu) = Gpu::new() else { return eprintln!("no GPU, skipped") };
+        let (w, h) = (128, 64);
+        let pixels = (0..w * h).map(|i| [0.15 + 0.1 * ((i % w) as f32 * 0.8).sin() * ((i / w) as f32 * 0.7).cos(); 3]);
+        let data = RawData {
+            pixels: crate::raw::Pixels::Rgb(pixels.collect()),
+            width: w,
+            height: h,
+            pattern: [0; 36],
+            pattern_size: [1, 1],
+            crop: [0, 0, w, h],
+            orientation: 1,
+            camera: crate::develop::Camera::neutral(),
+        };
+        let raw = gpu.load_raw(&data).unwrap();
+        let (r, dev) = (Region::whole(w, h), Develop::default());
+        let mut slot = None;
+        gpu.develop_into(&mut slot, &raw, &r, w, h, &dev, Profile::Standard).unwrap();
+        let photo = slot.as_ref().unwrap();
+        let before = gpu.render(photo, &Grade::default(), None, 0.0);
+        let left = Shape::Linear { from: [0.45, 0.0], to: [0.55, 0.0] };
+        for (clarity, more) in [(80.0, true), (-80.0, false)] {
+            let detail = LocalDetail { clarity, ..Default::default() };
+            let grade = Grade { masks: vec![Mask { detail, ..Mask::new(left.clone()) }], ..Default::default() };
+            let details = details(&grade.masks);
+            gpu.develop_alts(photo, &mut Vec::new(), &raw, &r, &dev, &details, Profile::Standard, false).unwrap();
+            let after = gpu.render(photo, &grade, None, 0.0);
+            let std = |px: &[u8], x0: u32| {
+                let v: Vec<f32> = (0..w * h)
+                    .filter(|i| (x0..x0 + 48).contains(&(i % w)))
+                    .map(|i| px[i as usize * 4] as f32)
+                    .collect();
+                let m = v.iter().sum::<f32>() / v.len() as f32;
+                (v.iter().map(|x| (x - m).powi(2)).sum::<f32>() / v.len() as f32).sqrt()
+            };
+            assert_eq!(std(&after, 80), std(&before, 80));
+            let k = std(&after, 4) / std(&before, 4);
+            assert!(if more { k > 1.1 } else { k < 0.9 }, "clarity {clarity}: contrast × {k}");
         }
     }
 

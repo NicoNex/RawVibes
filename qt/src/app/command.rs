@@ -83,6 +83,7 @@ pub const PARAMS: &[(&str, Field)] = &[
     ("blacks", |p| &mut p.blacks),
     ("saturation", |p| &mut p.saturation),
     ("vibrance", |p| &mut p.vibrance),
+    ("hue", |p| &mut p.hue),
     ("sat_shadows", |p| &mut p.sat_shadows),
     ("sat_highlights", |p| &mut p.sat_highlights),
     ("film_sat", |p| &mut p.film_sat),
@@ -225,23 +226,21 @@ pub fn command(name: &str, a: &Value) -> Option<Msg> {
         "cropDrag" => Msg::CropDrag([f(a, "dx") as f32, f(a, "dy") as f32]),
         "level" => Msg::Level(b(a, "on")),
         "cropLevel" => Msg::CropLevel(f(a, "dx") as f32, f(a, "dy") as f32),
-        "filter" => Msg::Filter(typed(a, "edit")?),
-        "filterPress" => Msg::FilterPointer(FilterPointer::Press {
+        "mask" => Msg::Mask(typed(a, "edit")?),
+        "maskPress" => Msg::MaskPointer(MaskPointer::Press {
             at: [f(a, "x") as f32, f(a, "y") as f32],
             tol: f(a, "tol") as f32,
             erase: b(a, "erase"),
         }),
-        "filterHover" => Msg::FilterPointer(FilterPointer::Hover {
-            at: [f(a, "x") as f32, f(a, "y") as f32],
-            tol: f(a, "tol") as f32,
-        }),
-        "filterMove" => {
-            Msg::FilterPointer(FilterPointer::Move { at: [f(a, "x") as f32, f(a, "y") as f32], snap: b(a, "snap") })
+        "maskHover" => {
+            Msg::MaskPointer(MaskPointer::Hover { at: [f(a, "x") as f32, f(a, "y") as f32], tol: f(a, "tol") as f32 })
         }
-        "filterRelease" => Msg::FilterPointer(FilterPointer::Release {
-            at: [f(a, "x") as f32, f(a, "y") as f32],
-            tol: f(a, "tol") as f32,
-        }),
+        "maskMove" => {
+            Msg::MaskPointer(MaskPointer::Move { at: [f(a, "x") as f32, f(a, "y") as f32], snap: b(a, "snap") })
+        }
+        "maskRelease" => {
+            Msg::MaskPointer(MaskPointer::Release { at: [f(a, "x") as f32, f(a, "y") as f32], tol: f(a, "tol") as f32 })
+        }
         "canvasSize" => Msg::CanvasSize([f(a, "w") as f32, f(a, "h") as f32]),
         "zoom" => Msg::Zoom(match s(a, "cmd").as_str() {
             "fit" => ZoomCmd::Fit,

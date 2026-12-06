@@ -122,7 +122,7 @@ pub(crate) fn grade_from(input: Params, curves: Curves) -> Result<Grade, String>
     let mut params = input;
     params.mixer_mono = if input.mixer_mono > 0.5 { 1.0 } else { 0.0 };
     params.mixer_free = if input.mixer_free > 0.5 { 1.0 } else { 0.0 };
-    Ok(Grade { params, curves, filters: Vec::new() })
+    Ok(Grade { params, curves, masks: Vec::new() })
 }
 
 fn validate_curve(c: &Curve) -> Result<(), &'static str> {

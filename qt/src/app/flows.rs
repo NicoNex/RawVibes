@@ -72,8 +72,8 @@ impl App {
         let mut grade = self.graded();
         grade.params.overlay = self.overlay as u32;
         if self.show_chart {
-            grade.filters.clear(); // they are the photo's
-        } else if self.in_filters() {
+            grade.masks.clear(); // they are the photo's
+        } else if self.in_masks() {
             self.editor.show_mask(&mut grade.params);
         }
         // No HDR rendition for an SDR surface: it would be read back only to be dropped.
@@ -90,6 +90,9 @@ impl App {
             self.sent = req;
             let (grade, split) = self.sent.clone().expect("set above");
             self.send(Job::Render(grade, split));
+        }
+        if self.camera().is_some() && self.mask_details() != self.details_sent {
+            self.develop_changed();
         }
         self.render_roll();
         self.schedule_save();
@@ -775,7 +778,7 @@ impl App {
     pub(super) fn apply_grade(&mut self, mut grade: Grade) {
         (grade.params.input, grade.params.gamut) = (self.grade.params.input, self.grade.params.gamut);
         self.grade = grade;
-        self.editor.validate(&self.grade.filters);
+        self.editor.validate(&self.grade.masks);
         self.cancel_match();
         if self.grade.params.match_amount <= 0.0 {
             self.match_file = false;
@@ -824,8 +827,8 @@ impl App {
     /// Hands the Grade page's result to the browser thumbnails; true when it changed.
     fn sync_thumb_base(&mut self) -> bool {
         let input = self.source_profile();
-        // LUTs take the grade without its filters.
-        let (grade, looks) = (Grade { filters: Vec::new(), ..self.graded() }, self.look_layers());
+        // LUTs take the grade without its masks.
+        let (grade, looks) = (Grade { masks: Vec::new(), ..self.graded() }, self.look_layers());
         let luts = looks
             .iter()
             .filter_map(|l| match &l.source {
@@ -938,7 +941,10 @@ impl App {
             };
             let (width, height) = self.draft_size(Decoded::fit_size(&r, max));
             let develop = self.applied_develop();
+            let details = self.mask_details();
+            self.details_sent.clone_from(&details);
             return self.send(Job::DevelopRaw {
+                details,
                 generation: 0,
                 region: r,
                 width,
@@ -1029,8 +1035,8 @@ impl App {
     }
 
     /// The photo on its canvas.
-    fn canvas_view(&self) -> Option<filters::View> {
-        Some(filters::View::new(self.shown_region()?, self.view_zoom(), self.canvas, self.size()?))
+    fn canvas_view(&self) -> Option<masks::View> {
+        Some(masks::View::new(self.shown_region()?, self.view_zoom(), self.canvas, self.size()?))
     }
 
     /// The point of the oriented full-resolution image under a canvas point.
@@ -1039,39 +1045,62 @@ impl App {
         Some(v.image(p).map(|c| c * v.long))
     }
 
-    pub fn in_filters(&self) -> bool {
-        self.ui.tab == "filters"
+    /// The controls and curves the grading tools set: the selected mask's on its tab, else the grade's.
+    pub fn look(&self) -> (&Params, &[Curve; CURVES]) {
+        match self.editor.mask.filter(|_| self.in_masks()).and_then(|i| self.grade.masks.get(i)) {
+            Some(f) => (&f.adjust, &f.curves),
+            None => (&self.grade.params, &self.grade.curves),
+        }
     }
 
-    /// Where the photo is, for the filters' tools, which are there only on their tab.
-    pub fn filter_view(&self) -> Option<filters::View> {
-        if !self.in_filters() || self.show_chart || self.compare || self.editing.is_some() {
+    /// Changes them.
+    pub(super) fn edit_look(&mut self, f: impl FnOnce(&mut Params, &mut [Curve; CURVES])) {
+        let mask = self.in_masks().then(|| self.editor.look(&mut self.grade.masks)).flatten();
+        match mask {
+            Some((p, curves)) => f(p, curves),
+            None => f(&mut self.grade.params, &mut self.grade.curves),
+        }
+        self.render();
+    }
+
+    /// Each mask's own detail, as the RAW is developed for it.
+    fn mask_details(&self) -> Vec<masks::LocalDetail> {
+        masks::details(&self.grade.masks)
+    }
+
+    pub fn in_masks(&self) -> bool {
+        self.ui.tab == "masks"
+    }
+
+    /// Where the photo is, for the masks' tools, which are there only on their tab.
+    pub fn mask_view(&self) -> Option<masks::View> {
+        if !self.in_masks() || self.show_chart || self.compare || self.editing.is_some() {
             return None;
         }
         self.canvas_view()
     }
 
-    /// The pointer on the canvas, for the filters' tools (device pixels).
-    pub(super) fn filter_pointer(&mut self, e: FilterPointer) {
-        let Some(v) = self.filter_view() else {
+    /// The pointer on the canvas, for the masks' tools (device pixels).
+    pub(super) fn mask_pointer(&mut self, e: MaskPointer) {
+        let Some(v) = self.mask_view() else {
             return self.editor.leave();
         };
-        let filters = &mut self.grade.filters;
+        let masks = &mut self.grade.masks;
         let changed = match e {
-            FilterPointer::Press { at, tol, erase } => {
+            MaskPointer::Press { at, tol, erase } => {
                 let p = v.image(at);
                 let source = self.photo.as_ref().zip(self.shown_region());
-                let lab = source.and_then(|((photo, profile), r)| filters::color_at(photo, &r, *profile, v.long, p));
-                let filters = &mut self.grade.filters;
-                self.editor.press(filters, p, tol / v.unit(), erase, || lab)
+                let lab = source.and_then(|((photo, profile), r)| masks::color_at(photo, &r, *profile, v.long, p));
+                let masks = &mut self.grade.masks;
+                self.editor.press(masks, p, tol / v.unit(), erase, || lab)
             }
-            FilterPointer::Move { at, snap } => self.editor.motion(filters, v.image(at), snap),
-            FilterPointer::Hover { at, tol } => {
-                let cursor = self.editor.cursor(filters, v.image(at), tol / v.unit());
-                self.dirty |= std::mem::replace(&mut self.filter_cursor, cursor) != cursor;
+            MaskPointer::Move { at, snap } => self.editor.motion(masks, v.image(at), snap),
+            MaskPointer::Hover { at, tol } => {
+                let cursor = self.editor.cursor(masks, v.image(at), tol / v.unit());
+                self.dirty |= std::mem::replace(&mut self.mask_cursor, cursor) != cursor;
                 return;
             }
-            FilterPointer::Release { at, tol } => self.editor.release(filters, v.image(at), tol / v.unit()),
+            MaskPointer::Release { at, tol } => self.editor.release(masks, v.image(at), tol / v.unit()),
         };
         if changed {
             self.render();
@@ -1363,7 +1392,17 @@ impl App {
         let (s, generation, profile) = (self.tx.clone(), self.view_gen, self.profile);
         if d.is_raw() {
             let ((width, height), develop) = (self.draft_size((w, h)), self.applied_develop());
-            return self.send(Job::DevelopRaw { generation, region: r, width, height, develop, profile, view: true });
+            let details = self.mask_details();
+            return self.send(Job::DevelopRaw {
+                generation,
+                region: r,
+                width,
+                height,
+                develop,
+                details,
+                profile,
+                view: true,
+            });
         }
         // shortcut: one thread per request; a scroll burst resamples views nobody sees. Pool them if it shows.
         let dev = Develop::default();
@@ -1411,7 +1450,7 @@ impl App {
             ZoomCmd::Out => at(scale * std::f32::consts::SQRT_2, middle),
             // One wheel notch is a √2 step; touchpads scroll in fractions of it.
             ZoomCmd::Scroll { dy, at: p } => at(scale * 2f32.powf(dy as f32 / 2.0), p),
-            // Two quick presses on a filter's handle, or of the brush.
+            // Two quick presses on a mask's handle, or of the brush.
             ZoomCmd::Toggle(_) if self.editor.is_dragging() => return,
             ZoomCmd::Toggle(p) => self.zoom.map_or_else(|| at(1.0, p), |_| None),
             // The primary button drags the before/after split while comparing.

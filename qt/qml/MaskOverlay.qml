@@ -3,7 +3,7 @@ import QtQuick
 import QtQuick.Shapes
 import RawVibes
 
-// The filters on the photo: the selected one's lines and handles, the others' pins, the brush. Only with
+// The masks on the photo: the selected one's lines and handles, the others' pins, the brush. Only with
 // the pointer on the photo: while the sliders are used nothing covers it.
 Item {
     id: ov
@@ -87,7 +87,7 @@ Item {
     Item {
         id: brush
         visible: ov.t !== null && ov.t.brush !== null
-        readonly property var b: ov.canvas.s.filters ? ov.canvas.s.filters.brush : ({ feather: 0, erase: false })
+        readonly property var b: ov.canvas.s.masks ? ov.canvas.s.masks.brush : ({ feather: 0, erase: false })
         readonly property real r: ov.t && ov.t.brush !== null ? ov.t.brush / ov.canvas.dpr : 0
         Ring { r: brush.r }
         Ring { r: brush.r * (1 - brush.b.feather / 100); dashed: true; visible: r > 2 && brush.b.feather > 0 }

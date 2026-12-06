@@ -1,5 +1,5 @@
 //! Non-destructive edits saved next to the photo, `<file>.rawvibes.json`:
-//! development, grade, filters, crop, looks, star rating, colour label and metadata.
+//! development, grade, masks, crop, looks, star rating, colour label and metadata.
 //!
 //! ```json
 //! { "format": "rawvibes-sidecar", "version": 2,
@@ -17,9 +17,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::crop::{Crop, Ratio};
 use crate::develop::{DevPart, Develop, EXPOSURE, KELVIN, TINT};
-use crate::filters::Filter;
 use crate::grade::{Grade, Params, Stage};
 use crate::lab::Blend;
+use crate::masks::Mask;
 use crate::preset::{Curves, grade_from};
 use crate::profiles::Profile;
 
@@ -116,8 +116,9 @@ struct File {
     params: Params,
     #[serde(default)]
     curves: Curves,
-    #[serde(default)]
-    filters: Vec<Filter>,
+    /// `filters` before they were called masks.
+    #[serde(default, alias = "filters")]
+    masks: Vec<Mask>,
     #[serde(default)]
     crop: Crop,
     #[serde(default)]
@@ -173,7 +174,7 @@ impl Sidecar {
             develop: self.develop,
             params: self.grade.params,
             curves: Curves::from(self.grade.curves.clone()),
-            filters: self.grade.filters.clone(),
+            masks: self.grade.masks.clone(),
             crop: self.crop,
             ratio: self.ratio,
             looks: self.looks.clone(),
@@ -225,11 +226,11 @@ impl Sidecar {
         if f.looks.iter().any(|l| !(0.0..=1.0).contains(&l.intensity)) {
             return Err("invalid look intensity".into());
         }
-        // A broken filter is left out: not worth losing the other edits over.
-        let filters = f.filters.into_iter().filter_map(Filter::clamped).collect();
+        // A broken mask is left out: not worth losing the other edits over.
+        let masks = f.masks.into_iter().filter_map(Mask::clamped).collect();
         Ok(Self {
             develop: d,
-            grade: Grade { filters, ..grade_from(f.params, f.curves)? },
+            grade: Grade { masks, ..grade_from(f.params, f.curves)? },
             crop: c,
             ratio: f.ratio,
             looks: f.looks,
@@ -251,11 +252,12 @@ mod tests {
     fn sample() -> Sidecar {
         let mut grade = Grade::default();
         grade.params.exposure = 0.4;
-        let mut editor = crate::filters::Editor::default();
-        for kind in crate::filters::Kind::ALL {
-            editor.begin(&mut grade.filters, kind, crate::filters::Target::New);
-            editor.press(&mut grade.filters, [0.5, 0.5], 0.01, false, || Some([0.5, 0.1, 0.1]));
-            editor.release(&mut grade.filters, [0.5, 0.5], 0.01);
+        (grade.params.soft_light, grade.params.vignette, grade.params.hue) = (30.0, -20.0, 5.0);
+        let mut editor = crate::masks::Editor::default();
+        for kind in crate::masks::Kind::ALL {
+            editor.begin(&mut grade.masks, kind, crate::masks::Target::New);
+            editor.press(&mut grade.masks, [0.5, 0.5], 0.01, false, || Some([0.5, 0.1, 0.1]));
+            editor.release(&mut grade.masks, [0.5, 0.5], 0.01);
         }
         Sidecar {
             develop: Develop {

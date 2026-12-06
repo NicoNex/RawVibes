@@ -4,7 +4,7 @@ import QtQuick.Controls.impl
 import QtQuick.Layouts
 import RawVibes
 
-// A filter, or a shape of its mask, in a list: icon, name and buttons.
+// A mask, or one of its shapes, in a list: icon, name and buttons.
 Rectangle {
     id: row
     property string icon
@@ -15,13 +15,18 @@ Rectangle {
     default property alias buttons: trail.data
     readonly property alias hovered: over.hovered
     signal picked()
+    signal renamed()
     Layout.fillWidth: true
     implicitHeight: 34
     radius: Theme.radius
     color: current ? Theme.line : (over.hovered ? Theme.raised : "transparent")
     HoverHandler { id: over }
-    // The focus first: a name being typed is this filter's, not the next one's.
-    TapHandler { onTapped: { row.forceActiveFocus(); row.picked() } }
+    // The focus first: a name being typed is this mask's, not the next one's.
+    TapHandler {
+        onTapped: { row.forceActiveFocus(); row.picked() }
+        // As in other editors.
+        onDoubleTapped: row.renamed()
+    }
     RowLayout {
         anchors { fill: parent; leftMargin: 8; rightMargin: 2 }
         spacing: 6

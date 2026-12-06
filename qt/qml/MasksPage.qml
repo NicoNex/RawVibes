@@ -5,21 +5,23 @@ import QtQuick.Controls.impl
 import QtQuick.Layouts
 import RawVibes
 
-// The Filters tab: adjustments to a part of the photo. The shapes to draw, the photo's filters, and
-// the selected one's mask and adjustments.
+// The Masks tab: adjustments to a part of the photo. The shapes to draw, the photo's masks, and
+// the selected one's shapes and adjustments.
 ColumnLayout {
     id: pg
-    readonly property var f: Store.s.filters || ({ list: [], parts: [], brush: {} })
-    readonly property var kinds: Store.c.filterKinds || []
+    readonly property var f: Store.s.masks || ({ list: [], parts: [], brush: {} })
+    readonly property var kinds: Store.c.maskKinds || []
     readonly property bool has: pg.f.selected !== null && pg.f.selected !== undefined
-    // The filter pointed at in the list (the next row's enter may come before this one's leave).
+    // The mask pointed at in the list (the next row's enter may come before this one's leave).
     property int over: -1
     onOverChanged: pg.edit({ Peek: pg.over < 0 ? null : pg.over })
-    function edit(e) { Store.cmd("filter", { edit: e }) }
+    function rename() { nameField.forceActiveFocus() }
+    Connections { target: Store; function onRenameMask() { if (pg.visible && pg.has) pg.rename() } }
+    function edit(e) { Store.cmd("mask", { edit: e }) }
     spacing: 6
 
     Section {
-        title: Store.tr("Filters")
+        title: Store.tr("Masks")
         RowLayout {
             Layout.fillWidth: true
             spacing: 4
@@ -54,7 +56,7 @@ ColumnLayout {
             }
         }
         Caption {
-            readonly property string hint: pg.f.armed === "Linear" ? Store.tr("Drag on the photo from where the filter acts to where it fades out. Shift keeps it straight.")
+            readonly property string hint: pg.f.armed === "Linear" ? Store.tr("Drag on the photo from where the mask acts to where it fades out. Shift keeps it straight.")
                 : pg.f.armed === "Radial" ? Store.tr("Drag on the photo from the centre out. Shift makes a circle.")
                 : pg.f.armed === "Color" ? Store.tr("Click the colour on the photo.")
                 : pg.f.list.length === 0 ? Store.tr("Edit only a part of the photo: pick a shape and draw it on the photo.")
@@ -69,16 +71,17 @@ ColumnLayout {
             Repeater {
                 model: pg.f.list.length
                 onItemRemoved: pg.over = -1
-                FilterRow {
+                MaskRow {
                     id: fr
                     required property int index
                     readonly property var e: pg.f.list[index] || ({})
-                    icon: e.icon || "rawvibes-filters"
+                    icon: e.icon || "rawvibes-masks"
                     label: e.name || ""
                     current: pg.f.selected === index
                     dim: e.on === false
                     onPicked: pg.edit({ Select: index })
-                    // Pointing at a filter shows where it acts.
+                    onRenamed: pg.rename()
+                    // Pointing at a mask shows where it acts.
                     onHoveredChanged: if (hovered) pg.over = index; else if (pg.over === index) pg.over = -1
                     Icon { opacity: fr.hovered || activeFocus ? 1 : 0; name: "edit-copy"; tip: Store.tr("Duplicate"); onClicked: pg.edit({ Duplicate: fr.index }) }
                     Icon { opacity: fr.hovered || activeFocus ? 1 : 0; name: "user-trash"; tip: Store.tr("Delete (Del)"); onClicked: pg.edit({ Delete: fr.index }) }
@@ -93,16 +96,16 @@ ColumnLayout {
         RowLayout {
             Layout.fillWidth: true
             spacing: 2
-            Label { text: Store.tr("Mask on the photo"); color: Theme.dim; font.pixelSize: Theme.body; elide: Text.ElideRight; Layout.fillWidth: true }
+            Label { text: Store.tr("Overlay on the photo"); color: Theme.dim; font.pixelSize: Theme.body; elide: Text.ElideRight; Layout.fillWidth: true }
             Repeater {
-                model: Store.c.filterTints || []
+                model: Store.c.maskTints || []
                 AbstractButton {
                     id: swatch
                     required property string modelData
                     required property int index
                     implicitWidth: 24; implicitHeight: 24
                     focusPolicy: Qt.StrongFocus
-                    readonly property string tip: [Store.tr("Red mask"), Store.tr("Green mask"), Store.tr("Blue mask"), Store.tr("White mask")][index]
+                    readonly property string tip: [Store.tr("Red overlay"), Store.tr("Green overlay"), Store.tr("Blue overlay"), Store.tr("White overlay")][index]
                     Accessible.name: tip
                     ToolTip.visible: hovered; ToolTip.text: tip; ToolTip.delay: 600
                     onClicked: pg.edit({ Tint: index })
@@ -112,63 +115,72 @@ ColumnLayout {
             }
             Icon {
                 name: pg.f.show === false ? "view-conceal" : "view-reveal"
-                tip: Store.tr("Show the mask (O)")
+                tip: Store.tr("Show the overlay (O)")
                 onClicked: pg.edit({ Show: pg.f.show === false })
             }
         }
     }
 
-    TextInput {
-        id: nameField
-        visible: pg.has
+    RowLayout {
         Layout.fillWidth: true
         Layout.leftMargin: 8
-        text: pg.f.name || ""
-        color: Theme.text
-        font.pixelSize: Theme.heading; font.weight: Font.DemiBold
-        selectByMouse: true
-        clip: true
-        Accessible.name: Store.tr("Filter name")
-        HoverHandler { id: nameHover; cursorShape: Qt.IBeamCursor }
-        ToolTip.visible: nameHover.hovered && !activeFocus; ToolTip.text: Store.tr("Click to rename"); ToolTip.delay: 600
-        onAccepted: focus = false
-        Keys.onEscapePressed: { text = pg.f.name || ""; focus = false }
-        onActiveFocusChanged: {
-            // Typed into: no longer the state's, which every change publishes again.
-            if (activeFocus) { text = text; return selectAll() }
-            if (text.trim() !== pg.f.name) pg.edit({ Rename: text.trim() })
-            text = Qt.binding(() => pg.f.name || "")
+        visible: pg.has
+        TextInput {
+            id: nameField
+            Layout.fillWidth: true
+            text: pg.f.name || ""
+            color: Theme.text
+            font.pixelSize: Theme.heading; font.weight: Font.DemiBold
+            selectByMouse: true
+            clip: true
+            Accessible.name: Store.tr("Mask name")
+            HoverHandler { id: nameHover; cursorShape: Qt.IBeamCursor }
+            ToolTip.visible: nameHover.hovered && !activeFocus; ToolTip.text: Store.tr("Click to rename (F2)"); ToolTip.delay: 600
+            onAccepted: focus = false
+            Keys.onEscapePressed: { text = pg.f.name || ""; focus = false }
+            onActiveFocusChanged: {
+                // Typed into: no longer the state's, which every change publishes again.
+                if (activeFocus) { text = text; return selectAll() }
+                if (text.trim() !== pg.f.name) pg.edit({ Rename: text.trim() })
+                text = Qt.binding(() => pg.f.name || "")
+            }
         }
+        Icon { name: "edit-undo"; tip: Store.tr("Reset the adjustments"); onClicked: pg.edit("ResetAdjust") }
+    }
+    ValueSlider {
+        visible: pg.has
+        Layout.fillWidth: true
+        Layout.leftMargin: 8; Layout.rightMargin: 8
+        label: Store.tr("Amount"); from: 0; to: 100; neutral: 100
+        value: pg.f.amount ?? 100
+        onMoved: (v) => pg.edit({ Amount: v })
     }
 
-    FilterMask { visible: pg.has; page: pg }
+    MaskShapes { visible: pg.has; page: pg }
 
-    Section {
-        visible: pg.has
-        title: Store.tr("Adjustments")
-        header: Icon { name: "edit-undo"; tip: Store.tr("Reset the adjustments"); onClicked: pg.edit("ResetAdjust") }
-        ValueSlider { Layout.fillWidth: true; label: Store.tr("Amount"); from: 0; to: 100; neutral: 100; value: pg.f.amount ?? 100; onMoved: (v) => pg.edit({ Amount: v }) }
-        component Adjust: ValueSlider {
-            property int i
-            readonly property real r: (Store.c.filterRanges || [])[i] || 100
-            Layout.fillWidth: true
-            from: -r; to: r
-            decimals: r < 10 ? 2 : 0
-            value: pg.f.adjust ? pg.f.adjust[i] : 0
-            onMoved: (v) => pg.edit({ Adjust: [i, v] })
+    GradeTools { Layout.fillWidth: true; visible: pg.has; mask: true }
+
+    // RAWs: developed once more for it.
+    ColumnLayout {
+        Layout.fillWidth: true
+        visible: pg.has && Store.s.raw === true
+        spacing: 4
+        PhaseLabel { text: Store.tr("Detail") }
+        Section {
+            title: Store.tr("Presence and noise")
+            Repeater {
+                model: [["clarity", "Clarity", Store.tr("Clarity"), -100], ["sharpness", "Sharpness", Store.tr("Sharpness"), -100], ["dehaze", "Dehaze", Store.tr("Dehaze"), -100],
+                        ["noise", "Noise", Store.tr("Luminance noise"), 0], ["color_noise", "ColorNoise", Store.tr("Colour noise"), 0], ["defringe", "Defringe", Store.tr("Defringe"), 0]]
+                ValueSlider {
+                    id: detail
+                    required property var modelData
+                    Layout.fillWidth: true
+                    label: modelData[2]
+                    from: modelData[3]
+                    value: pg.f.detail ? pg.f.detail[modelData[0]] : 0
+                    onMoved: (v) => pg.edit({ Detail: [detail.modelData[1], v] })
+                }
+            }
         }
-        PhaseLabel { text: Store.tr("Light") }
-        Adjust { i: 2; label: Store.tr("Exposure") }
-        Adjust { i: 3; label: Store.tr("Contrast") }
-        Adjust { i: 4; label: Store.tr("Highlights") }
-        Adjust { i: 5; label: Store.tr("Shadows") }
-        Adjust { i: 6; label: Store.tr("Whites") }
-        Adjust { i: 7; label: Store.tr("Blacks") }
-        PhaseLabel { text: Store.tr("Colour") }
-        Adjust { i: 0; label: Store.tr("Temperature"); track: Theme.temperatureTrack }
-        Adjust { i: 1; label: Store.tr("Tint"); track: Theme.tintTrack }
-        Adjust { i: 8; label: Store.tr("Saturation") }
-        Adjust { i: 9; label: Store.tr("Vibrance") }
-        Adjust { i: 10; label: Store.tr("Hue") }
     }
 }

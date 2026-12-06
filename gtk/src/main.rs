@@ -14,9 +14,9 @@ mod crop_ui;
 mod display_color;
 mod export_ui;
 mod filmstrip;
-mod filters_ui;
 mod lab_page;
 mod lens_ui;
+mod masks_ui;
 mod meta_ui;
 mod presets_ui;
 mod settings;
@@ -40,22 +40,23 @@ use std::sync::{Arc, mpsc};
 use crop_ui::CropUi;
 use export_ui::ExportUi;
 use filmstrip::{Filmstrip, MAX_ROLL, ROLL_PX};
-use filters_ui::{FilterMsg, FiltersUi};
 use lab_page::{LabAdd, LabKind, LabLayer, LabUi, Layers, caption};
+use masks_ui::{MaskMsg, MasksUi};
 use meta_ui::{MetaField, MetaUi};
 use presets_ui::PresetsUi;
 use rawvibes_core::chart::test_chart;
 use rawvibes_core::crop::{self, Crop, PRESETS, Ratio};
 use rawvibes_core::develop::{Camera, Detail, DevPart, Develop, KELVIN, WB_PRESETS};
 use rawvibes_core::export::{self, PhotoFormat};
-use rawvibes_core::filters::{self, BrushField, Edit};
 use rawvibes_core::gpu::{self, Done, Job, PhotoExport, ThumbBase};
 use rawvibes_core::grade::{
-    BAND_HUE_RANGE, BAND_HUES, Curve, Grade, HUE_HUE, HUE_SAT, LUM_SAT, LUMA, MASTER, Params, Stage, neutral_curve,
+    BAND_HUE_RANGE, BAND_HUES, CURVES, Curve, Grade, HUE_HUE, HUE_SAT, LUM_SAT, LUMA, MASTER, Params, Stage,
+    neutral_curve,
 };
 use rawvibes_core::lab::{Blend, Layer, Source, Stack, oklch_to_srgb};
 use rawvibes_core::lut::{self, Format, Lut3d, LutEntry, MAX_LIBRARY};
 use rawvibes_core::makernote::CameraLut;
+use rawvibes_core::masks::{self, BrushField, Edit};
 use rawvibes_core::matching::{self, Match};
 use rawvibes_core::meta::{self, RawMetadata};
 use rawvibes_core::photo::{Decoded, PREVIEW_MAX, Photo, RASTER_EXTS, RAW_EXTS, is_photo, is_raw};
@@ -291,8 +292,10 @@ enum Msg {
     /// Exports every photo the filmstrip shows into this folder.
     BatchTo(PathBuf),
     Fullscreen,
-    /// The Filters tab and its tools on the canvas (filters_ui.rs).
-    Filter(FilterMsg),
+    /// The Masks tab and its tools on the canvas (masks_ui.rs).
+    Mask(MaskMsg),
+    /// The masks' detail changed: the RAW is developed again.
+    MaskDetail,
 }
 
 /// A photo's edits and its look layers (those without a file too).
@@ -506,7 +509,7 @@ struct Ui {
     legend: gtk::Revealer,
     zoom: ZoomUi,
     crop: CropUi,
-    filters: FiltersUi,
+    masks: MasksUi,
 }
 
 struct App {
@@ -651,8 +654,10 @@ struct App {
     /// Edits copied with Copy edits.
     clipboard: Option<Edits>,
     batch: Option<Batch>,
-    /// The Filters tab is shown: its tools are on the canvas.
-    filters_tab: bool,
+    /// The Masks tab is shown: its tools are on the canvas.
+    masks_tab: bool,
+    /// The masks' detail the RAW was last developed with.
+    details_sent: Vec<masks::LocalDetail>,
     ui: Ui,
 }
 
@@ -736,13 +741,13 @@ impl App {
     }
 
     fn render(&mut self) {
-        self.sync_filter_canvas();
+        self.sync_mask_canvas();
         let mut grade = self.graded();
         grade.params.overlay = self.overlay as u32;
         if self.show_chart {
-            grade.filters.clear(); // they are the photo's
-        } else if self.filters_tab {
-            self.ui.filters.canvas.borrow().editor.show_mask(&mut grade.params);
+            grade.masks.clear(); // they are the photo's
+        } else if self.masks_tab {
+            self.ui.masks.canvas.borrow().editor.show_mask(&mut grade.params);
         }
         if self.hdr_preview {
             grade.params.hdr_stops = self.headroom;
@@ -758,16 +763,20 @@ impl App {
             let (grade, split) = self.sent.clone().expect("set above");
             self.send(Job::Render(grade, split));
         }
+        if self.camera().is_some() && self.mask_details() != self.details_sent {
+            self.input.emit(Msg::MaskDetail);
+        }
         self.render_roll();
         self.schedule_save();
     }
 
-    /// Where the photo is, for the filters' tools, which are there only on their tab.
-    fn sync_filter_canvas(&mut self) {
-        let on = self.filters_tab && !self.show_chart && !self.compare && self.editing.is_none();
+    /// Where the photo is, for the masks' tools, which are there only on their tab.
+    fn sync_mask_canvas(&mut self) {
+        let on = self.masks_tab && !self.show_chart && !self.compare && self.editing.is_none();
         let view = self.canvas_view().filter(|_| on);
-        let ui = &self.ui.filters;
+        let ui = &self.ui.masks;
         ui.overlay.set_visible(view.is_some());
+        ui.detail.set_visible(self.camera().is_some());
         let mut c = ui.canvas.borrow_mut();
         c.view = view;
         c.source = self.photo.clone().zip(self.shown_region()).map(|((photo, profile), r)| (photo, r, profile));
@@ -775,27 +784,39 @@ impl App {
         ui.overlay.queue_draw();
     }
 
-    fn on_filter(&mut self, m: FilterMsg) {
-        if let FilterMsg::Tab(on) = m {
-            self.filters_tab = on;
-            self.ui.filters.canvas.borrow_mut().editor.leave();
+    fn on_mask(&mut self, m: MaskMsg) {
+        if let MaskMsg::Tab(on) = m {
+            self.masks_tab = on;
+            let sb = &self.ui.sidebar;
+            // The grading tools serve both tabs.
+            sb.tools.unparent();
+            if on {
+                self.ui.masks.grading.append(&sb.tools)
+            } else {
+                sb.grade.append(&sb.tools)
+            }
+            EYES.with(|e| {
+                let eyes = e.borrow();
+                eyes.iter().filter(|(p, _)| matches!(p, Off::Grade(_))).for_each(|(_, eye)| eye.set_visible(!on));
+            });
+            self.ui.masks.canvas.borrow_mut().editor.leave();
         }
         // A slider moving or the pointer dragging leaves the other controls as they are.
         let moving = match &m {
-            FilterMsg::Edit(e) => matches!(e, Edit::Adjust(..) | Edit::Amount(_) | Edit::Peek(_)),
-            _ => matches!(m, FilterMsg::Pointer(false)),
+            MaskMsg::Edit(e) => matches!(e, Edit::Detail(..) | Edit::Amount(_) | Edit::Peek(_)),
+            _ => matches!(m, MaskMsg::Pointer(false)),
         };
-        if let FilterMsg::Edit(m) = m {
-            let c = &mut *self.ui.filters.canvas.borrow_mut();
+        if let MaskMsg::Edit(m) = m {
+            let c = &mut *self.ui.masks.canvas.borrow_mut();
             // The name shown, not one given.
-            let same = matches!((&m, c.editor.filter), (Edit::Rename(t), Some(i)) if i < c.filters.len() && *t == filters_ui::name(&c.filters, i));
+            let same = matches!((&m, c.editor.mask), (Edit::Rename(t), Some(i)) if i < c.masks.len() && *t == masks_ui::name(&c.masks, i));
             if !same {
-                c.editor.apply(&mut c.filters, m);
+                c.editor.apply(&mut c.masks, m);
             }
         }
-        self.grade.filters = self.ui.filters.canvas.borrow().filters.clone();
+        self.grade.masks = self.ui.masks.canvas.borrow().masks.clone();
         if !moving {
-            self.ui.filters.sync();
+            self.show_look();
         }
         self.render();
     }
@@ -1416,31 +1437,13 @@ impl App {
         (grade.params.input, grade.params.gamut) = (self.grade.params.input, self.grade.params.gamut);
         self.grade = grade;
         {
-            let c = &mut *self.ui.filters.canvas.borrow_mut();
-            c.filters = self.grade.filters.clone();
-            c.editor.validate(&c.filters);
+            let c = &mut *self.ui.masks.canvas.borrow_mut();
+            c.masks = self.grade.masks.clone();
+            c.editor.validate(&c.masks);
         }
-        self.ui.filters.sync();
         self.cancel_match();
-        let p = self.grade.params;
-        let sb = &self.ui.sidebar;
-        // Each control echoes its value back as a message; the values already
-        // match the grade, so the echoes change nothing.
-        for (s, field) in &sb.sliders {
-            s.adj.set_value(*field(&mut p.clone()) as f64);
-        }
-        for (i, (w, luma)) in sb.wheels.iter().enumerate() {
-            let v = *wheel_mut(&mut p.clone(), i);
-            w.set(v[0] as f64, v[1] as f64);
-            luma.adj.set_value(v[2] as f64);
-        }
-        sb.curves.set_all(&self.grade.curves);
-        sb.hue_curves.set_all(&self.grade.curves);
-        sb.mixer.mono.set_active(p.mixer_mono > 0.5);
-        sb.mixer.keep.set_active(p.mixer_free < 0.5);
-        for (s, i, base) in &sb.mixer.sliders {
-            s.adj.set_value(base + mixer_value(&p, *i) as f64);
-        }
+        self.show_look();
+        let (p, sb) = (self.grade.params, &self.ui.sidebar);
         sb.matching.amount.adj.set_value(p.match_amount as f64);
         if p.match_amount <= 0.0 {
             self.match_file = false;
@@ -1449,16 +1452,71 @@ impl App {
             sb.matching.pic.set_paintable(None::<&gdk::Paintable>);
             sb.matching.name.set_label(&gettext("Matched by a preset"));
         }
-        self.show_band(self.band);
         self.sent = None;
         self.render();
+    }
+
+    /// The controls and curves the grading tools set: the selected mask's on its tab, else the grade's.
+    fn look(&self) -> (Params, [Curve; CURVES]) {
+        let c = self.ui.masks.canvas.borrow();
+        match c.editor.mask.filter(|_| self.masks_tab).and_then(|i| c.masks.get(i)) {
+            Some(f) => (f.adjust, f.curves.clone()),
+            None => (self.grade.params, self.grade.curves.clone()),
+        }
+    }
+
+    /// Changes them.
+    fn edit_look(&mut self, f: impl FnOnce(&mut Params, &mut [Curve; CURVES])) {
+        {
+            let c = &mut *self.ui.masks.canvas.borrow_mut();
+            match self.masks_tab.then(|| c.editor.look(&mut c.masks)).flatten() {
+                Some((p, curves)) => {
+                    f(p, curves);
+                    self.grade.masks = c.masks.clone();
+                }
+                None => f(&mut self.grade.params, &mut self.grade.curves),
+            }
+        }
+        self.render();
+    }
+
+    /// The grading tools and the Masks tab as what they set is.
+    fn show_look(&mut self) {
+        let (p, curves) = self.look();
+        SHOWING.set(true);
+        let sb = &self.ui.sidebar;
+        for (s, field) in &sb.sliders {
+            s.adj.set_value(*field(&mut p.clone()) as f64);
+        }
+        for (i, (w, luma)) in sb.wheels.iter().enumerate() {
+            let v = *wheel_mut(&mut p.clone(), i);
+            w.set(v[0] as f64, v[1] as f64);
+            luma.adj.set_value(v[2] as f64);
+        }
+        sb.curves.set_all(&curves);
+        sb.hue_curves.set_all(&curves);
+        sb.mixer.mono.set_active(p.mixer_mono > 0.5);
+        sb.mixer.show_mono(p.mixer_mono > 0.5);
+        sb.mixer.keep.set_active(p.mixer_free < 0.5);
+        sb.mixer.switches.set_visible(!self.masks_tab);
+        for (s, i, base) in &sb.mixer.sliders {
+            s.adj.set_value(base + mixer_value(&p, *i) as f64);
+        }
+        self.show_band(self.band);
+        SHOWING.set(false);
+        self.ui.masks.sync();
+    }
+
+    /// Each mask's own detail, as the RAW is developed for it.
+    fn mask_details(&self) -> Vec<masks::LocalDetail> {
+        masks::details(&self.grade.masks)
     }
 
     /// Points the three selective-colour sliders at band `b`.
     fn show_band(&mut self, b: usize) {
         self.band = b;
-        // The resulting Hue echoes carry unchanged values, so render() skips them.
-        let p = self.grade.params;
+        let p = self.look().0;
+        let showing = SHOWING.replace(true);
         for (k, (s, v)) in self.ui.sidebar.hue.iter().zip([p.hue_shift[b], p.hue_sat[b], p.hue_lum[b]]).enumerate() {
             for i in 0..BAND_HUES.len() {
                 s.scale.remove_css_class(&format!("{}-{i}", BAND_TRACKS[k]));
@@ -1466,6 +1524,7 @@ impl App {
             s.scale.add_css_class(&format!("{}-{b}", BAND_TRACKS[k]));
             s.adj.set_value(v as f64);
         }
+        SHOWING.set(showing);
     }
 
     fn presets(&self) -> Vec<(Preset, PathBuf)> {
@@ -1520,8 +1579,8 @@ impl App {
     /// Hands the Grade page's result to the browser thumbnails; true when it changed.
     fn sync_thumb_base(&mut self) -> bool {
         let input = self.source_profile();
-        // LUTs take the grade without its filters.
-        let (grade, looks) = (Grade { filters: Vec::new(), ..self.graded() }, self.look_layers());
+        // LUTs take the grade without its masks.
+        let (grade, looks) = (Grade { masks: Vec::new(), ..self.graded() }, self.look_layers());
         let luts = looks
             .iter()
             .filter_map(|l| match &l.source {
@@ -1609,7 +1668,10 @@ impl App {
             };
             let (width, height) = self.draft_size(Decoded::fit_size(&r, max));
             let develop = self.applied_develop();
+            let details = self.mask_details();
+            self.details_sent.clone_from(&details);
             return self.send(Job::DevelopRaw {
+                details,
                 generation: 0,
                 region: r,
                 width,
@@ -1723,8 +1785,8 @@ impl App {
     }
 
     /// The photo on its canvas.
-    fn canvas_view(&self) -> Option<filters::View> {
-        Some(filters::View::new(self.shown_region()?, self.view_zoom(), self.canvas, self.size()?))
+    fn canvas_view(&self) -> Option<masks::View> {
+        Some(masks::View::new(self.shown_region()?, self.view_zoom(), self.canvas, self.size()?))
     }
 
     /// The point of the oriented full-resolution image under a canvas point.
@@ -2218,10 +2280,10 @@ fn section_tabs(stack: &adw::ViewStack, panes: &[&gtk::Box]) {
             ("photo", "camera-shutter-symbolic", gettext("Photo"), gettext("Photo: develop, correct and crop (Alt+1)")),
             ("grade", "rawvibes-grade-symbolic", gettext("Grade"), gettext("Grade: colour and looks (Alt+2)")),
             (
-                "filters",
-                "rawvibes-filters-symbolic",
-                gettext("Filters"),
-                gettext("Filters: adjust a part of the photo (Alt+3)"),
+                "masks",
+                "rawvibes-masks-symbolic",
+                gettext("Masks"),
+                gettext("Masks: adjust a part of the photo (Alt+3)"),
             ),
             ("meta", "tag-outline-symbolic", gettext("Metadata"), gettext("Metadata: title, keywords, rights (Alt+4)")),
             ("lab", "rawvibes-lut-symbolic", gettext("LUT Lab"), gettext("LUT Lab: combine and convert LUTs (Alt+5)")),
@@ -2385,6 +2447,13 @@ fn vbox(spacing: i32) -> gtk::Box {
     gtk::Box::new(gtk::Orientation::Vertical, spacing)
 }
 
+/// Sends a grading control's message, unless the control is only being set to show a value.
+fn edit(sender: &ComponentSender<App>, msg: Msg) {
+    if !SHOWING.get() {
+        sender.input(msg);
+    }
+}
+
 /// Segmented control (libadwaita ≥ 1.7) returning the group.
 fn toggles(names: &[(&str, &str)]) -> adw::ToggleGroup {
     let group = adw::ToggleGroup::builder().homogeneous(true).build();
@@ -2470,18 +2539,19 @@ scale.track-temp trough highlight, scale.track-tint trough highlight { backgroun
 .band { min-width: 22px; min-height: 22px; padding: 0; border-radius: 99px; }
 .band:checked { box-shadow: 0 0 0 2px var(--accent-color); }
 .bypassed { opacity: 0.45; }
-.filter-tool { padding: 8px 2px; border-radius: 9px; }
-.filter-tool:checked { background-color: var(--accent-bg-color); color: var(--accent-fg-color); }
-.filter-hint { opacity: 0.75; margin: 0 6px; }
-.filter-list { background: none; padding: 0; }
-.filter-list > row { margin: 1px 0; padding: 0 4px 0 8px; min-height: 36px; border-radius: 8px; }
-.filter-row { min-height: 34px; }
-.filter-row button { min-width: 26px; min-height: 26px; padding: 0; }
-.filter-action { opacity: 0; transition: opacity 120ms ease; }
-.filter-list > row:hover .filter-action, .filter-list > row:focus-within .filter-action { opacity: 1; }
-.filter-name { margin: 0 8px -4px 8px; }
-.filter-tint { min-width: 24px; min-height: 24px; padding: 0; }
-.filter-dot { min-width: 12px; min-height: 12px; margin: 6px; border-radius: 99px; }
+.mask-tools .bypassed { opacity: 1; }
+.mask-tool { padding: 8px 2px; border-radius: 9px; }
+.mask-tool:checked { background-color: var(--accent-bg-color); color: var(--accent-fg-color); }
+.mask-hint { opacity: 0.75; margin: 0 6px; }
+.mask-list { background: none; padding: 0; }
+.mask-list > row { margin: 1px 0; padding: 0 4px 0 8px; min-height: 36px; border-radius: 8px; }
+.mask-row { min-height: 34px; }
+.mask-row button { min-width: 26px; min-height: 26px; padding: 0; }
+.mask-action { opacity: 0; transition: opacity 120ms ease; }
+.mask-list > row:hover .mask-action, .mask-list > row:focus-within .mask-action { opacity: 1; }
+.mask-name { margin: 0 8px -4px 8px; }
+.mask-tint { min-width: 24px; min-height: 24px; padding: 0; }
+.mask-dot { min-width: 12px; min-height: 12px; margin: 6px; border-radius: 99px; }
 @keyframes flash { from { background-color: color-mix(in srgb, var(--accent-bg-color) 45%, transparent); } }
 row.flash { animation: flash 900ms ease-out; }
 flowboxchild { padding: 0; border-radius: 12px; }
@@ -2587,6 +2657,17 @@ struct MixerUi {
     sliders: Vec<(Slider, usize, f64)>,
     mono: adw::SwitchRow,
     keep: adw::SwitchRow,
+    /// The two switches: the photo's, not a mask's.
+    switches: gtk::ListBox,
+}
+
+impl MixerUi {
+    /// The sliders of the black & white mix, or of the channels'.
+    fn show_mono(&self, on: bool) {
+        self.rows.set_sensitive(!on);
+        let page = self.rows.active_name().map(|n| n.to_string()).unwrap_or_else(|| "0".into());
+        self.pages.set_visible_child_name(if on { "mono" } else { &page });
+    }
 }
 
 /// Reference match: empty state, or the reference with its strength.
@@ -2605,6 +2686,8 @@ struct Sidebar {
     /// What the Photo tab shows (develop, crop, vignette: not in the LUT) and the Grade tab (all in the LUT).
     photo: gtk::Box,
     grade: gtk::Box,
+    /// The grading tools, which the Masks tab shows too.
+    tools: gtk::Box,
     sliders: Vec<(Slider, Field)>,
     wheels: Vec<(ColorWheel, Slider)>,
     hue: [Slider; 3],
@@ -2921,7 +3004,7 @@ fn build_mixer(sender: &ComponentSender<App>) -> (gtk::Box, MixerUi) {
             let base = if row == col { 100.0 } else { 0.0 };
             let s = Slider::new(name, -200.0, 200.0, base, 0, Some(&format!("track-ch{col}")));
             let (snd, i) = (sender.clone(), row * 3 + col);
-            s.connect(move |v| snd.input(Msg::Mixer(i, v - base)));
+            s.connect(move |v| edit(&snd, Msg::Mixer(i, v - base)));
             page.append(&s.root);
             sliders.push((s, i, base));
         }
@@ -2933,7 +3016,7 @@ fn build_mixer(sender: &ComponentSender<App>) -> (gtk::Box, MixerUi) {
         let base = (w as f64 * 1000.0).round() / 10.0;
         let s = Slider::new(&names[col], -200.0, 200.0, base, 0, Some(&format!("track-ch{col}")));
         let snd = sender.clone();
-        s.connect(move |v| snd.input(Msg::Mixer(9 + col, v - base)));
+        s.connect(move |v| edit(&snd, Msg::Mixer(9 + col, v - base)));
         mono_page.append(&s.root);
         sliders.push((s, 9 + col, base));
     }
@@ -2958,9 +3041,9 @@ fn build_mixer(sender: &ComponentSender<App>) -> (gtk::Box, MixerUi) {
     list.append(&mono);
     list.append(&keep);
     let snd = sender.clone();
-    mono.connect_active_notify(move |m| snd.input(Msg::MixerMono(m.is_active())));
+    mono.connect_active_notify(move |m| edit(&snd, Msg::MixerMono(m.is_active())));
     let snd = sender.clone();
-    keep.connect_active_notify(move |k| snd.input(Msg::MixerFree(!k.is_active())));
+    keep.connect_active_notify(move |k| edit(&snd, Msg::MixerFree(!k.is_active())));
 
     let bx = vbox(8);
     bx.append(&list);
@@ -2969,7 +3052,7 @@ fn build_mixer(sender: &ComponentSender<App>) -> (gtk::Box, MixerUi) {
     bx.append(&caption(&gettext(
         "Each output channel is a mix of the scene's red, green and blue; 100% of its own channel is no change.",
     )));
-    (bx, MixerUi { rows, pages, sliders, mono, keep })
+    (bx, MixerUi { rows, pages, sliders, mono, keep, switches: list })
 }
 
 fn build_match(sender: &ComponentSender<App>) -> MatchUi {
@@ -3058,7 +3141,7 @@ fn build_hdr(sender: &ComponentSender<App>) -> gtk::Box {
     bx
 }
 
-fn build_sidebar(sender: &ComponentSender<App>, crop: &gtk::Box, filters: &gtk::Box) -> Sidebar {
+fn build_sidebar(sender: &ComponentSender<App>, crop: &gtk::Box, masks: &gtk::Box) -> Sidebar {
     let panel = vbox(12);
     panel.set_margin_top(12);
     panel.set_margin_bottom(18);
@@ -3196,7 +3279,7 @@ fn build_sidebar(sender: &ComponentSender<App>, crop: &gtk::Box, filters: &gtk::
     let mut add = |bx: &gtk::Box, label: &str, min: f64, max: f64, digits: u32, track: Option<&str>, field: Field| {
         let s = Slider::new(label, min, max, 0.0, digits, track);
         let snd = sender.clone();
-        s.connect(move |v| snd.input(Msg::Set(field, v)));
+        s.connect(move |v| edit(&snd, Msg::Set(field, v)));
         bx.append(&s.root);
         sliders.push((s, field));
     };
@@ -3221,6 +3304,7 @@ fn build_sidebar(sender: &ComponentSender<App>, crop: &gtk::Box, filters: &gtk::
     let color = vbox(4);
     add(&color, &gettext("Saturation"), -100.0, 100.0, 0, None, |p| &mut p.saturation);
     add(&color, &gettext("Vibrance"), -100.0, 100.0, 0, None, |p| &mut p.vibrance);
+    add(&color, &gettext("Hue"), -180.0, 180.0, 0, None, |p| &mut p.hue);
     add(&color, &gettext("Shadow saturation"), -100.0, 100.0, 0, None, |p| &mut p.sat_shadows);
     add(&color, &gettext("Highlight saturation"), -100.0, 100.0, 0, None, |p| &mut p.sat_highlights);
     let color_sec = eye_section(&gettext("Colour"), &color, true, &[], sender, Off::Grade(Stage::Color));
@@ -3271,7 +3355,7 @@ fn build_sidebar(sender: &ComponentSender<App>, crop: &gtk::Box, filters: &gtk::
         let label = [gettext("Hue"), gettext("Saturation"), gettext("Luminance")][k].clone();
         let s = Slider::new(&label, -100.0, 100.0, 0.0, 0, Some(&format!("{}-0", BAND_TRACKS[k])));
         let snd = sender.clone();
-        s.connect(move |v| snd.input(Msg::Hue(k, v)));
+        s.connect(move |v| edit(&snd, Msg::Hue(k, v)));
         hsl.append(&s.root);
         s
     });
@@ -3303,11 +3387,11 @@ fn build_sidebar(sender: &ComponentSender<App>, crop: &gtk::Box, filters: &gtk::
         let col = vbox(4);
         col.append(&gtk::Label::builder().label(&name).css_classes(["caption-heading"]).build());
         let snd = sender.clone();
-        let wheel = ColorWheel::new(&name, move |x, y| snd.input(Msg::Wheel(i, x, y)));
+        let wheel = ColorWheel::new(&name, move |x, y| edit(&snd, Msg::Wheel(i, x, y)));
         col.append(&wheel.area);
         let luma = Slider::new("Luma", -100.0, 100.0, 0.0, 0, None);
         let snd = sender.clone();
-        luma.connect(move |v| snd.input(Msg::WheelLuma(i, v)));
+        luma.connect(move |v| edit(&snd, Msg::WheelLuma(i, v)));
         col.append(&luma.root);
         wheels_row.attach(&col, (i % 2) as i32, (i / 2) as i32, 1, 1);
         wheels.push((wheel, luma));
@@ -3405,17 +3489,23 @@ fn build_sidebar(sender: &ComponentSender<App>, crop: &gtk::Box, filters: &gtk::
     let luts_sec = eye_section(&gettext("LUTs"), &look_box, true, &[], sender, Off::Looks);
     // A grading workflow, top to bottom: the look to grade under, balance, primaries, secondaries,
     // the look's finishing touches. The GPU's order is its own (the LUT comes last there).
+    grade.append(&phase_label(&gettext("Look")));
+    grade.append(&luts_sec);
+    grade.append(&phase_label(&gettext("Balance")));
+    grade.append(&match_sec);
+    // The tools a mask has too: on its tab they set the mask's own.
+    let tools = vbox(12);
+    tools.append(&warmth_sec);
     let phases = [
-        (gettext("Look"), vec![&luts_sec]),
-        (gettext("Balance"), vec![&match_sec, &warmth_sec]),
         (gettext("Primaries"), vec![&tone_sec, &curves_sec, &wheels_sec, &color_sec]),
         (gettext("Secondaries"), vec![&selective_sec, &hue_sec]),
         (gettext("Finishing"), vec![&film_sec, &mixer_sec]),
     ];
     for (phase, sections) in phases {
-        grade.append(&phase_label(&phase));
-        sections.into_iter().for_each(|s| grade.append(s));
+        tools.append(&phase_label(&phase));
+        sections.into_iter().for_each(|s| tools.append(s));
     }
+    grade.append(&tools);
 
     let vig = vbox(4);
     add(&vig, &gettext("Amount"), -100.0, 100.0, 0, None, |p| &mut p.vignette);
@@ -3428,8 +3518,8 @@ fn build_sidebar(sender: &ComponentSender<App>, crop: &gtk::Box, filters: &gtk::
     panel.append(&grade);
     let meta = MetaUi::new(sender);
     meta.show_policy(&policy_name(export_policy()), &policy_hint(export_policy()));
-    panel.append(filters);
-    filters.set_visible(false);
+    panel.append(masks);
+    masks.set_visible(false);
     panel.append(&meta.root);
     meta.root.set_visible(false);
     meta.root.set_sensitive(false);
@@ -3482,6 +3572,7 @@ fn build_sidebar(sender: &ComponentSender<App>, crop: &gtk::Box, filters: &gtk::
         pane,
         photo,
         grade,
+        tools,
         sliders,
         wheels,
         hue,
@@ -3570,8 +3661,8 @@ impl SimpleComponent for App {
         let canvas = gtk::Overlay::builder().child(&grade_pic).css_classes(["canvas"]).build();
         canvas.add_overlay(&info);
         // Under the zoom buttons.
-        let filters_ui = FiltersUi::new(&sender);
-        canvas.add_overlay(&filters_ui.overlay);
+        let masks_ui = MasksUi::new(&sender);
+        canvas.add_overlay(&masks_ui.overlay);
         let zoom = ZoomUi::new(&canvas, &sender);
         let crop_ui = CropUi::new(&sender);
         canvas.add_overlay(&crop_ui.overlay);
@@ -3682,7 +3773,7 @@ impl SimpleComponent for App {
         grade_stack.add_named(&loading, Some("loading"));
         grade_stack.add_named(&image_page, Some("image"));
 
-        let sidebar = build_sidebar(&sender, &crop_ui.section, &filters_ui.root);
+        let sidebar = build_sidebar(&sender, &crop_ui.section, &masks_ui.root);
         // Crop editing ends (keeping the crop) once you move on: a click outside the Crop section,
         // or the section leaving the screen (another tab). The click still reaches what it was on.
         let finish = gtk::GestureClick::builder().button(0).propagation_phase(gtk::PropagationPhase::Capture).build();
@@ -3862,8 +3953,8 @@ impl SimpleComponent for App {
         photo_tab.append(&grade_split);
         stack.add_titled_with_icon(&photo_tab, Some("photo"), &gettext("Photo"), "camera-shutter-symbolic");
         stack.add_titled_with_icon(&grade_tab, Some("grade"), &gettext("Grade"), "rawvibes-grade-symbolic");
-        let filters_tab = tab();
-        stack.add_titled_with_icon(&filters_tab, Some("filters"), &gettext("Filters"), "rawvibes-filters-symbolic");
+        let masks_tab = tab();
+        stack.add_titled_with_icon(&masks_tab, Some("masks"), &gettext("Masks"), "rawvibes-masks-symbolic");
         let meta_tab = tab();
         stack.add_titled_with_icon(&meta_tab, Some("meta"), &gettext("Metadata"), "tag-outline-symbolic");
         let st = stack.clone();
@@ -3876,7 +3967,7 @@ impl SimpleComponent for App {
         let snd = sender.clone();
         let (split, photo, grade, meta) =
             (grade_split.clone(), sidebar.photo.clone(), sidebar.grade.clone(), sidebar.meta.root.clone());
-        let (browse_btn, filters_panel) = (sidebar.browse_btn.clone(), filters_ui.root.clone());
+        let (browse_btn, masks_panel) = (sidebar.browse_btn.clone(), masks_ui.root.clone());
         stack.connect_visible_child_name_notify(move |s| {
             let name = s.visible_child_name();
             // The browser belongs to the Grade tab: another tab closes it.
@@ -3891,8 +3982,8 @@ impl SimpleComponent for App {
             }
             photo.set_visible(name.as_deref() == Some("photo"));
             grade.set_visible(name.as_deref() == Some("grade"));
-            filters_panel.set_visible(name.as_deref() == Some("filters"));
-            snd.input(Msg::Filter(FilterMsg::Tab(name.as_deref() == Some("filters"))));
+            masks_panel.set_visible(name.as_deref() == Some("masks"));
+            snd.input(Msg::Mask(MaskMsg::Tab(name.as_deref() == Some("masks"))));
             meta.set_visible(name.as_deref() == Some("meta"));
             let page = match name.as_deref() {
                 Some("lab") => Page::Lab,
@@ -4275,31 +4366,40 @@ impl SimpleComponent for App {
         let s = stack.clone();
         shortcut("<Alt>2", Box::new(move || s.set_visible_child_name("grade")));
         let s = stack.clone();
-        shortcut("<Alt>3", Box::new(move || s.set_visible_child_name("filters")));
+        shortcut("<Alt>3", Box::new(move || s.set_visible_child_name("masks")));
         let s = stack.clone();
         shortcut("<Alt>4", Box::new(move || s.set_visible_child_name("meta")));
         let s = stack.clone();
         shortcut("<Alt>5", Box::new(move || s.set_visible_child_name("lab")));
-        // The Filters tab's own keys.
-        let (b, root) = (filters_ui.show.clone(), filters_ui.root.clone());
+        // The Masks tab's own keys.
+        let (b, root) = (masks_ui.show.clone(), masks_ui.root.clone());
         shortcut("o", Box::new(move || b.set_active(b.is_active() != root.is_mapped())));
-        let (snd, root) = (sender.clone(), filters_ui.root.clone());
+        let (snd, root) = (sender.clone(), masks_ui.root.clone());
         shortcut(
             "Delete",
             Box::new(move || {
                 if root.is_mapped() {
-                    snd.input(Msg::Filter(FilterMsg::Edit(Edit::DeleteSelected)));
+                    snd.input(Msg::Mask(MaskMsg::Edit(Edit::DeleteSelected)));
+                }
+            }),
+        );
+        let (name, root) = (masks_ui.name.clone(), masks_ui.root.clone());
+        shortcut(
+            "F2",
+            Box::new(move || {
+                if root.is_mapped() && name.is_mapped() {
+                    masks_ui::rename(&name);
                 }
             }),
         );
         for (key, step) in [("bracketleft", -4.0), ("bracketright", 4.0)] {
-            let (snd, root, c) = (sender.clone(), filters_ui.root.clone(), filters_ui.canvas.clone());
+            let (snd, root, c) = (sender.clone(), masks_ui.root.clone(), masks_ui.canvas.clone());
             shortcut(
                 key,
                 Box::new(move || {
                     if root.is_mapped() {
                         let size = c.borrow().editor.brush.size() + step;
-                        snd.input(Msg::Filter(FilterMsg::Edit(Edit::Brush(BrushField::Size, size))));
+                        snd.input(Msg::Mask(MaskMsg::Edit(Edit::Brush(BrushField::Size, size))));
                     }
                 }),
             );
@@ -4449,7 +4549,8 @@ impl SimpleComponent for App {
             undo_at: 0,
             clipboard: None,
             batch: None,
-            filters_tab: false,
+            masks_tab: false,
+            details_sent: Vec::new(),
             ui: Ui {
                 window: window.clone(),
                 toasts,
@@ -4485,7 +4586,7 @@ impl SimpleComponent for App {
                 legend,
                 zoom,
                 crop: crop_ui,
-                filters: filters_ui,
+                masks: masks_ui,
             },
         };
         OPEN.with(|o| o.set(sender.input_sender().clone()).ok());
@@ -4874,33 +4975,26 @@ impl SimpleComponent for App {
                     self.show_source();
                 }
             }
-            Msg::Set(field, v) => {
-                *field(&mut self.grade.params) = v as f32;
-                self.render();
-            }
-            Msg::Wheel(i, x, y) => {
-                let w = wheel_mut(&mut self.grade.params, i);
+            Msg::Set(field, v) => self.edit_look(|p, _| *field(p) = v as f32),
+            Msg::Wheel(i, x, y) => self.edit_look(|p, _| {
+                let w = wheel_mut(p, i);
                 (w[0], w[1]) = (x, y);
-                self.render();
-            }
-            Msg::WheelLuma(i, v) => {
-                wheel_mut(&mut self.grade.params, i)[2] = v as f32;
-                self.render();
-            }
+            }),
+            Msg::WheelLuma(i, v) => self.edit_look(|p, _| wheel_mut(p, i)[2] = v as f32),
             Msg::Band(b) => self.show_band(b),
             Msg::Hue(k, v) => {
-                let p = &mut self.grade.params;
-                let band = match k {
-                    0 => &mut p.hue_shift,
-                    1 => &mut p.hue_sat,
-                    _ => &mut p.hue_lum,
-                };
-                band[self.band] = v as f32;
-                self.render();
+                let b = self.band;
+                self.edit_look(|p, _| match k {
+                    0 => p.hue_shift[b] = v as f32,
+                    1 => p.hue_sat[b] = v as f32,
+                    _ => p.hue_lum[b] = v as f32,
+                })
             }
-            Msg::Curve(ch, c) => {
-                self.grade.curves[ch] = c;
-                self.render();
+            Msg::Curve(ch, c) => self.edit_look(|_, curves| curves[ch] = c),
+            Msg::MaskDetail => {
+                if self.mask_details() != self.details_sent {
+                    self.develop_changed(&sender);
+                }
             }
             Msg::ResetAll => {
                 let before = (self.sidecar_state(), self.looks.clone());
@@ -5032,20 +5126,14 @@ impl SimpleComponent for App {
             Msg::RestoreGrade(grade) => self.apply_grade(*grade),
             Msg::MixerMono(on) => {
                 self.grade.params.mixer_mono = if on { 1.0 } else { 0.0 };
-                let m = &self.ui.sidebar.mixer;
-                m.rows.set_sensitive(!on);
-                let page = m.rows.active_name().map(|n| n.to_string()).unwrap_or_else(|| "0".into());
-                m.pages.set_visible_child_name(if on { "mono" } else { &page });
                 self.render();
+                self.ui.sidebar.mixer.show_mono(on);
             }
             Msg::MixerFree(free) => {
                 self.grade.params.mixer_free = if free { 1.0 } else { 0.0 };
                 self.render();
             }
-            Msg::Mixer(i, delta) => {
-                *mixer_value_mut(&mut self.grade.params, i) = delta as f32;
-                self.render();
-            }
+            Msg::Mixer(i, delta) => self.edit_look(|p, _| *mixer_value_mut(p, i) = delta as f32),
             Msg::MatchChoose => {
                 if !self.has_source() {
                     return self.toast(&no_photo_to_match());
@@ -5131,7 +5219,7 @@ impl SimpleComponent for App {
                 Ok(p) => {
                     let before = self.grade.clone();
                     self.match_file = false;
-                    self.apply_grade(Grade { filters: before.filters.clone(), ..p.grade });
+                    self.apply_grade(Grade { masks: before.masks.clone(), ..p.grade });
                     self.undo_toast(&gettext!("Preset “{}” applied", p.name), move || {
                         Msg::RestoreGrade(Box::new(before.clone()))
                     });
@@ -5599,8 +5687,8 @@ impl SimpleComponent for App {
                     self.ui.sidebar.develop.picker.set_active(false);
                 } else if self.editing.is_some() {
                     sender.input(Msg::CropCancel);
-                } else if self.filters_tab && self.ui.filters.canvas.borrow_mut().editor.escape() {
-                    self.on_filter(FilterMsg::Pointer(true));
+                } else if self.masks_tab && self.ui.masks.canvas.borrow_mut().editor.escape() {
+                    self.on_mask(MaskMsg::Pointer(true));
                 } else if self.candidate.is_some() || self.preview_req.is_some() {
                     self.clear_selection();
                 } else if self.browsing {
@@ -5740,11 +5828,11 @@ impl SimpleComponent for App {
                 self.refresh();
             }
             Msg::Gpu(done) => self.on_gpu(done, &sender),
-            Msg::Filter(m) => self.on_filter(m),
+            Msg::Mask(m) => self.on_mask(m),
             Msg::Zoom(cmd) => self.on_zoom(cmd),
             Msg::CanvasSize(area) => {
                 self.canvas = area;
-                self.sync_filter_canvas();
+                self.sync_mask_canvas();
                 self.request_view();
                 self.zoom_label();
             }
@@ -5901,7 +5989,17 @@ impl App {
         let (s, generation, profile) = (self.input.clone(), self.view_gen, self.profile);
         if d.is_raw() {
             let ((width, height), develop) = (self.draft_size((w, h)), self.applied_develop());
-            return self.send(Job::DevelopRaw { generation, region: r, width, height, develop, profile, view: true });
+            let details = self.mask_details();
+            return self.send(Job::DevelopRaw {
+                generation,
+                region: r,
+                width,
+                height,
+                develop,
+                details,
+                profile,
+                view: true,
+            });
         }
         // shortcut: one thread per request; a scroll burst resamples views nobody sees. Pool them if it shows.
         let dev = Develop::default();
@@ -6190,9 +6288,10 @@ fn shortcuts_dialog() -> adw::ShortcutsDialog {
         (gettext("Save preset"), "<Control>s"),
         (gettext("Photo view"), "<Alt>1"),
         (gettext("Grade view"), "<Alt>2"),
-        (gettext("Filters view"), "<Alt>3"),
-        (gettext("Show the filter's mask"), "o"),
-        (gettext("Delete the filter"), "Delete"),
+        (gettext("Masks view"), "<Alt>3"),
+        (gettext("Show the mask overlay"), "o"),
+        (gettext("Rename the mask"), "F2"),
+        (gettext("Delete the mask"), "Delete"),
         (gettext("Smaller brush"), "bracketleft"),
         (gettext("Larger brush"), "bracketright"),
         (gettext("Metadata view"), "<Alt>4"),
@@ -6261,6 +6360,8 @@ impl PartialEq for BaseKey {
 thread_local! {
     /// The window's input, for files opened through the application (see `main`).
     static OPEN: std::cell::OnceCell<relm4::Sender<Msg>> = const { std::cell::OnceCell::new() };
+    /// The grading controls are being set to show the grade's values, or a mask's.
+    static SHOWING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// Every section's eye toggle, to show a photo's switched-off sections.
     static EYES: std::cell::RefCell<Vec<(Off, gtk::ToggleButton)>> = const { std::cell::RefCell::new(Vec::new()) };
 }
@@ -6315,7 +6416,7 @@ fn main() {
     app.connect_startup(|_| {
         STARTED.store(true, Ordering::Relaxed);
         let css = CSS.replace("CANVAS_MARGIN", &CANVAS_MARGIN.to_string());
-        relm4::set_global_css(&format!("{css}{}{}", band_css(), filters_ui::tint_css()));
+        relm4::set_global_css(&format!("{css}{}{}", band_css(), masks_ui::tint_css()));
         // The relm4-icons that build.rs bundled, as a resource the icon theme searches.
         let icons = gio::Resource::from_data(&glib::Bytes::from_static(icon_names::GRESOURCE_BYTES));
         icons.iter().for_each(gio::resources_register);

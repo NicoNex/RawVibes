@@ -14,13 +14,13 @@ use rawvibes_core::chart::test_chart;
 use rawvibes_core::crop::{self, Crop, PRESETS, Ratio};
 use rawvibes_core::develop::{Detail, Develop};
 use rawvibes_core::export::{self, PhotoFormat};
-use rawvibes_core::filters;
 use rawvibes_core::gpu::{self, Done, Job};
-use rawvibes_core::grade::{Curve, Grade, MASTER, Params, Stage, neutral_curve};
+use rawvibes_core::grade::{CURVES, Curve, Grade, MASTER, Params, Stage, neutral_curve};
 use rawvibes_core::lab::Blend;
 use rawvibes_core::lensdb;
 use rawvibes_core::lut::{Format, Lut3d, LutEntry};
 use rawvibes_core::makernote::CameraLut;
+use rawvibes_core::masks;
 use rawvibes_core::matching::Match;
 use rawvibes_core::meta::RawMetadata;
 use rawvibes_core::photo::{Decoded, Photo};
@@ -352,9 +352,9 @@ pub enum Msg {
     CropPress([f32; 2], [f32; 2]),
     CropDrag([f32; 2]),
     CropLevel(f32, f32),
-    /// A control of the Filters tab, and the pointer on the canvas there.
-    Filter(filters::Edit),
-    FilterPointer(FilterPointer),
+    /// A control of the Masks tab, and the pointer on the canvas there.
+    Mask(masks::Edit),
+    MaskPointer(MaskPointer),
     /// Straighten along a line: the next drag on the frame draws it.
     Level(bool),
     CropReset,
@@ -508,9 +508,9 @@ pub struct Published {
     pub dialogs: Vec<(String, String)>,
 }
 
-/// The pointer on the canvas of the Filters tab, in device pixels.
+/// The pointer on the canvas of the Masks tab, in device pixels.
 #[derive(Debug)]
-pub enum FilterPointer {
+pub enum MaskPointer {
     Press { at: [f32; 2], tol: f32, erase: bool },
     Hover { at: [f32; 2], tol: f32 },
     Move { at: [f32; 2], snap: bool },
@@ -577,9 +577,11 @@ pub struct App {
     /// A crop drag: the handle (`None`: drawing a new crop), the crop at its start, the press point.
     crop_grab: Option<(Option<crop::Handle>, Crop, [f32; 2])>,
     pub levelling: bool,
-    /// The filter being edited, and the pointer over it.
-    pub editor: filters::Editor,
-    pub filter_cursor: Option<&'static str>,
+    /// The mask being edited, and the pointer over it.
+    pub editor: masks::Editor,
+    pub mask_cursor: Option<&'static str>,
+    /// The masks' detail the RAW was last developed with.
+    details_sent: Vec<masks::LocalDetail>,
     pub zoom: Option<Zoom>,
     canvas: [f32; 2],
     view_gen: u64,
@@ -733,7 +735,8 @@ impl App {
             crop_grab: None,
             levelling: false,
             editor: Default::default(),
-            filter_cursor: None,
+            mask_cursor: None,
+            details_sent: Vec::new(),
             zoom: None,
             canvas: [1.0, 1.0],
             view_gen: 0,
@@ -890,9 +893,10 @@ impl App {
     /// The grade's curves for QML: their points, and samples drawn as the shader evaluates them (the core's interpolation).
     pub fn curves_view(&self) -> (serde_json::Value, serde_json::Value) {
         use rawvibes_core::grade::{is_periodic, sample_curve, sample_periodic};
+        let curves = self.look().1;
         let mut cache = self.curve_cache.borrow_mut();
-        if cache.as_ref().is_none_or(|c| c.0 != self.grade.curves) {
-            let samples: Vec<Vec<f32>> = (self.grade.curves.iter().enumerate())
+        if cache.as_ref().is_none_or(|c| c.0 != *curves) {
+            let samples: Vec<Vec<f32>> = (curves.iter().enumerate())
                 .map(|(ch, c)| {
                     let mut out = vec![0.0f32; 128];
                     if is_periodic(ch) {
@@ -903,8 +907,8 @@ impl App {
                     out.iter().map(|v| (v * 1000.0).round() / 1000.0).collect()
                 })
                 .collect();
-            let points = serde_json::to_value(&self.grade.curves).unwrap_or_default();
-            *cache = Some((self.grade.curves.to_vec(), points, samples.into()));
+            let points = serde_json::to_value(curves).unwrap_or_default();
+            *cache = Some((curves.to_vec(), points, samples.into()));
         }
         let c = cache.as_ref().expect("filled above");
         (c.1.clone(), c.2.clone())
@@ -985,7 +989,7 @@ impl App {
             msg,
             Msg::Gpu(Done::Graded { .. } | Done::Thumb { .. } | Done::RollFrame { .. } | Done::Lab { .. })
         );
-        self.dirty |= !frame_only && !matches!(msg, Msg::FilterPointer(FilterPointer::Hover { .. }));
+        self.dirty |= !frame_only && !matches!(msg, Msg::MaskPointer(MaskPointer::Hover { .. }));
         self.resync |= matches!(
             msg,
             Msg::Grid(_)
@@ -1001,7 +1005,7 @@ impl App {
                 | Msg::Background(_)
                 | Msg::HdrPreview(_)
                 | Msg::MixerMono(_)
-                | Msg::Filter(_)
+                | Msg::Mask(_)
                 | Msg::MixerFree(_)
                 | Msg::Refine(_)
                 | Msg::AsInCameraOnOpen(_)
@@ -1233,7 +1237,7 @@ impl App {
                 self.prefs = Prefs::load();
             }
             Msg::CanvasClick(p) => {
-                if let Some(at) = self.image_point(p).filter(|_| self.ui.picker && !self.in_filters()) {
+                if let Some(at) = self.image_point(p).filter(|_| self.ui.picker && !self.in_masks()) {
                     let detail = Box::new(self.applied_develop().detail);
                     self.send(Job::SampleRaw { at, radius: 4, detail });
                 }
@@ -1292,34 +1296,24 @@ impl App {
                     self.show_source();
                 }
             }
-            Msg::Set(field, v) => {
-                *field(&mut self.grade.params) = v as f32;
-                self.render();
-            }
-            Msg::Wheel(i, x, y) => {
-                let w = wheel_mut(&mut self.grade.params, i);
+            Msg::Set(field, v) => self.edit_look(|p, _| *field(p) = v as f32),
+            Msg::Wheel(i, x, y) => self.edit_look(|p, _| {
+                let w = wheel_mut(p, i);
                 (w[0], w[1]) = (x, y);
-                self.render();
-            }
-            Msg::WheelLuma(i, v) => {
-                wheel_mut(&mut self.grade.params, i)[2] = v as f32;
-                self.render();
-            }
+            }),
+            Msg::WheelLuma(i, v) => self.edit_look(|p, _| wheel_mut(p, i)[2] = v as f32),
             Msg::Band(b) => self.band = b.min(7),
             Msg::Hue(k, v) => {
-                let p = &mut self.grade.params;
-                let band = match k {
-                    0 => &mut p.hue_shift,
-                    1 => &mut p.hue_sat,
-                    _ => &mut p.hue_lum,
-                };
-                band[self.band] = v as f32;
-                self.render();
+                let b = self.band;
+                self.edit_look(|p, _| match k {
+                    0 => p.hue_shift[b] = v as f32,
+                    1 => p.hue_sat[b] = v as f32,
+                    _ => p.hue_lum[b] = v as f32,
+                })
             }
             Msg::Curve(ch, c) => {
-                if ch < self.grade.curves.len() && c.len() >= 2 {
-                    self.grade.curves[ch] = c;
-                    self.render();
+                if ch < CURVES && c.len() >= 2 {
+                    self.edit_look(|_, curves| curves[ch] = c);
                 }
             }
             Msg::ResetAll => {
@@ -1442,10 +1436,7 @@ impl App {
                 self.grade.params.mixer_free = if free { 1.0 } else { 0.0 };
                 self.render();
             }
-            Msg::Mixer(i, delta) => {
-                *mixer_value_mut(&mut self.grade.params, i.min(11)) = delta as f32;
-                self.render();
-            }
+            Msg::Mixer(i, delta) => self.edit_look(|p, _| *mixer_value_mut(p, i.min(11)) = delta as f32),
             Msg::MatchChoose => {
                 if !self.has_source() {
                     return self.toast(&no_photo_to_match());
@@ -1546,7 +1537,7 @@ impl App {
                 Ok(p) => {
                     let before = self.grade.clone();
                     self.match_file = false;
-                    self.apply_grade(Grade { filters: before.filters.clone(), ..p.grade });
+                    self.apply_grade(Grade { masks: before.masks.clone(), ..p.grade });
                     self.undo_toast(&gettext!("Preset “{}” applied", p.name), move || {
                         Msg::RestoreGrade(Box::new(before.clone()))
                     });
@@ -1868,7 +1859,7 @@ impl App {
                     self.ui.picker = false;
                 } else if self.editing.is_some() {
                     self.input(Msg::CropCancel);
-                } else if self.in_filters() && self.editor.escape() {
+                } else if self.in_masks() && self.editor.escape() {
                     self.render();
                 } else if self.candidate.is_some() || self.preview_req.is_some() {
                     self.clear_selection();
@@ -1974,9 +1965,9 @@ impl App {
             }
             Msg::Tab(tab) => {
                 let was_lab = self.in_lab();
-                let was_filters = self.in_filters();
+                let was_masks = self.in_masks();
                 self.ui.tab = tab;
-                if self.in_filters() != was_filters {
+                if self.in_masks() != was_masks {
                     self.editor.leave();
                     self.render();
                 }
@@ -1989,11 +1980,11 @@ impl App {
             }
             Msg::Gpu(done) => self.on_gpu(done),
             Msg::Zoom(cmd) => self.on_zoom(cmd),
-            Msg::Filter(e) => {
-                self.editor.apply(&mut self.grade.filters, e);
+            Msg::Mask(e) => {
+                self.editor.apply(&mut self.grade.masks, e);
                 self.render();
             }
-            Msg::FilterPointer(e) => self.filter_pointer(e),
+            Msg::MaskPointer(e) => self.mask_pointer(e),
             Msg::CanvasSize(area) => {
                 if area != self.canvas && area[0] >= 1.0 && area[1] >= 1.0 {
                     self.canvas = area;

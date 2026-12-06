@@ -1073,7 +1073,8 @@ impl Gpu {
         let nr_on = d.nr_luma > 0.0 || d.nr_chroma > 0.0;
         let tones_on = d.tones_on();
         let haze_on = d.defringe > 0.0 || d.defringe_green > 0.0 || d.dehaze != 0.0;
-        let contrast_on = d.local_contrast > 0.0;
+        // A mask's may be negative: it smooths.
+        let contrast_on = d.local_contrast != 0.0;
         // A tool turned off frees its cache (a 100% view's is ~100 MB).
         if !nr_on {
             work.after_nr = None;
@@ -1148,7 +1149,7 @@ impl Gpu {
             let lin = work.lin.clone();
             self.sharpen(&lin, work.scratch(self), lw, lh, s, d, noise);
         }
-        if d.usm > 0.0 {
+        if d.usm != 0.0 {
             let lin = work.lin.clone();
             self.output_sharpen(&lin, work.scratch(self), lw, lh, s, d);
         }
@@ -1440,9 +1441,11 @@ impl Gpu {
         s: f32,
         detail: &Detail,
     ) {
-        let sigma = (detail.usm_radius * s).max(0.3);
+        // Negative (a mask's): softens, all the way to the widest blur.
+        let soft = detail.usm < 0.0;
+        let sigma = (if soft { 3.0 } else { detail.usm_radius } * s).max(0.3);
         let params = self.storage(bytemuck::bytes_of(&DetailParams {
-            usm: 2.0 * detail.usm / 100.0,
+            usm: if soft { 1.0 } else { 2.0 } * detail.usm / 100.0,
             // 0..100 → up to 0.02 of L (about 5% of a mid-grey's lightness).
             usm_threshold: detail.usm_threshold / 100.0 * 0.02,
             ..Self::detail_params(w, h, sigma, NoiseModel::default())

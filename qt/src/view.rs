@@ -3,9 +3,9 @@
 use rawvibes_core::crop::PRESETS;
 use rawvibes_core::develop::{KELVIN, WB_PRESETS};
 use rawvibes_core::export::PhotoFormat;
-use rawvibes_core::filters::{Filter, Grip, Kind, Mode, PartField, TINTS, Target};
 use rawvibes_core::grade::{BAND_HUE_RANGE, BAND_HUES};
 use rawvibes_core::lab::{Blend, oklch_to_srgb};
+use rawvibes_core::masks::{Grip, Kind, Mask, Mode, PartField, TINTS, Target};
 use rawvibes_core::meta::{self, Exif, Policy, RawMetadata};
 use rawvibes_core::profiles::Profile;
 use rawvibes_core::sidecar::{Label, Meta};
@@ -47,14 +47,13 @@ pub fn constants() -> Value {
         "formatNames": PhotoFormat::ALL.iter().map(|&f| format_label(f)).collect::<Vec<_>>(),
         "policies": policies,
         "policyNames": Policy::ALL.iter().map(|&p| policy_name(p)).collect::<Vec<_>>(),
-        "filterKinds": Kind::ALL.map(|k| json!({ "key": k, "name": kind_name(k), "tip": kind_tip(k), "icon": k.icon() })),
-        "filterModes": Mode::ALL.map(|m| json!({ "key": m, "name": mode_name(m), "icon": m.icon() })),
-        "filterTints": TINTS.map(|c| {
+        "maskKinds": Kind::ALL.map(|k| json!({ "key": k, "name": kind_name(k), "tip": kind_tip(k), "icon": k.icon() })),
+        "maskModes": Mode::ALL.map(|m| json!({ "key": m, "name": mode_name(m), "icon": m.icon() })),
+        "maskTints": TINTS.map(|c| {
             let [r, g, b] = c.map(|v| (v * 255.0).round() as u8);
             format!("#{r:02x}{g:02x}{b:02x}")
         }),
-        "filterRanges": rawvibes_core::filters::ADJUST_RANGE,
-        "brushSize": rawvibes_core::filters::Editor::default().brush.size(),
+        "brushSize": rawvibes_core::masks::Editor::default().brush.size(),
         "qualities": [gettext("Automatic"), gettext("Fast"), gettext("Balanced"), gettext("Best")],
         // Per curve channel: its no-change curve, and whether its ends wrap (hue).
         "curveNeutral": (0..rawvibes_core::grade::CURVES).map(rawvibes_core::grade::neutral_curve).collect::<Vec<_>>(),
@@ -77,7 +76,7 @@ pub fn gallery(app: &App) -> Value {
 }
 
 pub fn state(app: &App) -> Value {
-    let p = app.grade.params;
+    let p = *app.look().0;
     let wheels: Vec<Value> =
         [p.lift, p.gamma, p.gain, p.offset].iter().map(|w| json!({ "x": w[0], "y": w[1], "luma": w[2] })).collect();
     let mixer: Vec<f32> = p.mixer.iter().chain(&p.mono_mix).copied().collect();
@@ -187,7 +186,7 @@ pub fn state(app: &App) -> Value {
             "ratio": app.ratio_row,
             "swappable": matches!(app.ratio, rawvibes_core::crop::Ratio::Fixed(a, b) if a != b),
         },
-        "filters": filters(app),
+        "masks": masks(app),
         // Looks and LUT Lab
         "looks": layers(&app.looks),
         "lookBlend": app.look_blend,
@@ -253,7 +252,7 @@ fn kind_tip(k: Kind) -> String {
     match k {
         Kind::Linear => gettext("Linear gradient: drag on the photo from where it acts to where it fades out"),
         Kind::Radial => gettext("Radial gradient: drag on the photo from the centre out"),
-        Kind::Brush => gettext("Brush: paint where the filter acts"),
+        Kind::Brush => gettext("Brush: paint where the mask acts"),
         Kind::Luminance => gettext("Tones: acts on the shadows, midtones or highlights"),
         Kind::Color => gettext("Colour: click a colour on the photo to act on it"),
     }
@@ -267,18 +266,18 @@ fn mode_name(m: Mode) -> String {
     }
 }
 
-/// The Filters tab, and its handles on the canvas in device pixels.
-fn filters(app: &App) -> Value {
-    let (e, list) = (&app.editor, &app.grade.filters);
-    let name = |i: usize, f: &Filter| match f.name.as_str() {
+/// The Masks tab, and its handles on the canvas in device pixels.
+fn masks(app: &App) -> Value {
+    let (e, list) = (&app.editor, &app.grade.masks);
+    let name = |i: usize, f: &Mask| match f.name.as_str() {
         "" => format!("{} {}", kind_name(f.parts[0].shape.kind()), i + 1),
         n => n.to_owned(),
     };
-    let selected = e.filter.and_then(|i| list.get(i));
+    let selected = e.mask.and_then(|i| list.get(i));
     let painting = e.painting(list);
     let part = e.current(list);
     let field = |f| part.filter(|_| f != PartField::Opacity || selected.is_some_and(|s| s.parts.len() > 1))?.field(f);
-    let canvas = app.filter_view().map(|v| {
+    let canvas = app.mask_view().map(|v| {
         let idle = e.armed.is_none() && !painting;
         let shape = part.filter(|_| idle).map(|p| &p.shape);
         let lines = shape.map(|s| s.outline()).unwrap_or_default().into_iter().map(|(line, dashed)| {
@@ -292,7 +291,7 @@ fn filters(app: &App) -> Value {
         let pins = list
             .iter()
             .enumerate()
-            .filter(|(i, _)| idle && Some(*i) != e.filter)
+            .filter(|(i, _)| idle && Some(*i) != e.mask)
             .filter_map(|(_, f)| Some(json!({ "at": v.canvas(f.anchor()?), "on": f.on })));
         json!({
             "lines": lines.collect::<Vec<_>>(),
@@ -305,10 +304,10 @@ fn filters(app: &App) -> Value {
         "list": list.iter().enumerate().map(|(i, f)| {
             json!({ "name": name(i, f), "icon": f.parts[0].shape.kind().icon(), "on": f.on })
         }).collect::<Vec<_>>(),
-        "selected": e.filter,
-        "name": e.filter.and_then(|i| Some(name(i, list.get(i)?))),
+        "selected": e.mask,
+        "name": e.mask.and_then(|i| Some(name(i, list.get(i)?))),
         "amount": selected.map(|f| f.amount),
-        "adjust": selected.map(|f| f.adjust.values()),
+        "detail": selected.map(|f| f.detail),
         "parts": selected.map(|f| f.parts.iter().map(|p| json!({
             "name": kind_name(p.shape.kind()),
             "icon": p.shape.kind().icon(),
@@ -332,7 +331,7 @@ fn filters(app: &App) -> Value {
         "painting": painting,
         "brush": { "size": e.brush.size(), "feather": e.brush.feather, "flow": e.brush.flow, "erase": e.brush.erase },
         "canvas": canvas,
-        "cursor": app.filter_cursor,
+        "cursor": app.mask_cursor,
     })
 }
 

@@ -1,93 +1,130 @@
-//! Filters: adjustments limited to a part of the photo (gradients, brush strokes, tonal and colour
+//! Masks: adjustments limited to a part of the photo (gradients, brush strokes, tonal and colour
 //! ranges), and the pointer tools that place them, shared by the front-ends.
 //!
 //! Points are in image units: pixels of the oriented, uncropped photo over its long side. A crop,
-//! a straighten or another resolution leaves a filter on its subject. A filter adds its adjustments
-//! to the grade's own controls, weighted by its mask, so overlapping filters add up without
+//! a straighten or another resolution leaves a mask on its subject. A mask adds its adjustments
+//! to the grade's own controls, weighted by what it covers, so overlapping masks add up without
 //! clipping in between. `grade.wgsl` evaluates the masks per pixel; brush strokes are rasterised here.
 
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
+use crate::develop::Detail;
+use crate::grade::{CURVES, Curve, Grade, MATCH_L, Params, Stage, is_periodic, sample_curve, sample_periodic};
 use crate::photo::Photo;
 use crate::profiles::Profile;
 use crate::view::{Region, Zoom};
 
 type Point = [f32; 2];
 
-/// What a filter changes, in the units of the grade's controls (`hue` in degrees).
-/// The order is that of `struct Local` in `grade.wgsl`.
+/// The spatial tools of a mask (RAWs only), added to the photo's own (`develop::Detail`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
-pub struct Adjust {
-    pub temperature: f32,
-    pub tint: f32,
-    pub exposure: f32,
-    pub contrast: f32,
-    pub highlights: f32,
-    pub shadows: f32,
-    pub whites: f32,
-    pub blacks: f32,
-    pub saturation: f32,
-    pub vibrance: f32,
-    pub hue: f32,
+pub struct LocalDetail {
+    /// −100…100, as `sharpness` and `dehaze`.
+    pub clarity: f32,
+    pub sharpness: f32,
+    pub dehaze: f32,
+    /// 0…100, as the ones after it.
+    pub noise: f32,
+    pub color_noise: f32,
+    pub defringe: f32,
 }
 
-/// The controls of [`Adjust`] with their range either side of 0, in its field order.
-pub const ADJUST_RANGE: [f32; 11] = [100.0, 100.0, 5.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 180.0];
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+pub enum DetailField {
+    Clarity,
+    Sharpness,
+    Dehaze,
+    Noise,
+    ColorNoise,
+    Defringe,
+}
 
-impl Adjust {
-    pub fn values(&self) -> [f32; 11] {
-        let a = self;
-        [
-            a.temperature,
-            a.tint,
-            a.exposure,
-            a.contrast,
-            a.highlights,
-            a.shadows,
-            a.whites,
-            a.blacks,
-            a.saturation,
-            a.vibrance,
-            a.hue,
-        ]
+impl DetailField {
+    pub const ALL: [DetailField; 6] =
+        [Self::Clarity, Self::Sharpness, Self::Dehaze, Self::Noise, Self::ColorNoise, Self::Defringe];
+
+    /// Its lowest value: what it adds can also take away from the photo's own, or not.
+    pub fn min(self) -> f32 {
+        if matches!(self, Self::Clarity | Self::Sharpness | Self::Dehaze) { -100.0 } else { 0.0 }
+    }
+}
+
+impl LocalDetail {
+    pub fn value(&self, f: DetailField) -> f32 {
+        *self.clone().value_mut(f)
     }
 
-    /// Control `i`, in field order.
-    pub fn value_mut(&mut self, i: usize) -> &mut f32 {
-        match i {
-            0 => &mut self.temperature,
-            1 => &mut self.tint,
-            2 => &mut self.exposure,
-            3 => &mut self.contrast,
-            4 => &mut self.highlights,
-            5 => &mut self.shadows,
-            6 => &mut self.whites,
-            7 => &mut self.blacks,
-            8 => &mut self.saturation,
-            9 => &mut self.vibrance,
-            _ => &mut self.hue,
+    fn value_mut(&mut self, f: DetailField) -> &mut f32 {
+        match f {
+            DetailField::Clarity => &mut self.clarity,
+            DetailField::Sharpness => &mut self.sharpness,
+            DetailField::Dehaze => &mut self.dehaze,
+            DetailField::Noise => &mut self.noise,
+            DetailField::ColorNoise => &mut self.color_noise,
+            DetailField::Defringe => &mut self.defringe,
         }
     }
 
-    pub fn is_neutral(&self) -> bool {
-        *self == Self::default()
+    /// On top of `d`.
+    pub(crate) fn over(&self, d: &Detail) -> Detail {
+        let amount = |v: f32| v.clamp(0.0, 100.0);
+        Detail {
+            local_contrast: (d.local_contrast + self.clarity).clamp(-100.0, 100.0),
+            usm: (d.usm + self.sharpness).clamp(-100.0, 100.0),
+            // Softening takes the photo's own sharpening away first.
+            sharpen: amount(d.sharpen + self.sharpness.min(0.0)),
+            dehaze: (d.dehaze + self.dehaze).clamp(-100.0, 100.0),
+            nr_luma: amount(d.nr_luma + self.noise),
+            nr_chroma: amount(d.nr_chroma + self.color_noise),
+            defringe: amount(d.defringe + self.defringe),
+            defringe_green: amount(d.defringe_green + self.defringe),
+            ..*d
+        }
     }
 }
 
+/// What masks with spatial tools ask of the RAW's development (`Job::DevelopRaw`), each once.
+pub fn details(masks: &[Mask]) -> Vec<LocalDetail> {
+    let mut out: Vec<LocalDetail> = Vec::new();
+    for f in masks.iter().take(MAX).filter(|f| f.has_detail()) {
+        if !out.contains(&f.detail) {
+            out.push(f.detail);
+        }
+    }
+    out
+}
+
+/// Most masks a photo takes. Mirrors `MAX_MASKS` in `grade.wgsl`.
+pub const MAX: usize = 32;
+
+/// Samples of a mask's curve on the GPU.
+const MASK_CURVE: usize = 256;
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct Filter {
+pub struct Mask {
     /// Empty: named after its first shape.
     #[serde(default)]
     pub name: String,
     pub on: bool,
     /// Strength of the adjustments, 0–100.
     pub amount: f32,
-    /// What its mask is made of, combined in order.
+    /// The shapes it is made of, combined in order.
     pub parts: Vec<Part>,
+    /// The grade's controls, added to the photo's own: all but the channel mixer's black & white,
+    /// the reference match and the vignette.
     #[serde(default)]
-    pub adjust: Adjust,
+    pub adjust: Params,
+    /// Curves after the photo's own.
+    #[serde(default = "neutral_curves")]
+    pub curves: [Curve; CURVES],
+    #[serde(default)]
+    pub detail: LocalDetail,
+}
+
+fn neutral_curves() -> [Curve; CURVES] {
+    Grade::default().curves
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -213,7 +250,7 @@ impl Shape {
         }
     }
 
-    fn part(self, mode: Mode) -> Part {
+    pub(crate) fn part(self, mode: Mode) -> Part {
         Part { shape: self, mode, invert: false, opacity: 100.0 }
     }
 
@@ -260,10 +297,28 @@ impl Shape {
     }
 }
 
-impl Filter {
-    fn new(shape: Shape) -> Self {
+impl Mask {
+    pub(crate) fn new(shape: Shape) -> Self {
         let parts = vec![shape.part(Mode::Add)];
-        Self { name: String::new(), on: true, amount: 100.0, parts, adjust: Adjust::default() }
+        Self {
+            name: String::new(),
+            on: true,
+            amount: 100.0,
+            parts,
+            adjust: Params::default(),
+            curves: neutral_curves(),
+            detail: LocalDetail::default(),
+        }
+    }
+
+    /// It changes nothing yet.
+    fn is_neutral(&self) -> bool {
+        self.adjust == Params::default() && self.curves == neutral_curves() && self.detail == LocalDetail::default()
+    }
+
+    /// The photo is developed once more for it.
+    fn has_detail(&self) -> bool {
+        self.on && self.amount > 0.0 && self.detail != LocalDetail::default()
     }
 
     /// Takes part `i` out; what is then first starts the mask. The last one stays.
@@ -274,17 +329,23 @@ impl Filter {
         }
     }
 
-    /// Where the filter is on the photo: its pin.
+    /// Where the mask is on the photo: its pin.
     pub fn anchor(&self) -> Option<Point> {
         self.parts.iter().find_map(|p| p.shape.anchor())
     }
 
-    /// A filter read from a file, its values brought into range; `None` if it is broken.
+    /// A mask read from a file, its values brought into range; `None` if it is broken.
     pub(crate) fn clamped(mut self) -> Option<Self> {
         self.amount = percent(self.amount)?;
-        for (i, r) in ADJUST_RANGE.into_iter().enumerate() {
-            let v = self.adjust.value_mut(i);
-            *v = v.is_finite().then(|| v.clamp(-r, r))?;
+        let look = crate::preset::grade_from(self.adjust, self.curves.into()).ok()?;
+        (self.adjust, self.curves) = (look.params, look.curves);
+        // The widest range a slider has; an exposure that far is no picture.
+        let all: &mut [f32] = bytemuck::cast_slice_mut(std::slice::from_mut(&mut self.adjust));
+        all.iter_mut().for_each(|v| *v = v.clamp(-200.0, 200.0));
+        self.adjust.exposure = self.adjust.exposure.clamp(-5.0, 5.0);
+        for f in DetailField::ALL {
+            let v = self.detail.value_mut(f);
+            *v = v.is_finite().then(|| v.clamp(f.min(), 100.0))?;
         }
         self.parts = self
             .parts
@@ -337,21 +398,38 @@ pub fn source_lab(rgb: [f32; 3], profile: Profile) -> [f32; 3] {
 
 // --------------------------------------------------------------------- GPU
 
-/// `filters` as `grade.wgsl` reads them: a header (count, 0…), four vectors a filter (first part,
-/// parts, strength; the adjustments), then three a part (kind, mode, invert, opacity; its shape).
-/// `layer` gives the raster a brush's strokes are in.
-pub(crate) fn pack(filters: &[Filter], mut layer: impl FnMut(&[Stroke]) -> usize) -> Vec<[f32; 4]> {
-    let mut out = vec![[filters.len() as f32, 0.0, 0.0, 0.0]];
-    let mut first = 1 + 4 * filters.len();
-    for f in filters {
+/// `masks` as `grade.wgsl` reads them: a header (count, 0…), `HEAD` vectors a mask (first part, parts,
+/// strength, which groups of controls it changes; where its curves are, which detailed copy of the photo is
+/// its own, or −1; the grade's controls), three a part (kind, mode, invert, opacity; its shape), then curves.
+/// `developed` are the detailed copies there are; `layer` gives the raster a brush's strokes are in.
+pub(crate) fn pack(
+    masks: &[Mask],
+    developed: &[LocalDetail],
+    mut layer: impl FnMut(&[Stroke]) -> usize,
+) -> Vec<[f32; 4]> {
+    const HEAD: usize = 22;
+    let masks = &masks[..masks.len().min(MAX)];
+    let mut out = vec![[masks.len() as f32, 0.0, 0.0, 0.0]];
+    let mut first = 1 + HEAD * masks.len();
+    let mut curves = first + 3 * masks.iter().map(|f| f.parts.len()).sum::<usize>();
+    let wanted = details(masks);
+    for f in masks {
         let strength = if f.on { f.amount / 100.0 } else { 0.0 };
-        out.push([first as f32, f.parts.len() as f32, strength, 0.0]);
-        let mut v = [0.0; 12];
-        v[..11].copy_from_slice(&f.adjust.values());
-        out.extend(v.as_chunks::<4>().0);
+        let groups = groups(f);
+        // Its copy of the photo; while a new one is developed, the old one in its place. None yet: no detail.
+        let at = |all: &[LocalDetail]| all.iter().position(|d| f.has_detail() && *d == f.detail);
+        let alt = at(developed).or_else(|| at(&wanted).filter(|_| wanted.len() == developed.len()));
+        let alt = alt.map_or(-1.0, |i| i as f32);
+        out.push([first as f32, f.parts.len() as f32, strength, groups as f32]);
+        out.push([curves as f32, alt, 0.0, 0.0]);
+        let controls: &[f32] = bytemuck::cast_slice(std::slice::from_ref(&f.adjust));
+        out.extend(controls[..4 * (HEAD - 2)].as_chunks::<4>().0);
         first += 3 * f.parts.len();
+        if groups & (TONE_CURVES | HUE_CURVES) != 0 {
+            curves += MATCH_L * MASK_CURVE / 4;
+        }
     }
-    for p in filters.iter().flat_map(|f| &f.parts) {
+    for p in masks.iter().flat_map(|f| &f.parts) {
         let mode = Mode::ALL.iter().position(|m| *m == p.mode).unwrap_or(0);
         let kind = Kind::ALL.iter().position(|k| *k == p.shape.kind()).unwrap_or(0);
         out.push([kind as f32, mode as f32, p.invert as u32 as f32, p.opacity / 100.0]);
@@ -368,7 +446,41 @@ pub(crate) fn pack(filters: &[Filter], mut layer: impl FnMut(&[Stroke]) -> usize
             }
         });
     }
+    for f in masks.iter().filter(|f| groups(f) & (TONE_CURVES | HUE_CURVES) != 0) {
+        for (ch, c) in f.curves[..MATCH_L].iter().enumerate() {
+            let mut samples = [0.0; MASK_CURVE];
+            if is_periodic(ch) {
+                sample_periodic(c, &mut samples)
+            } else {
+                sample_curve(c, &mut samples)
+            }
+            out.extend(samples.as_chunks::<4>().0);
+        }
+    }
     out
+}
+
+const TONE_CURVES: u32 = 16;
+const HUE_CURVES: u32 = 32;
+
+/// The groups of controls `f` changes, as bits (`grade.wgsl` skips the others): sliders, wheels, hue bands,
+/// channel mixer, tone curves, hue curves.
+fn groups(f: &Mask) -> u32 {
+    let look = Grade { params: f.adjust, curves: f.curves.clone(), masks: Vec::new() };
+    let on = [
+        &[Stage::WhiteBalance, Stage::Tone, Stage::Color, Stage::Film][..],
+        &[Stage::Wheels],
+        &[Stage::Selective],
+        &[Stage::Mixer],
+        &[Stage::Curves],
+        &[Stage::HueCurves],
+    ]
+    .map(|stages| {
+        let mut without = look.clone();
+        stages.iter().for_each(|s| without.bypass(*s));
+        without != look
+    });
+    on.iter().enumerate().map(|(i, on)| (*on as u32) << i).sum()
 }
 
 /// Side of a brush raster, a byte a pixel over one image unit square. Mirrors `BRUSH_RES` in `grade.wgsl`.
@@ -719,7 +831,7 @@ impl Brush {
     }
 }
 
-/// A control of the Filters tab, set.
+/// A control of the Masks tab, set.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 pub enum Edit {
     /// Take the tool for a shape, or put it down.
@@ -729,14 +841,14 @@ pub enum Edit {
     Rename(String),
     Duplicate(usize),
     Delete(usize),
-    /// The selected filter, with the Delete key.
+    /// The selected mask, with the Delete key.
     DeleteSelected,
-    /// The pointer over a filter in the list.
+    /// The pointer over a mask in the list.
     Peek(Option<usize>),
     Show(bool),
     Tint(usize),
     Amount(f32),
-    Adjust(usize, f32),
+    Detail(DetailField, f32),
     ResetAdjust,
     Part(usize),
     PartMode(usize, Mode),
@@ -798,9 +910,9 @@ impl Part {
 /// What the next shape made is for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 pub enum Target {
-    /// A filter of its own.
+    /// A mask of its own.
     New,
-    /// Another part of the selected filter.
+    /// Another part of the selected mask.
     Part(Mode),
     /// In place of the selected part's shape (picking another colour).
     Replace,
@@ -825,10 +937,10 @@ enum Grab {
 /// The colours the mask overlay can be shown in.
 pub const TINTS: [[f32; 3]; 4] = [[1.0, 0.15, 0.2], [0.1, 0.85, 0.35], [0.15, 0.5, 1.0], [1.0, 1.0, 1.0]];
 
-/// The filter being edited and the tool in hand. The filters themselves live in the grade.
+/// The mask being edited and the tool in hand. The masks themselves live in the grade.
 pub struct Editor {
-    /// Selected filter and part of it.
-    pub filter: Option<usize>,
+    /// Selected mask and part of it.
+    pub mask: Option<usize>,
     pub part: usize,
     /// The shape the next press on the photo makes.
     pub armed: Option<(Kind, Target)>,
@@ -836,7 +948,7 @@ pub struct Editor {
     /// The mask may be shown at all, and its colour (an index in [`TINTS`]).
     pub show: bool,
     pub tint: usize,
-    /// A filter pointed at in the list: its mask shows.
+    /// A mask pointed at in the list: its overlay shows.
     pub peek: Option<usize>,
     /// An adjustment was changed since the mask was last worked on: it gets out of the way.
     quiet: bool,
@@ -846,7 +958,7 @@ pub struct Editor {
 impl Default for Editor {
     fn default() -> Self {
         Self {
-            filter: None,
+            mask: None,
             part: 0,
             armed: None,
             brush: Brush { radius: 0.04, feather: 60.0, flow: 100.0, erase: false },
@@ -860,37 +972,37 @@ impl Default for Editor {
 }
 
 impl Editor {
-    /// Another photo, or other filters: nothing selected, the tool settings kept.
+    /// Another photo, or other masks: nothing selected, the tool settings kept.
     fn reset(&mut self) {
-        (self.filter, self.part, self.armed, self.peek, self.grab) = (None, 0, None, None, None);
+        (self.mask, self.part, self.armed, self.peek, self.grab) = (None, 0, None, None, None);
     }
 
-    /// After the filters changed elsewhere (undo): a selection that is gone is dropped.
-    pub fn validate(&mut self, filters: &[Filter]) {
-        match self.filter.and_then(|i| filters.get(i)) {
+    /// After the masks changed elsewhere (undo): a selection that is gone is dropped.
+    pub fn validate(&mut self, masks: &[Mask]) {
+        match self.mask.and_then(|i| masks.get(i)) {
             Some(f) => self.part = self.part.min(f.parts.len() - 1),
             None => self.reset(),
         }
         (self.grab, self.peek) = (None, None);
     }
 
-    pub fn select(&mut self, filters: &[Filter], i: Option<usize>) {
-        self.filter = i.filter(|i| *i < filters.len());
+    pub fn select(&mut self, masks: &[Mask], i: Option<usize>) {
+        self.mask = i.filter(|i| *i < masks.len());
         (self.part, self.armed, self.grab) = (0, None, None);
-        self.settle(filters);
+        self.settle(masks);
     }
 
     /// The mask was just worked on: it stays up until there is an adjustment to look at.
-    fn settle(&mut self, filters: &[Filter]) {
-        self.quiet = self.filter.and_then(|i| filters.get(i)).is_some_and(|f| !f.adjust.is_neutral());
+    fn settle(&mut self, masks: &[Mask]) {
+        self.quiet = self.mask.and_then(|i| masks.get(i)).is_some_and(|f| !f.is_neutral());
     }
 
-    /// The filter whose mask to show.
+    /// The mask to show over the photo.
     pub fn overlay(&self) -> Option<usize> {
         if !self.show {
             return None;
         }
-        self.peek.or(self.filter.filter(|_| self.grab.is_some() || !self.quiet))
+        self.peek.or(self.mask.filter(|_| self.grab.is_some() || !self.quiet))
     }
 
     /// The pointer's press is the editor's: it must not pan the view.
@@ -899,18 +1011,21 @@ impl Editor {
     }
 
     /// The selected part.
-    pub fn current<'a>(&self, filters: &'a [Filter]) -> Option<&'a Part> {
-        filters.get(self.filter?)?.parts.get(self.part)
+    pub fn current<'a>(&self, masks: &'a [Mask]) -> Option<&'a Part> {
+        masks.get(self.mask?)?.parts.get(self.part)
     }
 
     /// A press paints.
-    pub fn painting(&self, filters: &[Filter]) -> bool {
-        self.armed.is_none() && self.current(filters).is_some_and(|p| p.shape.kind() == Kind::Brush)
+    pub fn painting(&self, masks: &[Mask]) -> bool {
+        self.armed.is_none() && self.current(masks).is_some_and(|p| p.shape.kind() == Kind::Brush)
     }
 
     /// Takes the tool for a `kind` of shape; one that needs no place on the photo is made at once (true).
-    pub(crate) fn begin(&mut self, filters: &mut Vec<Filter>, kind: Kind, target: Target) -> bool {
+    pub(crate) fn begin(&mut self, masks: &mut Vec<Mask>, kind: Kind, target: Target) -> bool {
         self.armed = None;
+        if target == Target::New && masks.len() >= MAX {
+            return false;
+        }
         if kind.is_placed() {
             self.armed = Some((kind, target));
             return false;
@@ -920,23 +1035,23 @@ impl Editor {
             _ => Shape::Luminance { low: 60.0, high: 100.0, feather: 20.0 },
         };
         self.brush.erase = false;
-        self.put(filters, shape, target);
+        self.put(masks, shape, target);
         self.quiet = false;
         true
     }
 
     /// `shape` where `target` says, selected.
-    fn put(&mut self, filters: &mut Vec<Filter>, shape: Shape, target: Target) {
+    fn put(&mut self, masks: &mut Vec<Mask>, shape: Shape, target: Target) {
         self.armed = None;
-        match (target, self.filter.and_then(|i| filters.get_mut(i))) {
+        match (target, self.mask.and_then(|i| masks.get_mut(i))) {
             (Target::Part(mode), Some(f)) => {
                 f.parts.push(shape.part(mode));
                 self.part = f.parts.len() - 1;
             }
             (Target::Replace, Some(f)) if self.part < f.parts.len() => f.parts[self.part].shape = shape,
             _ => {
-                filters.push(Filter::new(shape));
-                (self.filter, self.part) = (Some(filters.len() - 1), 0);
+                masks.push(Mask::new(shape));
+                (self.mask, self.part) = (Some(masks.len() - 1), 0);
             }
         }
     }
@@ -945,7 +1060,7 @@ impl Editor {
     /// True if the press is the editor's (else it pans the view).
     pub fn press(
         &mut self,
-        filters: &mut Vec<Filter>,
+        masks: &mut Vec<Mask>,
         p: Point,
         tol: f32,
         erase: bool,
@@ -956,56 +1071,56 @@ impl Editor {
             if kind == Kind::Color {
                 self.grab = Some(Grab::Held);
                 if let Some(lab) = lab() {
-                    let (range, feather) = match self.current(filters).map(|p| &p.shape) {
+                    let (range, feather) = match self.current(masks).map(|p| &p.shape) {
                         Some(Shape::Color { range, feather, .. }) if target == Target::Replace => (*range, *feather),
                         _ => (25.0, 50.0),
                     };
-                    self.put(filters, Shape::Color { lab, range, feather }, target);
+                    self.put(masks, Shape::Color { lab, range, feather }, target);
                     self.quiet = false;
                 }
                 return true;
             }
-            self.put(filters, drawn(kind, p, p, false), target);
+            self.put(masks, drawn(kind, p, p, false), target);
             self.grab = Some(Grab::Draw { kind, from: p });
             self.quiet = false;
             return true;
         }
-        if self.painting(filters) {
+        if self.painting(masks) {
             let b = self.brush;
             let stroke =
                 Stroke { points: vec![p], radius: b.radius, feather: b.feather, flow: b.flow, erase: b.erase != erase };
-            if let Some(Shape::Brush { strokes }) = self.shape_mut(filters) {
+            if let Some(Shape::Brush { strokes }) = self.shape_mut(masks) {
                 strokes.push(stroke);
             }
             self.grab = Some(Grab::Stroke);
             return true;
         }
-        if let Some((grip, start)) = self.current(filters).and_then(|c| Some((c.shape.hit(p, tol)?, c.shape.clone()))) {
+        if let Some((grip, start)) = self.current(masks).and_then(|c| Some((c.shape.hit(p, tol)?, c.shape.clone()))) {
             self.grab = Some(Grab::Shape { grip, start, from: p });
             return true;
         }
-        if let Some(i) = self.pin_at(filters, p, tol) {
-            self.select(filters, Some(i));
+        if let Some(i) = self.pin_at(masks, p, tol) {
+            self.select(masks, Some(i));
             self.grab = Some(Grab::Held);
             return true;
         }
         false
     }
 
-    /// The pin of a filter other than the selected one at `p`.
-    fn pin_at(&self, filters: &[Filter], p: Point, tol: f32) -> Option<usize> {
-        (0..filters.len())
-            .filter(|&i| Some(i) != self.filter)
-            .find(|&i| filters[i].anchor().is_some_and(|a| len(sub(a, p)) <= tol))
+    /// The pin of a mask other than the selected one at `p`.
+    fn pin_at(&self, masks: &[Mask], p: Point, tol: f32) -> Option<usize> {
+        (0..masks.len())
+            .filter(|&i| Some(i) != self.mask)
+            .find(|&i| masks[i].anchor().is_some_and(|a| len(sub(a, p)) <= tol))
     }
 
-    fn shape_mut<'a>(&self, filters: &'a mut [Filter]) -> Option<&'a mut Shape> {
-        Some(&mut self.part_mut(filters, self.part)?.shape)
+    fn shape_mut<'a>(&self, masks: &'a mut [Mask]) -> Option<&'a mut Shape> {
+        Some(&mut self.part_mut(masks, self.part)?.shape)
     }
 
-    /// The pointer moved to `p` while pressed; true if a filter changed.
-    pub fn motion(&mut self, filters: &mut [Filter], p: Point, snap: bool) -> bool {
-        let Some(shape) = self.shape_mut(filters) else { return false };
+    /// The pointer moved to `p` while pressed; true if a mask changed.
+    pub fn motion(&mut self, masks: &mut [Mask], p: Point, snap: bool) -> bool {
+        let Some(shape) = self.shape_mut(masks) else { return false };
         match &self.grab {
             Some(Grab::Shape { grip, start, from }) => *shape = start.drag(*grip, *from, p, snap),
             Some(Grab::Draw { kind, from }) => *shape = drawn(*kind, *from, p, snap),
@@ -1024,71 +1139,71 @@ impl Editor {
     }
 
     /// The pointer released at `p`; true if it ended a drag.
-    pub fn release(&mut self, filters: &mut [Filter], p: Point, tol: f32) -> bool {
+    pub fn release(&mut self, masks: &mut [Mask], p: Point, tol: f32) -> bool {
         // A click, not a drag: the gradient gets a size to start from.
         if let Some(Grab::Draw { kind, from }) = self.grab
             && len(sub(p, from)) < tol
-            && let Some(shape) = self.shape_mut(filters)
+            && let Some(shape) = self.shape_mut(masks)
         {
             let to = if kind == Kind::Radial { [0.15, 0.15] } else { [0.0, 0.2] };
             *shape = drawn(kind, from, add(from, to), false);
         }
         let was = self.grab.take().is_some();
         if was {
-            self.settle(filters);
+            self.settle(masks);
         }
         was
     }
 
-    /// The filters after `m`.
-    pub fn apply(&mut self, filters: &mut Vec<Filter>, m: Edit) {
+    /// The masks after `m`.
+    pub fn apply(&mut self, masks: &mut Vec<Mask>, m: Edit) {
         let e = self;
-        let i = e.filter.unwrap_or(usize::MAX);
+        let i = e.mask.unwrap_or(usize::MAX);
         match m {
             Edit::Arm(kind, target) => {
                 // The tool in hand again: put down.
                 if e.armed == Some((kind, target)) {
                     e.armed = None;
                 } else {
-                    e.begin(filters, kind, target);
+                    e.begin(masks, kind, target);
                 }
             }
-            Edit::Select(n) => e.select(filters, Some(n)),
+            Edit::Select(n) => e.select(masks, Some(n)),
             Edit::On(n, on) => {
-                if let Some(f) = filters.get_mut(n) {
+                if let Some(f) = masks.get_mut(n) {
                     f.on = on;
                 }
             }
             Edit::Rename(text) => {
-                if i < filters.len() {
-                    filters[i].name = text;
+                if i < masks.len() {
+                    masks[i].name = text;
                 }
             }
             Edit::Duplicate(n) => {
-                let Some(copy) = filters.get(n).cloned() else { return };
-                filters.insert(n + 1, copy);
-                e.select(filters, Some(n + 1));
+                let Some(copy) = masks.get(n).filter(|_| masks.len() < MAX).cloned() else { return };
+                masks.insert(n + 1, copy);
+                e.select(masks, Some(n + 1));
             }
             Edit::Delete(n) => {
-                if n >= filters.len() {
+                if n >= masks.len() {
                     return;
                 }
-                filters.remove(n);
+                masks.remove(n);
                 e.peek = None;
-                match e.filter {
-                    Some(i) if i == n => e.select(filters, None),
-                    Some(i) if i > n => e.filter = Some(i - 1),
+                match e.mask {
+                    Some(i) if i == n => e.select(masks, None),
+                    Some(i) if i > n => e.mask = Some(i - 1),
                     _ => {}
                 }
             }
-            Edit::DeleteSelected => e.apply(filters, Edit::Delete(i)),
+            Edit::DeleteSelected => e.apply(masks, Edit::Delete(i)),
             Edit::Peek(n) => e.peek = n,
             Edit::Show(on) => {
                 e.show = on;
                 e.quiet = false;
             }
             Edit::Tint(t) => e.tint = t,
-            Edit::Part(n) => (e.part, e.armed) = (n.min(filters.get(i).map_or(0, |f| f.parts.len() - 1)), None),
+            Edit::Part(n) => (e.part, e.armed) = (n.min(masks.get(i).map_or(0, |f| f.parts.len() - 1)), None),
             Edit::Brush(f, v) => match f {
                 BrushField::Size => e.brush.set_size(v),
                 BrushField::Feather => e.brush.feather = v,
@@ -1098,57 +1213,66 @@ impl Editor {
             // An adjustment: the mask must not cover what it does.
             Edit::Amount(v) => {
                 e.quiet = true;
-                filters.get_mut(i).into_iter().for_each(|f| f.amount = v);
+                masks.get_mut(i).into_iter().for_each(|f| f.amount = v);
             }
-            Edit::Adjust(k, v) => {
+            Edit::Detail(d, v) => {
                 e.quiet = true;
-                filters.get_mut(i).into_iter().for_each(|f| *f.adjust.value_mut(k) = v);
+                masks.get_mut(i).into_iter().for_each(|f| *f.detail.value_mut(d) = v.clamp(d.min(), 100.0));
             }
             Edit::ResetAdjust => {
                 e.quiet = true;
-                filters.get_mut(i).into_iter().for_each(|f| f.adjust = Adjust::default());
+                if let Some(f) = masks.get_mut(i) {
+                    (f.adjust, f.curves, f.detail) = (Params::default(), neutral_curves(), LocalDetail::default());
+                }
             }
-            // A mask control: the mask shows what it does.
+            // A shape's control: the overlay shows what it does.
             Edit::PartMode(n, mode) => {
                 e.quiet = false;
-                e.part_mut(filters, n).into_iter().for_each(|p| p.mode = mode);
+                e.part_mut(masks, n).into_iter().for_each(|p| p.mode = mode);
             }
             Edit::PartInvert(n, on) => {
                 e.quiet = false;
-                e.part_mut(filters, n).into_iter().for_each(|p| p.invert = on);
+                e.part_mut(masks, n).into_iter().for_each(|p| p.invert = on);
             }
             Edit::PartRemove(n) => {
                 (e.part, e.armed, e.quiet) = (0, None, false);
-                filters.get_mut(i).into_iter().for_each(|f| f.remove_part(n));
+                masks.get_mut(i).into_iter().for_each(|f| f.remove_part(n));
             }
             Edit::Field(field, v) => {
                 e.quiet = false;
-                e.part_mut(filters, e.part).into_iter().for_each(|p| p.set_field(field, v));
+                e.part_mut(masks, e.part).into_iter().for_each(|p| p.set_field(field, v));
             }
             Edit::ClearBrush => {
                 e.quiet = false;
-                if let Some(Shape::Brush { strokes }) = e.shape_mut(filters) {
+                if let Some(Shape::Brush { strokes }) = e.shape_mut(masks) {
                     strokes.clear();
                 }
             }
         }
     }
 
-    /// Part `n` of the selected filter.
-    fn part_mut<'a>(&self, filters: &'a mut [Filter], n: usize) -> Option<&'a mut Part> {
-        filters.get_mut(self.filter?)?.parts.get_mut(n)
+    /// The selected mask's controls and curves, to change: the mask gets out of the way of what they do.
+    pub fn look<'a>(&mut self, masks: &'a mut [Mask]) -> Option<(&'a mut Params, &'a mut [Curve; CURVES])> {
+        let f = masks.get_mut(self.mask?)?;
+        self.quiet = true;
+        Some((&mut f.adjust, &mut f.curves))
+    }
+
+    /// Part `n` of the selected mask.
+    fn part_mut<'a>(&self, masks: &'a mut [Mask], n: usize) -> Option<&'a mut Part> {
+        masks.get_mut(self.mask?)?.parts.get_mut(n)
     }
 
     /// What the pointer does at `p`, as a CSS cursor (None: pans the view).
-    pub fn cursor(&self, filters: &[Filter], p: Point, tol: f32) -> Option<&'static str> {
+    pub fn cursor(&self, masks: &[Mask], p: Point, tol: f32) -> Option<&'static str> {
         if self.armed.is_some() {
             return Some("crosshair");
         }
-        if self.painting(filters) {
+        if self.painting(masks) {
             return Some("none");
         }
-        let grip = self.current(filters).and_then(|c| c.shape.hit(p, tol));
-        grip.map(Grip::cursor).or_else(|| self.pin_at(filters, p, tol).map(|_| "pointer"))
+        let grip = self.current(masks).and_then(|c| c.shape.hit(p, tol));
+        grip.map(Grip::cursor).or_else(|| self.pin_at(masks, p, tol).map(|_| "pointer"))
     }
 
     /// The preview shows the mask, if it is to be seen.
@@ -1167,7 +1291,7 @@ impl Editor {
         if self.armed.take().is_some() {
             return true;
         }
-        self.filter.take().is_some()
+        self.mask.take().is_some()
     }
 }
 
@@ -1218,7 +1342,7 @@ mod tests {
         e.validate(&f);
         assert_eq!(e.part, 0);
         e.validate(&[]);
-        assert_eq!(e.filter, None);
+        assert_eq!(e.mask, None);
     }
 
     /// The overlay shows the mask being made and gets out of the way of the adjustments.
@@ -1227,7 +1351,7 @@ mod tests {
         let (mut e, mut f) = (Editor::default(), Vec::new());
         e.begin(&mut f, Kind::Brush, Target::New);
         assert_eq!(e.overlay(), Some(0));
-        e.apply(&mut f, Edit::Adjust(2, 1.0));
+        e.look(&mut f).expect("selected").0.exposure = 1.0;
         assert_eq!(e.overlay(), None);
         e.press(&mut f, [0.5, 0.5], 0.01, false, || None);
         assert_eq!(e.overlay(), Some(0));
@@ -1302,16 +1426,16 @@ mod tests {
     }
 
     #[test]
-    fn broken_filters_are_refused() {
-        let f = Filter::new(Shape::Linear { from: [0.0, 0.0], to: [0.0, f32::NAN] });
+    fn broken_masks_are_refused() {
+        let f = Mask::new(Shape::Linear { from: [0.0, 0.0], to: [0.0, f32::NAN] });
         assert!(f.clamped().is_none());
         // One end dragged onto the other.
-        let f = Filter::new(drawn(Kind::Linear, [0.7, 0.3], [0.7, 0.3], false));
+        let f = Mask::new(drawn(Kind::Linear, [0.7, 0.3], [0.7, 0.3], false));
         assert!(f.clamped().is_some());
-        let mut f = Filter::new(Shape::Radial { center: [0.5, 0.5], radii: [0.0, 1.0], angle: 0.0, feather: 300.0 });
-        f.adjust.exposure = 90.0;
+        let mut f = Mask::new(Shape::Radial { center: [0.5, 0.5], radii: [0.0, 1.0], angle: 0.0, feather: 300.0 });
+        (f.detail.clarity, f.adjust.exposure, f.adjust.saturation) = (900.0, 90.0, 1e6);
         let f = f.clamped().expect("brought into range");
-        assert_eq!(f.adjust.exposure, 5.0);
-        assert!(Filter { parts: Vec::new(), ..f }.clamped().is_none());
+        assert_eq!((f.detail.clarity, f.adjust.exposure, f.adjust.saturation), (100.0, 5.0, 200.0));
+        assert!(Mask { parts: Vec::new(), ..f }.clamped().is_none());
     }
 }

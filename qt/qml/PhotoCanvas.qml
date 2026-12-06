@@ -99,7 +99,7 @@ Rectangle {
     }
 
     CanvasPointer { id: pointer; anchors.fill: parent; canvas: photoCanvas }
-    FilterOverlay { anchors.fill: parent; canvas: photoCanvas; pointer: pointer }
+    MaskOverlay { anchors.fill: parent; canvas: photoCanvas; pointer: pointer }
 
     // The HDR rendition on an HDR surface laid exactly over the photo; the SDR photo stays under it.
     // A native window sits above every Qt Quick item, so it steps aside while anything is drawn on the photo.
@@ -137,7 +137,7 @@ Rectangle {
         // Shown while it checks its swapchain (one frame), then only with HDR frames to show:
         // an SDR swapchain steps aside for the SDR photo under it.
         visible: photoCanvas.s.hdrPreview && photoCanvas.s.canvas === "image" && (probe.running || (hdr.hdr && Store.gen("hdr") > 0))
-                 && !(photoCanvas.s.crop && photoCanvas.s.crop.editing) && !photoCanvas.s.compare && photoCanvas.s.tab !== "filters" && !Store.covered && !photoCanvas.overPhoto
+                 && !(photoCanvas.s.crop && photoCanvas.s.crop.editing) && !photoCanvas.s.compare && photoCanvas.s.tab !== "masks" && !Store.covered && !photoCanvas.overPhoto
     }
     // A menu, popup, dialog or tooltip over the photo; a tooltip on the sidebar leaves the HDR alone.
     readonly property bool overPhoto: !!Overlay.overlay && Overlay.overlay.children.some(c => c.visible && photoCanvas.hits(c))

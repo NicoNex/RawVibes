@@ -11,13 +11,17 @@ ColumnLayout {
     readonly property list<string> names: [Store.tr("Red"), Store.tr("Green"), Store.tr("Blue")]
     readonly property var tracks: [["#1b1b1b", "#e5534b"], ["#1b1b1b", "#57c46a"], ["#1b1b1b", "#5b8def"]]
     property int row: 0
+    // A mask's mix: the two switches are the photo's.
+    property bool mask: false
     spacing: 6
     Switch2 {
+        visible: !m.mask
         title: Store.tr("Black & white")
         checked: m.s.mixerMono === true
         onToggled: (on) => Store.cmd("mixerMono", { on: on })
     }
     Switch2 {
+        visible: !m.mask
         title: Store.tr("Preserve luminance"); subtitle: Store.tr("The mix changes colour, not brightness")
         checked: m.s.mixerFree !== true
         onToggled: (on) => Store.cmd("mixerFree", { on: !on })

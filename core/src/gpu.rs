@@ -34,7 +34,7 @@ pub struct Gpu {
     no_lut: wgpu::Buffer,
     /// RAW load and develop passes (`raw.wgsl`).
     pub(crate) raw: crate::raw::Pipelines,
-    /// Memory is short (shared with the system, or it ran out once): exports take less, and longer.
+    /// Exports start in small strips, slower: the GPU shares a small RAM, or an export lost the device.
     low_memory: std::cell::Cell<bool>,
     /// Larger buffers fail as if out of memory.
     #[cfg(test)]
@@ -87,6 +87,24 @@ pub(crate) fn shader<'a>(
         })
     }
 }
+
+/// The system's RAM in KB, which an integrated GPU shares; `None` on macOS, where it is never short.
+#[cfg(windows)]
+fn ram_kb() -> Option<u64> {
+    unsafe extern "system" {
+        fn GetPhysicallyInstalledSystemMemory(kb: *mut u64) -> i32;
+    }
+    let mut kb = 0;
+    // SAFETY: the call only writes a u64 to the valid pointer it gets.
+    (unsafe { GetPhysicallyInstalledSystemMemory(&mut kb) } != 0).then_some(kb)
+}
+
+#[cfg(not(windows))]
+fn ram_kb() -> Option<u64> {
+    let info = std::fs::read_to_string("/proc/meminfo").ok()?;
+    info.lines().find_map(|l| l.strip_prefix("MemTotal:"))?.trim().strip_suffix(" kB")?.parse().ok()
+}
+
 /// Pixels sampled per image for the reference match.
 const MATCH_SAMPLES: usize = 200_000;
 
@@ -101,8 +119,7 @@ impl Gpu {
         }))
         .map_err(|e| format!("no Vulkan/Metal GPU: {e}"))?;
         let info = adapter.get_info();
-        // Not Apple's: integrated too, but with the memory of a dedicated GPU.
-        let low_memory = info.device_type == wgpu::DeviceType::IntegratedGpu && info.backend != wgpu::Backend::Metal;
+        let low_memory = info.device_type == wgpu::DeviceType::IntegratedGpu && ram_kb().is_some_and(|kb| kb < 12 << 20);
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
             label: Some("rawvibes"),
             required_limits: adapter.limits(),
@@ -980,10 +997,15 @@ impl Worker {
             Ok(Some(Exported { w, h, rgb: out, gains, headroom }))
         };
         let mut rows = rows_in(budget);
+        // The next export starts as this one did: memory may be free again by then.
+        let low = gpu.low_memory.get();
         loop {
             // wgpu panics when an allocation fails; the device survives it.
             match catch_unwind(AssertUnwindSafe(|| strips(rows))) {
-                Ok(done) => return done,
+                Ok(done) => {
+                    gpu.low_memory.set(low);
+                    return done;
+                }
                 Err(p) if out_of_memory(&*p) => gpu.recover(),
                 Err(p) => resume_unwind(p),
             }
@@ -993,6 +1015,7 @@ impl Worker {
             } else if rows > EXPORT_MIN_ROWS {
                 rows = (rows / 2).max(EXPORT_MIN_ROWS);
             } else {
+                gpu.low_memory.set(low);
                 return Err("not enough graphics memory: close other applications and try again".into());
             }
         }
@@ -1450,7 +1473,7 @@ mod tests {
         gpu.low_memory.set(false);
         gpu.max_test_buffer.set(least + least / 8);
         let fitted = worker.export_photo(&gpu, &e, u64::MAX, &notify).unwrap().unwrap().rgb;
-        assert!(gpu.low_memory.get());
+        assert!(!gpu.low_memory.get(), "the next export starts fast again");
         assert!(one.iter().zip(&fitted).all(|(a, b)| a.abs_diff(*b) <= 64));
         // Never small enough: an error, and the worker still exports once there is memory again.
         gpu.max_test_buffer.set(least - 1);

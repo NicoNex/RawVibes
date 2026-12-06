@@ -71,14 +71,19 @@ impl App {
     pub(super) fn render(&mut self) {
         let mut grade = self.graded();
         grade.params.overlay = self.overlay as u32;
+        if self.show_chart {
+            grade.filters.clear(); // they are the photo's
+        } else if self.in_filters() {
+            self.editor.show_mask(&mut grade.params);
+        }
         // No HDR rendition for an SDR surface: it would be read back only to be dropped.
         if self.hdr_preview && crate::hdr::surface() {
             grade.params.hdr_stops = self.headroom;
         }
         // Where the shown image sits in the crop, for the creative vignette.
-        if let (Some(shown), Some(crop)) = (self.shown_region(), self.crop_region()) {
+        if let (Some(shown), Some(crop), Some(size)) = (self.shown_region(), self.crop_region(), self.size()) {
             let visible = self.view_zoom().map_or(shown, |z| z.view(&shown, self.canvas).0);
-            grade.params.frame(&visible, &crop);
+            grade.params.frame(&visible, &crop, size);
         }
         let req = Some((grade, self.split_value()));
         if self.has_source() && self.sent != req {
@@ -170,7 +175,6 @@ impl App {
         let develop = self.develop;
         // Metadata is not an edit: undo, paste and undoing a reset leave what was typed.
         sc.meta = self.meta.clone();
-        self.apply_grade(Grade::default());
         sc.looks.clear();
         self.restore_sidecar(sc);
         self.replace_looks(looks);
@@ -771,6 +775,7 @@ impl App {
     pub(super) fn apply_grade(&mut self, mut grade: Grade) {
         (grade.params.input, grade.params.gamut) = (self.grade.params.input, self.grade.params.gamut);
         self.grade = grade;
+        self.editor.validate(&self.grade.filters);
         self.cancel_match();
         if self.grade.params.match_amount <= 0.0 {
             self.match_file = false;
@@ -819,7 +824,8 @@ impl App {
     /// Hands the Grade page's result to the browser thumbnails; true when it changed.
     fn sync_thumb_base(&mut self) -> bool {
         let input = self.source_profile();
-        let (grade, looks) = (self.graded(), self.look_layers());
+        // LUTs take the grade without its filters.
+        let (grade, looks) = (Grade { filters: Vec::new(), ..self.graded() }, self.look_layers());
         let luts = looks
             .iter()
             .filter_map(|l| match &l.source {
@@ -1022,14 +1028,54 @@ impl App {
         }
     }
 
+    /// The photo on its canvas.
+    fn canvas_view(&self) -> Option<filters::View> {
+        Some(filters::View::new(self.shown_region()?, self.view_zoom(), self.canvas, self.size()?))
+    }
+
     /// The point of the oriented full-resolution image under a canvas point.
     pub(super) fn image_point(&self, p: [f32; 2]) -> Option<[f32; 2]> {
-        let crop = self.shown_region()?;
-        let (r, scale) = match self.view_zoom() {
-            Some(z) => (z.view(&crop, self.canvas).0, z.scale),
-            None => (crop, Zoom::fit_scale(&crop, self.canvas)),
+        let v = self.canvas_view()?;
+        Some(v.image(p).map(|c| c * v.long))
+    }
+
+    pub fn in_filters(&self) -> bool {
+        self.ui.tab == "filters"
+    }
+
+    /// Where the photo is, for the filters' tools, which are there only on their tab.
+    pub fn filter_view(&self) -> Option<filters::View> {
+        if !self.in_filters() || self.show_chart || self.compare || self.editing.is_some() {
+            return None;
+        }
+        self.canvas_view()
+    }
+
+    /// The pointer on the canvas, for the filters' tools (device pixels).
+    pub(super) fn filter_pointer(&mut self, e: FilterPointer) {
+        let Some(v) = self.filter_view() else {
+            return self.editor.leave();
         };
-        Some(r.point([(p[0] - self.canvas[0] / 2.0) * scale, (p[1] - self.canvas[1] / 2.0) * scale]))
+        let filters = &mut self.grade.filters;
+        let changed = match e {
+            FilterPointer::Press { at, tol, erase } => {
+                let p = v.image(at);
+                let source = self.photo.as_ref().zip(self.shown_region());
+                let lab = source.and_then(|((photo, profile), r)| filters::color_at(photo, &r, *profile, v.long, p));
+                let filters = &mut self.grade.filters;
+                self.editor.press(filters, p, tol / v.unit(), erase, || lab)
+            }
+            FilterPointer::Move { at, snap } => self.editor.motion(filters, v.image(at), snap),
+            FilterPointer::Hover { at, tol } => {
+                let cursor = self.editor.cursor(filters, v.image(at), tol / v.unit());
+                self.dirty |= std::mem::replace(&mut self.filter_cursor, cursor) != cursor;
+                return;
+            }
+            FilterPointer::Release { at, tol } => self.editor.release(filters, v.image(at), tol / v.unit()),
+        };
+        if changed {
+            self.render();
+        }
     }
 
     /// Loads parts of `m` into the grade and shows the match panel as set.
@@ -1226,6 +1272,9 @@ impl App {
         if self.ui.export.format.is_some_and(PhotoFormat::hdr) {
             grade.params.hdr_stops = self.headroom;
         }
+        if let (Some(crop), Some(size)) = (self.crop_region(), self.size()) {
+            grade.params.frame(&crop, &crop, size);
+        }
         self.send(Job::ExportFrame(grade));
     }
 
@@ -1362,9 +1411,11 @@ impl App {
             ZoomCmd::Out => at(scale * std::f32::consts::SQRT_2, middle),
             // One wheel notch is a √2 step; touchpads scroll in fractions of it.
             ZoomCmd::Scroll { dy, at: p } => at(scale * 2f32.powf(dy as f32 / 2.0), p),
+            // Two quick presses on a filter's handle, or of the brush.
+            ZoomCmd::Toggle(_) if self.editor.is_dragging() => return,
             ZoomCmd::Toggle(p) => self.zoom.map_or_else(|| at(1.0, p), |_| None),
             // The primary button drags the before/after split while comparing.
-            ZoomCmd::Pan { button: 1, .. } if self.compare => return,
+            ZoomCmd::Pan { button: 1, .. } if self.compare || self.editor.is_dragging() => return,
             ZoomCmd::Pan { d, .. } => self.zoom.map(|z| z.pan(d, &crop, canvas)),
         };
         if zoom != self.zoom {
@@ -1383,12 +1434,13 @@ impl App {
                 self.batch_stop();
                 self.toast(&gettext!("GPU error: {}", e))
             }
-            Done::Graded { width, height, rgba, hdr, scopes: Scopes { histogram, waveform, vectorscope } } => {
+            Done::Graded { width, height, rgba, hdr, scopes } => {
                 // The HDR rendition goes to the HDR surface; the SDR one always backs the canvas.
                 if let Some(hdr) = hdr.filter(|_| self.hdr_preview) {
                     self.show_image("hdr".into(), hdr, width, height, true);
                 }
                 self.show_image("photo".into(), rgba, width, height, false);
+                let Some(Scopes { histogram, waveform, vectorscope }) = scopes else { return };
                 self.show_image("hist".into(), histogram, HIST_W as u32, HIST_H as u32, false);
                 self.show_image("wave".into(), waveform, HIST_W as u32, HIST_H as u32, false);
                 self.show_image("vec".into(), vectorscope, VEC_SIZE as u32, VEC_SIZE as u32, false);

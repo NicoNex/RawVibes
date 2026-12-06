@@ -3,6 +3,7 @@
 use rawvibes_core::crop::PRESETS;
 use rawvibes_core::develop::{KELVIN, WB_PRESETS};
 use rawvibes_core::export::PhotoFormat;
+use rawvibes_core::filters::{Filter, Grip, Kind, Mode, PartField, TINTS, Target};
 use rawvibes_core::grade::{BAND_HUE_RANGE, BAND_HUES};
 use rawvibes_core::lab::{Blend, oklch_to_srgb};
 use rawvibes_core::meta::{self, Exif, Policy, RawMetadata};
@@ -46,6 +47,14 @@ pub fn constants() -> Value {
         "formatNames": PhotoFormat::ALL.iter().map(|&f| format_label(f)).collect::<Vec<_>>(),
         "policies": policies,
         "policyNames": Policy::ALL.iter().map(|&p| policy_name(p)).collect::<Vec<_>>(),
+        "filterKinds": Kind::ALL.map(|k| json!({ "key": k, "name": kind_name(k), "tip": kind_tip(k), "icon": k.icon() })),
+        "filterModes": Mode::ALL.map(|m| json!({ "key": m, "name": mode_name(m), "icon": m.icon() })),
+        "filterTints": TINTS.map(|c| {
+            let [r, g, b] = c.map(|v| (v * 255.0).round() as u8);
+            format!("#{r:02x}{g:02x}{b:02x}")
+        }),
+        "filterRanges": rawvibes_core::filters::ADJUST_RANGE,
+        "brushSize": rawvibes_core::filters::Editor::default().brush.size(),
         "qualities": [gettext("Automatic"), gettext("Fast"), gettext("Balanced"), gettext("Best")],
         // Per curve channel: its no-change curve, and whether its ends wrap (hue).
         "curveNeutral": (0..rawvibes_core::grade::CURVES).map(rawvibes_core::grade::neutral_curve).collect::<Vec<_>>(),
@@ -178,6 +187,7 @@ pub fn state(app: &App) -> Value {
             "ratio": app.ratio_row,
             "swappable": matches!(app.ratio, rawvibes_core::crop::Ratio::Fixed(a, b) if a != b),
         },
+        "filters": filters(app),
         // Looks and LUT Lab
         "looks": layers(&app.looks),
         "lookBlend": app.look_blend,
@@ -226,6 +236,103 @@ pub fn state(app: &App) -> Value {
             "website": defaults.website,
             "background": app.prefs.background,
         },
+    })
+}
+
+fn kind_name(k: Kind) -> String {
+    match k {
+        Kind::Linear => gettext("Linear"),
+        Kind::Radial => gettext("Radial"),
+        Kind::Brush => gettext("Brush"),
+        Kind::Luminance => gettext("Tones"),
+        Kind::Color => gettext("Colour"),
+    }
+}
+
+fn kind_tip(k: Kind) -> String {
+    match k {
+        Kind::Linear => gettext("Linear gradient: drag on the photo from where it acts to where it fades out"),
+        Kind::Radial => gettext("Radial gradient: drag on the photo from the centre out"),
+        Kind::Brush => gettext("Brush: paint where the filter acts"),
+        Kind::Luminance => gettext("Tones: acts on the shadows, midtones or highlights"),
+        Kind::Color => gettext("Colour: click a colour on the photo to act on it"),
+    }
+}
+
+fn mode_name(m: Mode) -> String {
+    match m {
+        Mode::Add => gettext("Add"),
+        Mode::Subtract => gettext("Subtract"),
+        Mode::Intersect => gettext("Intersect"),
+    }
+}
+
+/// The Filters tab, and its handles on the canvas in device pixels.
+fn filters(app: &App) -> Value {
+    let (e, list) = (&app.editor, &app.grade.filters);
+    let name = |i: usize, f: &Filter| match f.name.as_str() {
+        "" => format!("{} {}", kind_name(f.parts[0].shape.kind()), i + 1),
+        n => n.to_owned(),
+    };
+    let selected = e.filter.and_then(|i| list.get(i));
+    let painting = e.painting(list);
+    let part = e.current(list);
+    let field = |f| part.filter(|_| f != PartField::Opacity || selected.is_some_and(|s| s.parts.len() > 1))?.field(f);
+    let canvas = app.filter_view().map(|v| {
+        let idle = e.armed.is_none() && !painting;
+        let shape = part.filter(|_| idle).map(|p| &p.shape);
+        let lines = shape.map(|s| s.outline()).unwrap_or_default().into_iter().map(|(line, dashed)| {
+            json!({ "dashed": dashed, "points": line.into_iter().map(|p| v.canvas(p)).collect::<Vec<_>>() })
+        });
+        let grips = shape
+            .map(|s| s.grips())
+            .unwrap_or_default()
+            .into_iter()
+            .map(|(g, p)| json!({ "at": v.canvas(p), "move": g == Grip::Move }));
+        let pins = list
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| idle && Some(*i) != e.filter)
+            .filter_map(|(_, f)| Some(json!({ "at": v.canvas(f.anchor()?), "on": f.on })));
+        json!({
+            "lines": lines.collect::<Vec<_>>(),
+            "grips": grips.collect::<Vec<_>>(),
+            "pins": pins.collect::<Vec<_>>(),
+            "brush": painting.then(|| e.brush.radius * v.unit()),
+        })
+    });
+    json!({
+        "list": list.iter().enumerate().map(|(i, f)| {
+            json!({ "name": name(i, f), "icon": f.parts[0].shape.kind().icon(), "on": f.on })
+        }).collect::<Vec<_>>(),
+        "selected": e.filter,
+        "name": e.filter.and_then(|i| Some(name(i, list.get(i)?))),
+        "amount": selected.map(|f| f.amount),
+        "adjust": selected.map(|f| f.adjust.values()),
+        "parts": selected.map(|f| f.parts.iter().map(|p| json!({
+            "name": kind_name(p.shape.kind()),
+            "icon": p.shape.kind().icon(),
+            "modeName": mode_name(p.mode),
+            "modeIcon": p.mode.icon(),
+            "modeNext": p.mode.next(),
+            "invert": p.invert,
+        })).collect::<Vec<_>>()).unwrap_or_default(),
+        "part": e.part,
+        "kind": part.map(|p| p.shape.kind()),
+        "low": field(PartField::Low),
+        "high": field(PartField::High),
+        "range": field(PartField::Range),
+        "feather": field(PartField::Feather),
+        "opacity": field(PartField::Opacity),
+        "armed": e.armed.map(|a| a.0),
+        "armedNew": e.armed.is_some_and(|a| a.1 == Target::New),
+        "armedPick": e.armed.is_some_and(|a| a.1 == Target::Replace),
+        "show": e.show,
+        "tint": e.tint,
+        "painting": painting,
+        "brush": { "size": e.brush.size(), "feather": e.brush.feather, "flow": e.brush.flow, "erase": e.brush.erase },
+        "canvas": canvas,
+        "cursor": app.filter_cursor,
     })
 }
 

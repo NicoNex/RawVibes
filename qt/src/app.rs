@@ -14,6 +14,7 @@ use rawvibes_core::chart::test_chart;
 use rawvibes_core::crop::{self, Crop, PRESETS, Ratio};
 use rawvibes_core::develop::{Detail, Develop};
 use rawvibes_core::export::{self, PhotoFormat};
+use rawvibes_core::filters;
 use rawvibes_core::gpu::{self, Done, Job};
 use rawvibes_core::grade::{Curve, Grade, MASTER, Params, Stage, neutral_curve};
 use rawvibes_core::lab::Blend;
@@ -351,6 +352,9 @@ pub enum Msg {
     CropPress([f32; 2], [f32; 2]),
     CropDrag([f32; 2]),
     CropLevel(f32, f32),
+    /// A control of the Filters tab, and the pointer on the canvas there.
+    Filter(filters::Edit),
+    FilterPointer(FilterPointer),
     /// Straighten along a line: the next drag on the frame draws it.
     Level(bool),
     CropReset,
@@ -504,6 +508,15 @@ pub struct Published {
     pub dialogs: Vec<(String, String)>,
 }
 
+/// The pointer on the canvas of the Filters tab, in device pixels.
+#[derive(Debug)]
+pub enum FilterPointer {
+    Press { at: [f32; 2], tol: f32, erase: bool },
+    Hover { at: [f32; 2], tol: f32 },
+    Move { at: [f32; 2], snap: bool },
+    Release { at: [f32; 2], tol: f32 },
+}
+
 pub struct App {
     pub grade: Grade,
     pub band: usize,
@@ -564,6 +577,9 @@ pub struct App {
     /// A crop drag: the handle (`None`: drawing a new crop), the crop at its start, the press point.
     crop_grab: Option<(Option<crop::Handle>, Crop, [f32; 2])>,
     pub levelling: bool,
+    /// The filter being edited, and the pointer over it.
+    pub editor: filters::Editor,
+    pub filter_cursor: Option<&'static str>,
     pub zoom: Option<Zoom>,
     canvas: [f32; 2],
     view_gen: u64,
@@ -716,6 +732,8 @@ impl App {
             ratio_row: 0,
             crop_grab: None,
             levelling: false,
+            editor: Default::default(),
+            filter_cursor: None,
             zoom: None,
             canvas: [1.0, 1.0],
             view_gen: 0,
@@ -967,7 +985,7 @@ impl App {
             msg,
             Msg::Gpu(Done::Graded { .. } | Done::Thumb { .. } | Done::RollFrame { .. } | Done::Lab { .. })
         );
-        self.dirty |= !frame_only;
+        self.dirty |= !frame_only && !matches!(msg, Msg::FilterPointer(FilterPointer::Hover { .. }));
         self.resync |= matches!(
             msg,
             Msg::Grid(_)
@@ -983,6 +1001,7 @@ impl App {
                 | Msg::Background(_)
                 | Msg::HdrPreview(_)
                 | Msg::MixerMono(_)
+                | Msg::Filter(_)
                 | Msg::MixerFree(_)
                 | Msg::Refine(_)
                 | Msg::AsInCameraOnOpen(_)
@@ -1214,7 +1233,7 @@ impl App {
                 self.prefs = Prefs::load();
             }
             Msg::CanvasClick(p) => {
-                if let Some(at) = self.image_point(p).filter(|_| self.ui.picker) {
+                if let Some(at) = self.image_point(p).filter(|_| self.ui.picker && !self.in_filters()) {
                     let detail = Box::new(self.applied_develop().detail);
                     self.send(Job::SampleRaw { at, radius: 4, detail });
                 }
@@ -1527,7 +1546,7 @@ impl App {
                 Ok(p) => {
                     let before = self.grade.clone();
                     self.match_file = false;
-                    self.apply_grade(p.grade);
+                    self.apply_grade(Grade { filters: before.filters.clone(), ..p.grade });
                     self.undo_toast(&gettext!("Preset “{}” applied", p.name), move || {
                         Msg::RestoreGrade(Box::new(before.clone()))
                     });
@@ -1849,6 +1868,8 @@ impl App {
                     self.ui.picker = false;
                 } else if self.editing.is_some() {
                     self.input(Msg::CropCancel);
+                } else if self.in_filters() && self.editor.escape() {
+                    self.render();
                 } else if self.candidate.is_some() || self.preview_req.is_some() {
                     self.clear_selection();
                 } else if self.browsing {
@@ -1953,7 +1974,12 @@ impl App {
             }
             Msg::Tab(tab) => {
                 let was_lab = self.in_lab();
+                let was_filters = self.in_filters();
                 self.ui.tab = tab;
+                if self.in_filters() != was_filters {
+                    self.editor.leave();
+                    self.render();
+                }
                 if self.in_lab() != was_lab {
                     if self.in_lab() {
                         self.set_zoom(None);
@@ -1963,6 +1989,11 @@ impl App {
             }
             Msg::Gpu(done) => self.on_gpu(done),
             Msg::Zoom(cmd) => self.on_zoom(cmd),
+            Msg::Filter(e) => {
+                self.editor.apply(&mut self.grade.filters, e);
+                self.render();
+            }
+            Msg::FilterPointer(e) => self.filter_pointer(e),
             Msg::CanvasSize(area) => {
                 if area != self.canvas && area[0] >= 1.0 && area[1] >= 1.0 {
                     self.canvas = area;

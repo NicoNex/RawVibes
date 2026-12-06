@@ -13,7 +13,11 @@ MouseArea {
     enabled: !(s.crop && s.crop.editing)
     acceptedButtons: Qt.LeftButton | Qt.MiddleButton
     hoverEnabled: true
-    cursorShape: s.picker ? Qt.CrossCursor : (s.zoomed ? (pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor) : Qt.ArrowCursor)
+    // The Filters tab's tools: their state on the canvas, null elsewhere.
+    readonly property var tools: s.filters ? s.filters.canvas : null
+    readonly property var cursors: ({ crosshair: Qt.CrossCursor, none: Qt.BlankCursor, move: Qt.SizeAllCursor, grab: Qt.OpenHandCursor, pointer: Qt.PointingHandCursor })
+    property bool drawing: false
+    cursorShape: tools && cursors[s.filters.cursor] !== undefined ? cursors[s.filters.cursor] : s.picker ? Qt.CrossCursor : (s.zoomed ? (pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor) : Qt.ArrowCursor)
     property point last
     property bool splitting: false
     // A press that became a pan or a split drag is not a click (no grey picked where it ends).
@@ -27,11 +31,33 @@ MouseArea {
         travelled = 0
         splitting = s.compare && e.button === Qt.LeftButton
         if (splitting) setSplit(e.x)
+        // Whether the press is a filter's or pans the view, the editor says.
+        drawing = tools !== null && e.button === Qt.LeftButton
+        if (drawing) {
+            forceActiveFocus()  // a name being typed is done
+            const p = at(e)
+            Store.cmd("filterPress", { x: p.x, y: p.y, tol: 12 * canvas.dpr, erase: (e.modifiers & Qt.AltModifier) !== 0 })
+        }
     }
+    onReleased: (e) => {
+        if (!drawing) return
+        drawing = false
+        const p = at(e)
+        Store.cmd("filterRelease", { x: p.x, y: p.y, tol: 4 * canvas.dpr })
+    }
+    onCanceled: drawing = false
     onPositionChanged: (e) => {
-        if (!pressed) return
+        if (!pressed) {
+            if (!tools) return
+            const p = at(e)
+            return Store.cmd("filterHover", { x: p.x, y: p.y, tol: 12 * canvas.dpr })
+        }
         travelled += Math.abs(e.x - last.x) + Math.abs(e.y - last.y)
         if (splitting) { last = Qt.point(e.x, e.y); return setSplit(e.x) }
+        if (drawing) {
+            const p = at(e)
+            Store.cmd("filterMove", { x: p.x, y: p.y, snap: (e.modifiers & Qt.ShiftModifier) !== 0 })
+        }
         const d = { dx: (e.x - last.x) * canvas.dpr, dy: (e.y - last.y) * canvas.dpr }
         last = Qt.point(e.x, e.y)
         Store.cmd("zoom", { cmd: "pan", dx: d.dx, dy: d.dy, button: e.buttons & Qt.MiddleButton ? 2 : 1 })
@@ -47,6 +73,14 @@ MouseArea {
     property real wheelSteps: 0
     property point wheelAt
     onWheel: (e) => {
+        // Ctrl+wheel: the brush's size; Shift+wheel: its feather.
+        const turned = e.angleDelta.y || e.angleDelta.x
+        if (tools && s.filters.painting && (e.modifiers & (Qt.ControlModifier | Qt.ShiftModifier))) {
+            const b = s.filters.brush, d = turned / 120
+            if (e.modifiers & Qt.ControlModifier) Store.cmd("filter", { edit: { Brush: ["Size", b.size + 4 * d] } })
+            else Store.cmd("filter", { edit: { Brush: ["Feather", Math.max(0, Math.min(100, b.feather + 5 * d))] } })
+            return
+        }
         if (e.angleDelta.y === 0) return
         wheelSteps -= e.angleDelta.y / 120
         wheelAt = at(e)

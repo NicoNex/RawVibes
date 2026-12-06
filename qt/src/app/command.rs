@@ -225,6 +225,23 @@ pub fn command(name: &str, a: &Value) -> Option<Msg> {
         "cropDrag" => Msg::CropDrag([f(a, "dx") as f32, f(a, "dy") as f32]),
         "level" => Msg::Level(b(a, "on")),
         "cropLevel" => Msg::CropLevel(f(a, "dx") as f32, f(a, "dy") as f32),
+        "filter" => Msg::Filter(typed(a, "edit")?),
+        "filterPress" => Msg::FilterPointer(FilterPointer::Press {
+            at: [f(a, "x") as f32, f(a, "y") as f32],
+            tol: f(a, "tol") as f32,
+            erase: b(a, "erase"),
+        }),
+        "filterHover" => Msg::FilterPointer(FilterPointer::Hover {
+            at: [f(a, "x") as f32, f(a, "y") as f32],
+            tol: f(a, "tol") as f32,
+        }),
+        "filterMove" => {
+            Msg::FilterPointer(FilterPointer::Move { at: [f(a, "x") as f32, f(a, "y") as f32], snap: b(a, "snap") })
+        }
+        "filterRelease" => Msg::FilterPointer(FilterPointer::Release {
+            at: [f(a, "x") as f32, f(a, "y") as f32],
+            tol: f(a, "tol") as f32,
+        }),
         "canvasSize" => Msg::CanvasSize([f(a, "w") as f32, f(a, "h") as f32]),
         "zoom" => Msg::Zoom(match s(a, "cmd").as_str() {
             "fit" => ZoomCmd::Fit,

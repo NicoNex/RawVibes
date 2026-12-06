@@ -5,7 +5,7 @@ import QtQuick.Controls.impl
 import QtQuick.Layouts
 import RawVibes
 
-// The tabs (Photo, Grade, Metadata, LUT Lab), the scopes (pinned on top, or scrolling with the tab) and the tab's controls.
+// The tabs (Photo, Grade, Filters, Metadata, LUT Lab), the scopes (pinned on top, or scrolling with the tab) and the tab's controls.
 ColumnLayout {
     id: side
     readonly property var s: Store.s
@@ -16,11 +16,11 @@ ColumnLayout {
     TabBar {
         id: tabs
         Layout.fillWidth: true
-        readonly property var keys: ["photo", "grade", "meta", "lab"]
+        readonly property var keys: ["photo", "grade", "filters", "meta", "lab"]
         currentIndex: Math.max(0, keys.indexOf(side.s.tab))
         background: Rectangle { color: Theme.panel; Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Theme.line } }
         Repeater {
-            model: [[Store.tr("Photo"), "camera-shutter"], [Store.tr("Grade"), "rawvibes-grade"], [Store.tr("Metadata"), "tag-outline"], [Store.tr("LUT Lab"), "rawvibes-lut"]]
+            model: [[Store.tr("Photo"), "camera-shutter"], [Store.tr("Grade"), "rawvibes-grade"], [Store.tr("Filters"), "rawvibes-filters"], [Store.tr("Metadata"), "tag-outline"], [Store.tr("LUT Lab"), "rawvibes-lut"]]
             TabButton {
                 id: tab
                 required property var modelData
@@ -95,6 +95,7 @@ ColumnLayout {
             }
             PhotoPage { Layout.fillWidth: true; visible: side.s.tab === "photo" }
             GradePage { Layout.fillWidth: true; visible: side.s.tab === "grade" }
+            FiltersPage { Layout.fillWidth: true; visible: side.s.tab === "filters" }
             MetaPage { Layout.fillWidth: true; visible: side.s.tab === "meta" }
             LabPage { Layout.fillWidth: true; visible: side.s.tab === "lab" }
             Btn {

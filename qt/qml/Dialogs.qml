@@ -24,8 +24,12 @@ Item {
     Connections {
         target: Backend
         function onDialog(kind, options) {
-            // One at a time: a new request closes the pending one, which answers as cancelled.
-            dl.cancel()
+            // One at a time: a new request closes the pending one, which answers as cancelled. Its
+            // dialog closes with no request left, so its rejected handler answers nothing.
+            const old = dl.req
+            dl.req = ({})
+            for (const d of [file, folder, confirm, ask]) d.close()
+            if (old.id !== undefined) Store.cmd("dialogAnswer", { id: old.id, cancelled: true })
             dl.req = JSON.parse(options)
             const r = dl.req
             if (kind === "folder") {

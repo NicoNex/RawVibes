@@ -19,3 +19,8 @@ void rv_set_image(rust::Str key, rust::Vec<uint8_t> pixels, uint32_t width, uint
 // Forgets the frame under `key` (a photo that left the filmstrip).
 void rv_drop(rust::Str key);
 void rv_install_images(QQmlApplicationEngine &engine);
+#ifdef Q_OS_MACOS
+class QWindow;
+// titlebar_mac.mm: the main window's title bar as tall as a toolbar, the traffic lights centred in it.
+void rv_unified_titlebar(QWindow *window);
+#endif

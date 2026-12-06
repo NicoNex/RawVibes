@@ -123,8 +123,8 @@ ColumnLayout {
                 if (i < 0) {
                     const cx = Math.max(0, Math.min(1, (e.x - ed.pad) / plot.iw))
                     const cy = Math.max(0, Math.min(1, 1 - (e.y - ed.pad) / plot.ih))
+                    // -1 (cx = 1, on the last point) becomes 1: the gap check below then adds nothing.
                     i = Math.max(1, pts.findIndex(p => p[0] > cx))
-                    if (i < 1) i = pts.length - 1
                     // A minimum gap, so neighbours never collapse onto one x.
                     if (cx - pts[i - 1][0] < 0.01 || pts[i][0] - cx < 0.01) return
                     pts.splice(i, 0, [cx, cy])

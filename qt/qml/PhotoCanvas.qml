@@ -22,6 +22,7 @@ Rectangle {
     }
     onWidthChanged: resize.restart()
     onHeightChanged: resize.restart()
+    onDprChanged: resize.restart()  // a Retina and a non-Retina screen: same size, other pixels
     Component.onCompleted: report()
     Timer { id: resize; interval: 60; onTriggered: canvas.report() }
 

@@ -42,6 +42,7 @@ ColumnLayout {
             value: Math.round((dev.lensAperture || 0) * 10)
             textFromValue: (v) => (v / 10).toFixed(1)
             valueFromText: (t) => Math.round(parseFloat(t) * 10)
+            validator: DoubleValidator { bottom: 0; top: 64; decimals: 1; notation: DoubleValidator.StandardNotation; locale: "C" }
             onValueModified: Store.cmd("lensManual", { focal: focal.value, aperture: value / 10 })
         }
     }

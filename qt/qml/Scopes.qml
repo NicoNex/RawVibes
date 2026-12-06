@@ -26,7 +26,7 @@ ColumnLayout {
             name: "avatar-default"
             tip: Store.tr("Skin tone line (K)")
             checkable: true
-            checked: s.skin
+            checked: s.skin === true
             onClicked: Store.cmd("skin", { on: !s.skin })
         }
     }
@@ -39,20 +39,22 @@ ColumnLayout {
         Image {
             anchors.fill: parent
             anchors.margins: 1
-            source: Store.img(["hist", "wave", "vec"][sc.kind])
+            // Hidden (LUT Lab, the LUT browser): no frame fetched.
+            source: sc.visible ? Store.img(["hist", "wave", "vec"][sc.kind]) : ""
             fillMode: sc.kind === 2 ? Image.PreserveAspectFit : Image.Stretch
             cache: false
             retainWhileLoading: true
             // The skin tone line: 123° from +Cb, between red and yellow; skin of any ethnicity lands on it.
             Shape {
-                visible: sc.kind === 2 && s.skin
+                id: skin
+                visible: sc.kind === 2 && s.skin === true
                 anchors.centerIn: parent
                 width: Math.min(parent.paintedWidth, parent.paintedHeight); height: width
                 ShapePath {
                     strokeColor: Qt.rgba(1, 0.82, 0.62, 0.9); strokeWidth: 1.5; strokeStyle: ShapePath.DashLine
                     dashPattern: [3, 2]; fillColor: "transparent"
-                    startX: width / 2; startY: height / 2
-                    PathLine { x: width / 2 + Math.cos(123 * Math.PI / 180) * width / 2; y: height / 2 - Math.sin(123 * Math.PI / 180) * height / 2 }
+                    startX: skin.width / 2; startY: skin.height / 2
+                    PathLine { x: skin.width / 2 * (1 + Math.cos(123 * Math.PI / 180)); y: skin.height / 2 * (1 - Math.sin(123 * Math.PI / 180)) }
                 }
             }
         }

@@ -47,8 +47,9 @@ fn main() {
     println!("cargo:rerun-if-changed=../data/icons");
     println!("cargo:rerun-if-changed=qml");
     println!("cargo:rerun-if-changed=cpp");
+    let target = |k: &str| std::env::var(k).unwrap_or_default();
     const QT_MODULES: [&str; 3] = ["Gui", "Quick", "QuickControls2"];
-    QT_MODULES
+    let mut builder = QT_MODULES
         .iter()
         .fold(CxxQtBuilder::new_qml_module(QmlModule::new("RawVibes").qml_files(qml)), |b, m| b.qt_module(m))
         .qrc_resources(QResources::new().resource(QResource::new().prefix("/").files(icons)))
@@ -56,11 +57,14 @@ fn main() {
         .include_dir(&rhi)
         .cpp_file("cpp/images.cpp")
         .cpp_file("cpp/hdrwindow.h")
-        .files(["src/bridge.rs"])
-        .build();
+        .files(["src/bridge.rs"]);
+    if target("CARGO_CFG_TARGET_OS") == "macos" {
+        builder = builder.cpp_file("cpp/titlebar_mac.mm");
+        println!("cargo:rustc-link-lib=framework=AppKit");
+    }
+    builder.build();
     // MinGW's ld reads libraries once, in order: Qt's import libraries come before the archive of our
     // C++ (RvHdrWindow's QQuickWindow symbols), so they are named again after it.
-    let target = |k: &str| std::env::var(k).unwrap_or_default();
     if target("CARGO_CFG_TARGET_OS") == "windows" && target("CARGO_CFG_TARGET_ENV") == "gnu" {
         for m in QT_MODULES.iter().rev().chain(&["Core"]) {
             println!("cargo:rustc-link-arg=-lQt6{m}");

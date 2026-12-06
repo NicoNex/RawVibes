@@ -42,6 +42,7 @@ ColumnLayout {
     }
 
     ColumnLayout {
+        id: pinnedScopes
         Layout.fillWidth: true
         Layout.margins: 12
         Layout.bottomMargin: 0
@@ -51,7 +52,8 @@ ColumnLayout {
             Heading { text: Store.tr("Scopes"); Layout.fillWidth: true }
             Icon { name: "view-pin"; tip: Store.tr("Keep scopes in view while scrolling"); checkable: true; checked: side.pinned; onClicked: side.pinToggled() }
         }
-        Scopes { Layout.fillWidth: true }
+        // One Scopes, moved between the pinned and the scrolling place: one kind and height, one frame fetched.
+        Scopes { Layout.fillWidth: true; parent: side.pinned ? pinnedScopes : looseScopes }
     }
 
     // The LUT browser takes the Grade tab's place while it is open.
@@ -76,6 +78,7 @@ ColumnLayout {
             WheelScroll { flick: scroll.contentItem }
             Item { height: 6 }
             ColumnLayout {
+                id: looseScopes
                 Layout.fillWidth: true
                 visible: !side.pinned && s.tab !== "lab"
                 RowLayout {
@@ -83,7 +86,6 @@ ColumnLayout {
                     Heading { text: Store.tr("Scopes"); Layout.fillWidth: true }
                     Icon { name: "view-pin"; tip: Store.tr("Keep scopes in view while scrolling"); checkable: true; checked: side.pinned; onClicked: side.pinToggled() }
                 }
-                Scopes { Layout.fillWidth: true; visible: !side.pinned }
             }
             PhotoPage { Layout.fillWidth: true; visible: s.tab === "photo" }
             GradePage { Layout.fillWidth: true; visible: s.tab === "grade" }

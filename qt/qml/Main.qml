@@ -10,14 +10,18 @@ ApplicationWindow {
     width: 1480; height: 920
     minimumWidth: 960; minimumHeight: 600
     visible: true
-    // macOS draws the title over the header's left buttons: the header shows it already.
-    title: mac ? "" : (s.hasPhoto ? s.title + " — " : "") + "RawVibes"
+    title: (s.hasPhoto ? s.title + " — " : "") + "RawVibes"
     color: Theme.canvas
     // Linux: the header bar is the title bar, as in GTK. Qt draws no decorations on a Vulkan window
     // (the HDR swapchain needs Vulkan), and GNOME none of its own.
     readonly property bool ownFrame: Qt.platform.os === "linux"
-    // macOS: the header bar runs under the title bar, the traffic lights sit at its left end.
+    // macOS: the header bar runs under the title bar, the traffic lights sit at its left end;
+    // titlebar_mac.mm makes the title bar a toolbar's height, the lights centred in it, its title hidden.
     readonly property bool mac: Qt.platform.os === "osx"
+    // Set by titlebar_mac.mm: the header's height that centres the traffic lights, and their right edge.
+    property int lightsBand: 52
+    property int lightsInset: 70
+    readonly property bool lights: mac && visibility !== Window.FullScreen
     flags: ownFrame ? Qt.Window | Qt.FramelessWindowHint
          : mac ? Qt.Window | Qt.ExpandedClientAreaHint | Qt.NoTitleBarBackgroundHint
          : Qt.Window
@@ -83,7 +87,8 @@ ApplicationWindow {
     spacing: 0
     Rectangle {
         Layout.fillWidth: true
-        height: 48
+        // macOS: the traffic lights sit in the middle of the header.
+        Layout.preferredHeight: win.lights ? win.lightsBand : 48
         color: Theme.panel
         Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Theme.line }
         // Under the buttons: dragging the bar moves the window, a double-click maximizes it.
@@ -94,7 +99,7 @@ ApplicationWindow {
             TapHandler { onDoubleTapped: win.toggleMaximized() }
         }
         RowLayout {
-            anchors { fill: parent; leftMargin: win.mac ? 80 : 8; rightMargin: 8 }
+            anchors { fill: parent; leftMargin: win.lights ? win.lightsInset + 4 : 8; rightMargin: 8 }
             spacing: 2
             Icon { name: "document-open"; tip: Store.tr("Open Photo (Ctrl+O)"); onClicked: Store.cmd("open") }
             Item { width: 6 }

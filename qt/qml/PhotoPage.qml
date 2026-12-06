@@ -169,7 +169,7 @@ ColumnLayout {
             }
             Icon {
                 name: "object-rotate-right"; tip: Store.tr("Swap orientation")
-                enabled: s.crop && s.crop.swappable
+                enabled: !!(s.crop && s.crop.swappable)
                 onClicked: Store.cmd("cropSwap")
             }
         }
@@ -195,7 +195,7 @@ ColumnLayout {
                 Layout.fillWidth: true
                 text: Store.tr("Edit crop")
                 checkable: true
-                checked: s.crop && s.crop.editing
+                checked: !!(s.crop && s.crop.editing)
                 tip: Store.tr("Edit crop (R)")
                 onClicked: Store.cmd("cropEdit", { on: !(s.crop && s.crop.editing) })
             }

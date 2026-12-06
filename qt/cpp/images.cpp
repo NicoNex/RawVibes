@@ -39,4 +39,9 @@ void rv_drop(rust::Str key) {
 void rv_install_images(QQmlApplicationEngine &engine) {
     engine.addImageProvider(QStringLiteral("rv"), new RvImages);
     qmlRegisterType<RvHdrWindow>("RawVibes.Hdr", 1, 0, "HdrWindow");
+#ifdef Q_OS_MACOS
+    QObject::connect(&engine, &QQmlApplicationEngine::objectCreated, [](QObject *o) {
+        if (auto *w = qobject_cast<QWindow *>(o)) rv_unified_titlebar(w);
+    });
+#endif
 }

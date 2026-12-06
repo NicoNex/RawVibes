@@ -5,7 +5,6 @@ import RawVibes
 
 // Messages at the bottom of the window, newest last; one may carry a button (Undo, Use LUT…).
 ColumnLayout {
-    id: toasts
     spacing: 8
     readonly property int count: queue.count
     ListModel { id: queue }

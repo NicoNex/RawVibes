@@ -34,7 +34,8 @@ ColumnLayout {
         Layout.fillWidth: true
         placeholderText: Store.tr("Search LUTs")
         onTextChanged: Store.cmd("search", { text: text })
-        Component.onCompleted: forceActiveFocus()
+        // The browser is only hidden, never rebuilt: the field takes focus each time it shows.
+        onVisibleChanged: if (visible) forceActiveFocus()
     }
     Choice {
         Layout.fillWidth: true
@@ -138,6 +139,7 @@ ColumnLayout {
         Layout.preferredHeight: Math.min(320, docked.implicitHeight)
         visible: (s.looks || []).length > 0
         clip: true
-        Looks { id: docked; width: parent.width; docked: true; WheelScroll { flick: dockScroll.contentItem } }
+        contentWidth: availableWidth
+        Looks { id: docked; width: dockScroll.availableWidth; docked: true; WheelScroll { flick: dockScroll.contentItem } }
     }
 }

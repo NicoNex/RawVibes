@@ -31,7 +31,6 @@ Item {
     }
 
     RowLayout {
-        id: head
         anchors { left: parent.left; right: parent.right; top: parent.top }
         height: 18
         Label {
@@ -54,7 +53,6 @@ Item {
             onClicked: root.reset()
         }
         TextInput {
-            id: entry
             text: root.shown(root.value)
             color: slider.pressed ? Theme.accent : Theme.text
             font.pixelSize: Theme.body
@@ -71,6 +69,8 @@ Item {
 
     Slider {
         id: slider
+        // The Slider takes the press: the root's TapHandler never sees a double-click on the track.
+        TapHandler { acceptedButtons: Qt.LeftButton; onDoubleTapped: root.reset() }
         anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
         height: 18
         from: root.from; to: root.to

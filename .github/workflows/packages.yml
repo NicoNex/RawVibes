@@ -15,15 +15,24 @@ concurrency:
 
 jobs:
   arch:
-    name: Arch Linux packages (GTK and Qt)
+    name: Arch Linux package (${{ matrix.ui }})
+    strategy:
+      matrix:
+        include:
+          - ui: GTK
+            target: arch
+            deps: gtk4 libadwaita
+          - ui: Qt
+            target: arch-qt
+            deps: qt6-base qt6-declarative qt6-svg
     runs-on: ubuntu-latest
     container: archlinux:latest
     timeout-minutes: 90
     steps:
       - name: Install build dependencies
         run: |
-          pacman -Syu --noconfirm --needed base-devel git rust gtk4 libadwaita vulkan-icd-loader \
-            gettext unzip python-onnx python-numpy cmake nasm lensfun libjxl qt6-base qt6-declarative qt6-svg
+          pacman -Syu --noconfirm --needed base-devel git rust vulkan-icd-loader gettext unzip \
+            python-onnx python-numpy cmake nasm lensfun libjxl ${{ matrix.deps }}
       - uses: actions/checkout@v7
       - name: Build with makepkg
         # makepkg refuses to run as root.
@@ -31,11 +40,10 @@ jobs:
           useradd -m builder
           chown -R builder .
           sudo -u builder git config --global --add safe.directory "$PWD"
-          sudo -u builder bash tools/ci-make.sh arch
-          sudo -u builder bash tools/ci-make.sh arch-qt
+          sudo -u builder bash tools/ci-make.sh ${{ matrix.target }}
       - uses: actions/upload-artifact@v7
         with:
-          name: rawvibes-arch
+          name: rawvibes-${{ matrix.target }}
           path: packaging/arch/*.pkg.tar.zst
           if-no-files-found: error
 

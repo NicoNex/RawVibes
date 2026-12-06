@@ -1,0 +1,2 @@
+// Qt looks for this resource name to set the window icon; Explorer takes the first icon in the exe.
+IDI_ICON1 ICON "../data/io.github.rawvibes.RawVibes.ico"

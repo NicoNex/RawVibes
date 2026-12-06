@@ -12,6 +12,7 @@ DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
+SetupIconFile=..\..\data\io.github.rawvibes.RawVibes.ico
 UninstallDisplayIcon={app}\bin\rawvibes-qt.exe
 WizardStyle=modern
 Compression=lzma2

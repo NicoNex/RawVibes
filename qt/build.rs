@@ -69,5 +69,12 @@ fn main() {
         for m in QT_MODULES.iter().rev().chain(&["Core"]) {
             println!("cargo:rustc-link-arg=-lQt6{m}");
         }
+        // The exe's icon, through the windres that comes with MinGW's gcc.
+        println!("cargo:rerun-if-changed=rawvibes.rc");
+        println!("cargo:rerun-if-changed=../data/io.github.rawvibes.RawVibes.ico");
+        let res = format!("{}/rawvibes-res.o", target("OUT_DIR"));
+        let status = std::process::Command::new("windres").args(["rawvibes.rc", "-O", "coff", "-o", &res]).status();
+        assert!(status.expect("windres on PATH").success(), "windres failed on rawvibes.rc");
+        println!("cargo:rustc-link-arg-bins={res}");
     }
 }

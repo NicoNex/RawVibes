@@ -21,6 +21,7 @@ ApplicationWindow {
     // Set by titlebar_mac.mm: the header's height that centres the traffic lights, and their right edge.
     property int lightsBand: 52
     property int lightsInset: 70
+    property int lightsEdge: 20
     readonly property bool lights: mac && visibility !== Window.FullScreen
     flags: ownFrame ? Qt.Window | Qt.FramelessWindowHint
          : mac ? Qt.Window | Qt.ExpandedClientAreaHint | Qt.NoTitleBarBackgroundHint
@@ -99,7 +100,7 @@ ApplicationWindow {
             TapHandler { onDoubleTapped: win.toggleMaximized() }
         }
         RowLayout {
-            anchors { fill: parent; leftMargin: win.lights ? win.lightsInset + 4 : 8; rightMargin: 8 }
+            anchors { fill: parent; leftMargin: win.lights ? win.lightsInset + 4 : 8; rightMargin: win.lights ? win.lightsEdge : 8 }
             spacing: 2
             Icon { name: "document-open"; tip: Store.tr("Open Photo (Ctrl+O)"); onClicked: Store.cmd("open") }
             Item { width: 6 }

@@ -1,7 +1,8 @@
 // macOS: an empty unified toolbar makes the title bar as tall as a toolbar, with the traffic lights
 // centred in it; the QML header (Qt::ExpandedClientAreaHint) draws its buttons in that band. Where the
 // lights really are goes to the window's `lightsBand` (twice their centre's depth: the header's height)
-// and `lightsInset` (the zoom button's right edge), so the header fits them on any macOS.
+// `lightsInset` (the zoom button's right edge) and `lightsEdge` (the close button's left one, the header's
+// margin on the right too), so the header fits them on any macOS.
 #include <AppKit/AppKit.h>
 #include <QtCore/QVariant>
 #include <QtGui/QWindow>
@@ -24,5 +25,6 @@ void rv_unified_titlebar(QWindow *window) {
         const CGFloat depth = frame.isFlipped ? NSMidY(c) : NSHeight(frame.bounds) - NSMidY(c);
         window->setProperty("lightsBand", QVariant(qRound(2 * depth)));
         window->setProperty("lightsInset", QVariant(qRound(NSMaxX(z))));
+        window->setProperty("lightsEdge", QVariant(qRound(NSMinX(c))));
     });
 }

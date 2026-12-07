@@ -2555,6 +2555,8 @@ scale.track-temp trough highlight, scale.track-tint trough highlight { backgroun
 .mask-tool:checked { background-color: var(--accent-bg-color); color: var(--accent-fg-color); }
 .mask-more > button { padding: 8px 2px; border-radius: 9px; }
 .mask-ai { margin: 0 6px; padding: 10px; border-radius: 9px; background-color: alpha(currentColor, 0.07); }
+.ai-badge { padding: 0 4px; border-radius: 5px; font-size: 0.65em; font-weight: 800; color: var(--accent-color); background-color: alpha(var(--accent-bg-color), 0.2); }
+.mask-tool .ai-badge, .mask-more .ai-badge { margin: -4px 2px 0 0; }
 .mask-hint { opacity: 0.75; margin: 0 6px; }
 .mask-list { background: none; padding: 0; }
 .mask-list > row { margin: 1px 0; padding: 0 4px 0 8px; min-height: 36px; border-radius: 8px; }
@@ -5912,8 +5914,7 @@ impl SimpleComponent for App {
             }
             Msg::CropRatio(i) => {
                 let ratio = PRESETS.get(i).map_or(Ratio::Free, |p| p.1);
-                self.ui.crop.swap.set_sensitive(matches!(ratio, Ratio::Fixed(a, b) if a != b));
-                // Echo of a programmatic restore (Escape, reset): nothing to refit.
+                self.ui.crop.show_swap(ratio);
                 if ratio != self.ratio {
                     self.ratio = ratio;
                     self.fit_crop();
@@ -5984,14 +5985,12 @@ impl App {
         Some(crop::region(&crop::frame(self.crop), w, h))
     }
 
-    /// Crop state and its controls, state first so the controls' echoes
-    /// (CropRatio, CropAngle) find nothing to change.
+    /// Crop state and its controls.
     fn restore_crop(&mut self, crop: Crop, ratio: Ratio, row: u32) {
         // A sidecar's or a paste's crop, fitted into this photo.
         self.crop = self.size().map_or(crop, |(w, h)| crop::clamp(crop, w, h));
         self.ratio = ratio;
-        self.ui.crop.ratio.set_selected(row);
-        self.ui.crop.angle.adj.set_value(crop.angle as f64);
+        self.ui.crop.show(self.crop.angle, ratio, row);
     }
 
     /// Back to the uncropped photo, with every crop control in its default state.

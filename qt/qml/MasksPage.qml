@@ -48,6 +48,7 @@ ColumnLayout {
                     icon.name: modelData.icon
                     text: modelData.name
                     tip: modelData.tip
+                    ai: true
                     onClicked: pg.edit({ Arm: [modelData.key, "New"] })
                 }
             }
@@ -55,6 +56,7 @@ ColumnLayout {
                 id: more
                 icon.name: "rawvibes-ai"
                 text: Store.tr("More")
+                ai: true
                 tip: Store.tr("More things AI finds in the photo")
                 onClicked: concepts.popup(more, 0, more.height)
                 Menu {
@@ -65,6 +67,7 @@ ColumnLayout {
                             required property var modelData
                             text: modelData.name
                             icon.source: "qrc:/icons/" + modelData.icon + "-symbolic.svg"; icon.width: 16; icon.height: 16; icon.color: Theme.text
+                            AiBadge { anchors { right: parent.right; rightMargin: 10; verticalCenter: parent.verticalCenter } }
                             onTriggered: pg.edit({ Arm: [modelData.key, "New"] })
                         }
                     }
@@ -119,6 +122,7 @@ ColumnLayout {
                     readonly property var e: pg.f.list[index] || ({})
                     icon: e.icon || "rawvibes-masks"
                     label: e.name || ""
+                    ai: e.ai === true
                     current: pg.f.selected === index
                     dim: e.on === false
                     onPicked: pg.edit({ Select: index })

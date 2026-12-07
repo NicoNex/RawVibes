@@ -337,7 +337,7 @@ fn mode_name(m: Mode) -> String {
 }
 
 fn kind(k: Kind) -> Value {
-    json!({ "key": k, "name": kind_name(k), "tip": kind_tip(k), "icon": k.icon() })
+    json!({ "key": k, "name": kind_name(k), "tip": kind_tip(k), "icon": k.icon(), "ai": k.is_ai() })
 }
 
 /// What the AI masks are up to, with the download's progress, or whether there is one to start.
@@ -386,7 +386,8 @@ fn masks(app: &App) -> Value {
     });
     json!({
         "list": list.iter().enumerate().map(|(i, f)| {
-            json!({ "name": name(i, f), "icon": f.parts[0].shape.kind().icon(), "on": f.on })
+            let kind = f.parts[0].shape.kind();
+            json!({ "name": name(i, f), "icon": kind.icon(), "ai": kind.is_ai(), "on": f.on })
         }).collect::<Vec<_>>(),
         "selected": e.mask,
         "name": e.mask.and_then(|i| Some(name(i, list.get(i)?))),
@@ -395,6 +396,7 @@ fn masks(app: &App) -> Value {
         "parts": selected.map(|f| f.parts.iter().map(|p| json!({
             "name": kind_name(p.shape.kind()),
             "icon": p.shape.kind().icon(),
+            "ai": p.shape.kind().is_ai(),
             "modeName": mode_name(p.mode),
             "modeIcon": p.mode.icon(),
             "modeNext": p.mode.next(),

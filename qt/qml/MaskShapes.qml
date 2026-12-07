@@ -21,6 +21,7 @@ Section {
                 readonly property var e: mask.page.f.parts[index] || ({})
                 icon: e.icon || "rawvibes-masks"
                 label: e.name || ""
+                ai: e.ai === true
                 current: mask.page.f.part === index
                 onPicked: mask.page.edit({ Part: index })
                 // The first shape starts the mask; each after it says how it combines, and can go.
@@ -59,9 +60,11 @@ Section {
                     Repeater {
                         model: mask.page.kinds.concat(mask.page.concepts)
                         MenuItem {
+                            id: shape
                             required property var modelData
                             text: modelData.name
                             icon.source: "qrc:/icons/" + modelData.icon + "-symbolic.svg"; icon.width: 16; icon.height: 16; icon.color: Theme.text
+                            AiBadge { visible: shape.modelData.ai; anchors { right: parent.right; rightMargin: 10; verticalCenter: parent.verticalCenter } }
                             onTriggered: mask.page.edit({ Arm: [modelData.key, { Part: combine.modelData.key }] })
                         }
                     }

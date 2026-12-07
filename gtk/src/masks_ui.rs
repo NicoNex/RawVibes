@@ -168,13 +168,21 @@ fn icon_toggle(icon: &str, tip: &str, active: bool) -> gtk::ToggleButton {
     b
 }
 
-/// A list row's content: an icon and a name, with room for buttons after them.
-fn row_box(icon: &str, label: &str) -> gtk::Box {
+/// Marks what AI finds.
+fn ai_badge() -> gtk::Label {
+    gtk::Label::builder().label(gettext("AI")).css_classes(["ai-badge"]).valign(gtk::Align::Center).build()
+}
+
+/// A list row's content: a shape's icon and a name, with room for buttons after them.
+fn row_box(kind: Kind, label: &str) -> gtk::Box {
     let b = gtk::Box::builder().spacing(8).css_classes(["mask-row"]).build();
-    b.append(&gtk::Image::from_icon_name(icon));
+    b.append(&gtk::Image::from_icon_name(&kind_icon(kind)));
     let l = gtk::Label::builder().label(label).xalign(0.0).hexpand(true).build();
     l.set_ellipsize(gtk::pango::EllipsizeMode::End);
     b.append(&l);
+    if kind.is_ai() {
+        b.append(&ai_badge());
+    }
     b
 }
 
@@ -190,7 +198,7 @@ fn kinds_menu(kinds: &[Kind], target: Target, send: &(impl Fn(Edit) + Clone + 's
         .build();
     let pop = gtk::Popover::builder().child(&scroll).css_classes(["menu"]).build();
     for &k in kinds {
-        let b = gtk::Button::builder().child(&row_box(&kind_icon(k), &kind_name(k))).css_classes(["flat"]).build();
+        let b = gtk::Button::builder().child(&row_box(k, &kind_name(k))).css_classes(["flat"]).build();
         let (send, pop) = (send.clone(), pop.downgrade());
         b.connect_clicked(move |_| {
             if let Some(p) = pop.upgrade() {
@@ -281,13 +289,21 @@ impl MasksUi {
             content.append(&label);
             content
         };
+        let ai_tool = |icon: &str, name: &str| {
+            let badge = ai_badge();
+            badge.set_halign(gtk::Align::End);
+            badge.set_valign(gtk::Align::Start);
+            let o = gtk::Overlay::builder().child(&tool(icon, name)).build();
+            o.add_overlay(&badge);
+            o
+        };
         // What AI finds, the most asked for at hand.
         let ai_row = gtk::Box::builder().homogeneous(true).spacing(4).css_classes(["slider-row"]).build();
         let (main, more) = Concept::ALL.split_at(Concept::MAIN);
         for &c in main {
             let k = Kind::Ai(c);
             let b = gtk::Button::builder()
-                .child(&tool(&kind_icon(k), &kind_name(k)))
+                .child(&ai_tool(&kind_icon(k), &kind_name(k)))
                 .tooltip_text(kind_tip(k))
                 .css_classes(["mask-tool"])
                 .build();
@@ -298,7 +314,7 @@ impl MasksUi {
         }
         let more: Vec<_> = more.iter().map(|c| Kind::Ai(*c)).collect();
         let more_button = gtk::MenuButton::builder()
-            .child(&tool("rawvibes-ai-symbolic", &gettext("More")))
+            .child(&ai_tool("rawvibes-ai-symbolic", &gettext("More")))
             .popover(&kinds_menu(&more, Target::New, &send))
             .tooltip_text(gettext("More things AI finds in the photo"))
             .css_classes(["mask-more"])
@@ -720,7 +736,7 @@ impl MasksUi {
         }
         self.list.remove_all();
         for (i, f) in masks.iter().enumerate() {
-            let b = row_box(&kind_icon(f.parts[0].shape.kind()), &name(masks, i));
+            let b = row_box(f.parts[0].shape.kind(), &name(masks, i));
             if !f.on {
                 b.add_css_class("bypassed");
             }
@@ -754,7 +770,7 @@ impl MasksUi {
         }
         self.parts.remove_all();
         for (i, p) in f.parts.iter().enumerate() {
-            let b = row_box(&kind_icon(p.shape.kind()), &kind_name(p.shape.kind()));
+            let b = row_box(p.shape.kind(), &kind_name(p.shape.kind()));
             let invert = icon_toggle("rawvibes-invert-symbolic", &gettext("Invert"), p.invert);
             let s = self.sender.clone();
             invert.connect_toggled(move |t| s.input(Msg::Mask(MaskMsg::Edit(Edit::PartInvert(i, t.is_active())))));

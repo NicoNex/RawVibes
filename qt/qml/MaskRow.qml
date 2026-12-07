@@ -11,6 +11,7 @@ Rectangle {
     property string label
     property bool current: false
     property bool dim: false
+    property bool ai: false
     property alias before: lead.data
     default property alias buttons: trail.data
     readonly property alias hovered: over.hovered
@@ -33,6 +34,7 @@ Rectangle {
         Row { id: lead; visible: children.length > 0 }
         IconImage { source: "qrc:/icons/" + row.icon + "-symbolic.svg"; sourceSize: Qt.size(16, 16); color: row.current ? Theme.accent : Theme.dim; opacity: row.dim ? 0.45 : 1 }
         Label { text: row.label; color: Theme.text; opacity: row.dim ? 0.45 : 1; elide: Text.ElideRight; Layout.fillWidth: true; font.pixelSize: Theme.body }
+        AiBadge { visible: row.ai; opacity: row.dim ? 0.45 : 1 }
         Row { id: trail; spacing: 0 }
     }
     activeFocusOnTab: true

@@ -301,6 +301,10 @@ impl Kind {
         }
     }
 
+    pub fn is_ai(self) -> bool {
+        matches!(self, Kind::Ai(_))
+    }
+
     /// Placed by pressing on the photo, not at once.
     fn is_placed(self) -> bool {
         matches!(self, Kind::Linear | Kind::Radial | Kind::Color)

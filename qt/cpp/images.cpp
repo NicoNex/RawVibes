@@ -1,5 +1,10 @@
 #include "images.h"
 #include "hdrwindow.h"
+#include <QtCore/QCoreApplication>
+#include <QtCore/QPointer>
+#include <QtCore/QTimer>
+#include <QtCore/QUrl>
+#include <QtGui/QFileOpenEvent>
 #include <QtQml/qqml.h>
 
 // Never freed: a Rust worker can still hand over a frame while the process exits, after statics are destroyed.
@@ -44,7 +49,37 @@ void rv_shrink(rust::Str key) {
     if (f != frames.end() && f->width() > 2) *f = f->scaledToWidth(f->width() / 3, Qt::SmoothTransformation);
 }
 
+// macOS hands the files opened from the Finder to the application as events, one each, not as arguments:
+// those chosen together go to the window together, once there is one.
+class RvOpener : public QObject {
+public:
+    using QObject::QObject;
+    QPointer<QObject> window;
+    void wait() { QTimer::singleShot(150, this, [this] { flush(); }); }
+    bool eventFilter(QObject *o, QEvent *e) override {
+        if (e->type() != QEvent::FileOpen) return QObject::eventFilter(o, e);
+        const QString file = static_cast<QFileOpenEvent *>(e)->url().toLocalFile();
+        if (!file.isEmpty()) files << file;
+        wait();
+        return true;
+    }
+
+private:
+    QStringList files;
+    void flush() {
+        if (!window || files.isEmpty()) return;
+        QMetaObject::invokeMethod(window, "openFiles", Q_ARG(QVariant, QVariant(files)));
+        files.clear();
+    }
+};
+
 void rv_install_images(QQmlApplicationEngine &engine) {
+    auto *opener = new RvOpener(&engine);
+    QCoreApplication::instance()->installEventFilter(opener);
+    QObject::connect(&engine, &QQmlApplicationEngine::objectCreated, opener, [opener](QObject *o) {
+        opener->window = o;
+        opener->wait();
+    });
     engine.addImageProvider(QStringLiteral("rv"), new RvImages);
     qmlRegisterType<RvHdrWindow>("RawVibes.Hdr", 1, 0, "HdrWindow");
 #ifdef Q_OS_MACOS

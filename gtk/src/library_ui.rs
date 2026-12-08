@@ -188,7 +188,7 @@ impl LibraryUi {
         let last = Cell::new((0, 0));
         let report = Rc::new(move |adj: &gtk::Adjustment| {
             let (n, upper) = (model.n_items() as f64, adj.upper().max(1.0));
-            let folders = model.iter::<glib::BoxedAnyObject>().flatten().take_while(|t| is_folder(t)).count();
+            let folders = model.iter::<glib::BoxedAnyObject>().flatten().take_while(is_folder).count();
             // A row more on either side.
             let at = |y: f64| ((y / upper * n).max(0.0) as usize).saturating_sub(folders);
             let row = adj.page_size() / 3.0;
@@ -343,7 +343,7 @@ impl LibraryUi {
                 gdk::Key::Right if one => act(Act::Step(1)),
                 gdk::Key::Escape | gdk::Key::BackSpace | gdk::Key::Return if one => act(Act::Preview(None)),
                 gdk::Key::space if one => act(Act::ToggleShown),
-                gdk::Key::space if g.focus_child().is_some() => {
+                gdk::Key::space if g.root().and_then(|r| r.focus()).is_some_and(|f| f.is_ancestor(&g)) => {
                     let cell = g.focus_child().and_then(|w| w.first_child());
                     let at = |t: &Rc<Tile>| {
                         t.seat.borrow().as_ref().is_some_and(|s| Some(s.0.upcast_ref()) == cell.as_ref())

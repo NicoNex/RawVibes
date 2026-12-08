@@ -196,6 +196,15 @@ stack as many as you want, each with its own intensity.
 
 <img src="docs/screenshots/chart.jpg" alt="RawVibes test chart with grey ramps, hue sweep and ColorChecker patches, a warm LUT applied on one half of a before/after split" width="100%">
 
+### Pick the photos
+
+RawVibes starts by asking for a folder and shows its photos, RAWs included, as
+thumbnails you can read. Show only the RAWs or only the JPEGs; sort by name, date,
+stars, type or size; go into subfolders. Click the photos to edit (`Shift` for a whole
+row of them), or double-click one to see it large and move through the folder with the
+arrow keys. *Edit* takes the selected ones to the editor, and `Ctrl+B` comes back for
+more. Photos opened from your file manager, one or several, go straight to the editor.
+
 ### Sort and sync a shoot
 
 - **Filmstrip** to move between photos, or a grid of all of them (`G`). Hide it
@@ -446,7 +455,9 @@ ONNX Runtime and DirectML into the installer.
 
 | Action | Shortcut |
 |---|---|
-| Open photo | `Ctrl+O` |
+| Open photo (choosing photos: open a folder) | `Ctrl+O` |
+| Back to choosing photos | `Ctrl+B` |
+| Edit the selected photos | `Ctrl+Enter` |
 | Undo / redo | `Ctrl+Z` / `Ctrl+Shift+Z` |
 | Copy / paste edits | `Ctrl+Shift+C` / `Ctrl+Shift+V` |
 | Stars / colour label | `0`–`5` / `6`–`9` |

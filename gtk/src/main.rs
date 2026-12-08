@@ -1474,7 +1474,10 @@ impl App {
                     return;
                 }
             }
-            LibraryMsg::Seen(from, to) => self.library_seen = (from, to),
+            LibraryMsg::Seen(from, to) => {
+                self.library_seen = (from, to);
+                return self.thumbs.want(self.library.needs(from, to));
+            }
             LibraryMsg::Show => {
                 self.save_now(); // the stars it shows
                 self.library.selected = self.roll.iter().map(|it| it.path.clone()).collect();
@@ -4802,12 +4805,8 @@ impl SimpleComponent for App {
         OPEN.with(|o| o.set(sender.input_sender().clone()).ok());
         model.ui.library.show(&mut model.library, &sender);
         let given: Vec<PathBuf> = std::env::args_os().skip(1).map(PathBuf::from).collect();
-        if given.iter().any(|p| p.is_file()) {
-            // Photos opened from a file manager: to the editor with them, where the last session left.
-            if !session.is_empty() {
-                sender.input(Msg::Library(LibraryMsg::Session));
-            }
-        } else if !given.iter().any(|p| p.is_dir()) {
+        // Those from a file manager come through the application (see `main`); with none, asks for a folder.
+        if !given.iter().any(|p| p.exists()) {
             let (s, asked) = (sender.clone(), Cell::new(false));
             model.ui.window.connect_map(move |_| {
                 if !asked.replace(true) {

@@ -2,19 +2,19 @@
 
 use std::cmp::Ordering;
 use std::collections::{HashSet, VecDeque};
-use std::io::Read;
+use std::io::{Read, Seek};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::UNIX_EPOCH;
 
 use image::metadata::Orientation;
-use image::{DynamicImage, ImageDecoder, ImageReader};
+use image::{DynamicImage, ImageDecoder, ImageReader, RgbImage};
 use rawler::rawsource::RawSource;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::develop::Develop;
-use crate::photo::{Decoded, is_photo, is_raw};
+use crate::photo::{Decoded, Photo, box_downscale, is_photo, is_raw};
 use crate::profiles::Profile;
 use crate::sidecar;
 
@@ -445,7 +445,11 @@ impl Library {
                 .into_iter()
                 .filter_map(|(i, big)| ask(i, big))
                 .collect(),
-            None => (from..to.min(self.len())).filter_map(|i| ask(i, false)).collect(),
+            None => {
+                // Then the next page or two, for scrolling to find them there.
+                let ahead = to.saturating_sub(from).min(60);
+                (from..(to + 2 * ahead).min(self.len())).filter_map(|i| ask(i, false)).collect()
+            }
         }
     }
 }
@@ -460,8 +464,9 @@ const KEEP: usize = 240;
 const KEEP_LARGE: usize = 5;
 /// Bytes of thumbnails kept on disk.
 const DISK: u64 = 1 << 30;
-/// Most RAWs have their preview in this much of their start.
-const HEAD: u64 = 4 << 20;
+/// Most RAWs have their preview in the first of these bytes of their start, or the next: a slow disk reads a few
+/// times as many photos a second as it would whole.
+const HEADS: [u64; 2] = [1 << 20, 4 << 20];
 
 #[derive(Debug)]
 pub struct Thumb {
@@ -496,7 +501,9 @@ impl Thumbs {
     pub fn new(done: impl Fn(Ask, Option<Thumb>) + Send + Sync + 'static) -> Self {
         let queue: Arc<(Mutex<Queue>, Condvar)> = Arc::default();
         let done = Arc::new(done);
-        for _ in 0..3 {
+        // Not all the cores: the window stays responsive.
+        let threads = std::thread::available_parallelism().map_or(2, |n| n.get() / 2).clamp(2, 8);
+        for _ in 0..threads {
             let (queue, done) = (queue.clone(), done.clone());
             std::thread::spawn(move || {
                 while let Some(ask) = next(&queue) {
@@ -578,14 +585,27 @@ fn thumb(path: &Path, id: &str, big: bool) -> Result<Thumb, String> {
         return Ok(rgba(img));
     }
     let max = if big { LARGE } else { SMALL };
-    let img = picture(path)?;
-    let img = if img.width().max(img.height()) > max { img.thumbnail(max, max) } else { img };
-    let img = DynamicImage::ImageRgb8(img.into_rgb8());
+    let img = DynamicImage::ImageRgb8(shrunk(picture(path)?.into_rgb8(), max));
     if let Some(f) = file {
         // A thumbnail not kept is only read again.
         let _ = keep(&img, &f);
     }
     Ok(rgba(img))
+}
+
+/// `img` fitting `max`, at once: `image`'s own takes as long as decoding the JPEG.
+fn shrunk(img: RgbImage, max: u32) -> RgbImage {
+    let (w, h) = img.dimensions();
+    if w.max(h) <= max {
+        return img;
+    }
+    let px: &[[u8; 3]] = bytemuck::cast_slice(img.as_raw());
+    bytes(&box_downscale(px, w, h, max, |p| [p[0] as f32 / 255.0, p[1] as f32 / 255.0, p[2] as f32 / 255.0, 1.0]))
+}
+
+fn bytes(p: &Photo) -> RgbImage {
+    let px = p.pixels.iter().flat_map(|p| [p[0], p[1], p[2]].map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8));
+    RgbImage::from_raw(p.width, p.height, px.collect()).expect("three bytes a pixel")
 }
 
 fn rgba(img: DynamicImage) -> Thumb {
@@ -612,18 +632,19 @@ fn picture(path: &Path) -> Result<DynamicImage, String> {
         img.apply_orientation(turn);
         return Ok(img);
     }
-    let mut head = Vec::new();
-    let read = std::fs::File::open(path).and_then(|f| f.take(HEAD).read_to_end(&mut head));
-    read.map_err(|e| e.to_string())?;
-    let head = RawSource::new_from_shared_vec(Arc::new(head)).with_path(path);
-    if let Some(img) = preview(&head).or_else(|| preview(&RawSource::new(path).ok()?)) {
+    let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
+    let head = |n: u64| {
+        let mut head = Vec::new();
+        (&file).rewind().ok()?;
+        (&file).take(n).read_to_end(&mut head).ok()?;
+        preview(&RawSource::new_from_shared_vec(Arc::new(head)).with_path(path))
+    };
+    if let Some(img) = HEADS.into_iter().find_map(head).or_else(|| preview(&RawSource::new(path).ok()?)) {
         return Ok(img);
     }
     // No JPEG in it: developed.
     let photo = Decoded::load_max(path, Some(SMALL))?.encode(Profile::Standard, &Develop::default());
-    let px = photo.pixels.iter().flat_map(|p| [p[0], p[1], p[2]].map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8));
-    let img = image::RgbImage::from_raw(photo.width, photo.height, px.collect()).ok_or("bad size")?;
-    Ok(DynamicImage::ImageRgb8(img))
+    Ok(DynamicImage::ImageRgb8(bytes(&photo)))
 }
 
 /// The JPEG in a RAW, upright; `None` also when `src` ends before it.
@@ -707,7 +728,7 @@ mod tests {
     #[test]
     fn picks_photos() {
         let mut l = library();
-        let mut act = |l: &mut Library, a| assert!(l.act(a).is_none());
+        let act = |l: &mut Library, a| assert!(l.act(a).is_none());
         act(&mut l, Act::Toggle(3));
         act(&mut l, Act::Range(1));
         assert_eq!(l.picked(), [false, true, true, true]);
@@ -728,7 +749,7 @@ mod tests {
     #[test]
     fn preview_follows_its_photo() {
         let mut l = library();
-        let mut act = |l: &mut Library, a| assert!(l.act(a).is_none());
+        let act = |l: &mut Library, a| assert!(l.act(a).is_none());
         act(&mut l, Act::Preview(Some(1)));
         act(&mut l, Act::Descending(true));
         assert_eq!(l.photo(l.preview.unwrap()).unwrap().name(), "b.RW2");

@@ -7,6 +7,9 @@ QtObject {
     readonly property var s: JSON.parse(Backend.state || "{}")
     // The LUT browser's cards: apart from `s`, which a slider tick publishes again.
     readonly property var gallery: JSON.parse(Backend.gallery || "[]")
+    // The library, and its photos.
+    readonly property var library: JSON.parse(Backend.library || "{}")
+    readonly property var libraryPhotos: JSON.parse(Backend.libraryPhotos || "[]")
     // The filmstrip's cards, and the positions of those the filter shows: hidden photos get no card.
     readonly property var roll: JSON.parse(Backend.roll || "[]")
     readonly property var rollShown: roll.map((c, i) => c.shown !== false ? i : -1).filter(i => i >= 0)

@@ -16,6 +16,7 @@ mod export_ui;
 mod filmstrip;
 mod lab_page;
 mod lens_ui;
+mod library_ui;
 mod masks_ui;
 mod meta_ui;
 mod presets_ui;
@@ -41,6 +42,7 @@ use crop_ui::CropUi;
 use export_ui::ExportUi;
 use filmstrip::{Filmstrip, ROLL_PX};
 use lab_page::{LabAdd, LabKind, LabLayer, LabUi, Layers, caption};
+use library_ui::{LibraryMsg, LibraryUi};
 use masks_ui::{MaskMsg, MasksUi};
 use meta_ui::{MetaField, MetaUi};
 use presets_ui::PresetsUi;
@@ -55,6 +57,7 @@ use rawvibes_core::grade::{
 };
 use rawvibes_core::grain::Film;
 use rawvibes_core::lab::{Blend, Layer, Source, Stack, oklch_to_srgb};
+use rawvibes_core::library::{Act, Library, Order, Thumbs};
 use rawvibes_core::lut::{self, Format, Lut3d, LutEntry, MAX_LIBRARY};
 use rawvibes_core::makernote::CameraLut;
 use rawvibes_core::masks::{self, BrushField, Edit};
@@ -96,6 +99,7 @@ enum Page {
 #[derive(Debug)]
 enum Msg {
     Open,
+    Library(LibraryMsg),
     Loaded(u64, PathBuf, Result<Decoded, String>),
     Develop(DevelopEdit),
     AsInCamera(CameraPart),
@@ -517,9 +521,16 @@ struct Ui {
     zoom: ZoomUi,
     crop: CropUi,
     masks: MasksUi,
+    /// The library or the editor.
+    screens: gtk::Stack,
+    library: LibraryUi,
 }
 
 struct App {
+    library: Library,
+    thumbs: Thumbs,
+    /// The photos the library's grid has in sight.
+    library_seen: (usize, usize),
     grade: Grade,
     band: usize,
     compare: bool,
@@ -1432,6 +1443,92 @@ impl App {
         }
         if let Some(i) = open {
             self.load_active(i, sender);
+        }
+    }
+
+    /// The filmstrip holds `paths` and nothing else.
+    fn set_roll(&mut self, paths: Vec<PathBuf>, sender: &ComponentSender<Self>) {
+        self.save_now();
+        let keep: std::collections::HashSet<&PathBuf> = paths.iter().collect();
+        let open = self.active.map(|i| self.roll[i].path.clone()).filter(|p| keep.contains(p));
+        let before = self.roll.len();
+        self.roll.retain(|it| keep.contains(&it.path));
+        self.active = open.as_ref().and_then(|p| self.roll.iter().position(|it| it.path == *p));
+        if self.roll.len() < before {
+            self.roll_changed();
+        }
+        self.add_to_roll(paths, open, sender);
+    }
+
+    fn on_library(&mut self, m: LibraryMsg, sender: &ComponentSender<Self>) {
+        match m {
+            LibraryMsg::Act(a) => self.library_act(a, sender),
+            LibraryMsg::Listed(l) => self.library.listed(l),
+            LibraryMsg::Thumb(ask, thumb) => {
+                if let Some((id, big)) = self.thumbs.keep(&ask) {
+                    self.ui.library.drop_thumb(&id, big);
+                }
+                self.ui.library.set_thumb(&ask, thumb);
+                // Only the photo shown large has more to show.
+                if self.library.preview.is_none() {
+                    return;
+                }
+            }
+            LibraryMsg::Seen(from, to) => self.library_seen = (from, to),
+            LibraryMsg::Show => {
+                self.save_now(); // the stars it shows
+                self.library.selected = self.roll.iter().map(|it| it.path.clone()).collect();
+                self.library.preview = None;
+                self.library.reveal.clone_from(&self.path);
+                // Where the photo being edited is from.
+                let dir = self.path.as_ref().and_then(|p| p.parent()).map(Path::to_owned);
+                match dir.filter(|d| Some(d) != self.library.dir.as_ref()) {
+                    Some(dir) => self.library_act(Act::Open(dir), sender),
+                    None => self.library_act(Act::Reload, sender),
+                }
+                self.ui.screens.set_visible_child_name("library");
+            }
+            LibraryMsg::Choose => {
+                let dialog = gtk::FileDialog::builder().title(gettext("Which folder?")).modal(true).build();
+                let dir = self.library.dir.clone().map(gio::File::for_path);
+                dialog.set_initial_folder(dir.or_else(|| start_in(settings::LIBRARY_FOLDER)).as_ref());
+                let s = sender.clone();
+                dialog.select_folder(Some(&self.ui.window), gio::Cancellable::NONE, move |r| {
+                    if let Some(p) = r.ok().and_then(|f| f.path()) {
+                        s.input(Msg::Library(LibraryMsg::Act(Act::Open(p))));
+                    }
+                });
+                return;
+            }
+            LibraryMsg::Edit => {
+                let paths = self.library.chosen();
+                if !paths.is_empty() {
+                    self.ui.screens.set_visible_child_name("editor");
+                    self.set_roll(paths, sender);
+                }
+                return;
+            }
+            LibraryMsg::Session => {
+                let last = settings::value(settings::LAST_PHOTO).map(PathBuf::from);
+                return sender.input(Msg::RollAddPaths(last_session(), last));
+            }
+        }
+        self.ui.library.show(&mut self.library, sender);
+        self.thumbs.want(self.library.needs(self.library_seen.0, self.library_seen.1));
+    }
+
+    fn library_act(&mut self, a: Act, sender: &ComponentSender<Self>) {
+        let (dir, order) = (self.library.dir.clone(), self.library.order);
+        if let Some(task) = self.library.act(a) {
+            let s = sender.input_sender().clone();
+            std::thread::spawn(move || task.run(|l| s.emit(Msg::Library(LibraryMsg::Listed(l)))));
+        }
+        // A failed save only forgets the choice.
+        if self.library.order != order {
+            let _ = settings::set_value(settings::LIBRARY_ORDER, &self.library.order.to_json());
+        }
+        if let Some(d) = self.library.dir.as_ref().filter(|d| Some(*d) != dir.as_ref()) {
+            let _ = settings::set_folder(settings::LIBRARY_FOLDER, d);
         }
     }
 
@@ -2625,6 +2722,19 @@ scale.track-film-sat trough highlight, scale.track-film-density trough highlight
 .filmstrip listview > row { padding: 0 4px; background: none; }
 .roll-grid gridview { padding: 60px 18px 18px; }
 .roll-grid gridview > child { padding: 6px; background: none; }
+.library, .library gridview { background: none; }
+.library { background-color: color-mix(in srgb, var(--view-bg-color) 55%, black); }
+.library gridview { padding: 12px; }
+.library gridview > child { padding: 4px; background: none; border-radius: 12px; }
+.library-tile { padding: 8px; border-radius: 12px; }
+.library-cell.picked .library-tile { box-shadow: inset 0 0 0 2px var(--accent-color);
+  background-color: color-mix(in srgb, var(--accent-bg-color) 22%, transparent); }
+.library-check { margin: 8px; padding: 5px; border-radius: 99px; opacity: 0; transition: opacity 120ms ease;
+  color: white; background-color: rgba(0, 0, 0, 0.55); }
+.library-cell:hover .library-check { opacity: 0.7; }
+.library-cell.picked .library-check { opacity: 1; background-color: var(--accent-bg-color); color: var(--accent-fg-color); }
+.library-bar { padding: 6px; border-radius: 12px; }
+.crumbs button { padding: 4px 8px; min-height: 24px; }
 .roll-card, .grid-card { padding: 4px; border-radius: 10px; }
 .roll-card picture, .grid-card picture { border-radius: 6px; }
 .roll-card.active, .grid-card.active { box-shadow: inset 0 0 0 2px var(--accent-color);
@@ -4065,6 +4175,13 @@ impl SimpleComponent for App {
         header.set_title_widget(Some(&title));
         section_tabs(&stack, &[&sidebar.pane, &lab.pane]);
 
+        let back = header_button(
+            "go-previous-symbolic",
+            &gettext("Back to the photos (Ctrl+B)"),
+            || Msg::Library(LibraryMsg::Show),
+            &sender,
+        );
+        header.pack_start(&back);
         let open = gtk::Button::builder()
             .icon_name("document-open-symbolic")
             .tooltip_text(gettext("Open Photo (Ctrl+O)"))
@@ -4202,7 +4319,12 @@ impl SimpleComponent for App {
         toolbar.set_content(Some(&stack));
         toolbar.add_bottom_bar(&switcher_bar);
         let toasts = adw::ToastOverlay::new();
-        toasts.set_child(Some(&toolbar));
+        let session = last_session();
+        let library_ui = LibraryUi::new(&sender, settings::folder(settings::LIBRARY_FOLDER), session.len());
+        let screens = gtk::Stack::builder().transition_type(gtk::StackTransitionType::SlideLeftRight).build();
+        screens.add_named(&library_ui.root, Some("library"));
+        screens.add_named(&toolbar, Some("editor"));
+        toasts.set_child(Some(&screens));
         window.set_content(Some(&toasts));
 
         // Narrow windows: overlay sidebars, switcher moves to the bottom bar.
@@ -4386,10 +4508,16 @@ impl SimpleComponent for App {
 
         let shortcuts = gtk::ShortcutController::new();
         shortcuts.set_scope(gtk::ShortcutScope::Managed);
+        let editor = toolbar.clone();
         let shortcut = |accel: &str, f: Box<dyn Fn() + 'static>| {
+            let editor = editor.clone();
             shortcuts.add_shortcut(gtk::Shortcut::new(
                 gtk::ShortcutTrigger::parse_string(accel),
                 Some(gtk::CallbackAction::new(move |_, _| {
+                    // The library has its own keys.
+                    if !editor.is_mapped() {
+                        return glib::Propagation::Proceed;
+                    }
                     f();
                     glib::Propagation::Stop
                 })),
@@ -4404,6 +4532,7 @@ impl SimpleComponent for App {
             ("<Control><Shift>c", || Msg::CopyEdits),
             ("<Control><Shift>v", || Msg::PasteEdits),
             ("F11", || Msg::Fullscreen),
+            ("<Control>b", || Msg::Library(LibraryMsg::Show)),
         ] {
             let snd = sender.clone();
             shortcut(accel, Box::new(move || snd.input(msg())));
@@ -4532,7 +4661,13 @@ impl SimpleComponent for App {
         });
         window.add_controller(drop);
 
-        let model = App {
+        let s = sender.input_sender().clone();
+        let thumbs = Thumbs::new(move |ask, thumb| s.emit(Msg::Library(LibraryMsg::Thumb(ask, thumb))));
+        let order = settings::value(settings::LIBRARY_ORDER).unwrap_or_default();
+        let mut model = App {
+            library: Library::new(Order::from_json(&order)),
+            thumbs,
+            library_seen: (0, 0),
             grade: Grade::default(),
             band: 0,
             compare: false,
@@ -4660,19 +4795,25 @@ impl SimpleComponent for App {
                 zoom,
                 crop: crop_ui,
                 masks: masks_ui,
+                screens,
+                library: library_ui,
             },
         };
         OPEN.with(|o| o.set(sender.input_sender().clone()).ok());
-        // Pick up where the last session left: its filmstrip and open photo (files since moved are skipped).
-        let roll: Vec<PathBuf> = settings::value(settings::ROLL)
-            .unwrap_or_default()
-            .lines()
-            .map(PathBuf::from)
-            .filter(|p| p.is_file())
-            .collect();
-        if !roll.is_empty() {
-            let last = settings::value(settings::LAST_PHOTO).map(PathBuf::from);
-            sender.input(Msg::RollAddPaths(roll, last));
+        model.ui.library.show(&mut model.library, &sender);
+        let given: Vec<PathBuf> = std::env::args_os().skip(1).map(PathBuf::from).collect();
+        if given.iter().any(|p| p.is_file()) {
+            // Photos opened from a file manager: to the editor with them, where the last session left.
+            if !session.is_empty() {
+                sender.input(Msg::Library(LibraryMsg::Session));
+            }
+        } else if !given.iter().any(|p| p.is_dir()) {
+            let (s, asked) = (sender.clone(), Cell::new(false));
+            model.ui.window.connect_map(move |_| {
+                if !asked.replace(true) {
+                    s.input(Msg::Library(LibraryMsg::Choose));
+                }
+            });
         }
         if let Some(dir) = settings::folder(settings::LUT_FOLDER) {
             sender.input(Msg::Folder(dir));
@@ -4698,7 +4839,17 @@ impl SimpleComponent for App {
                     }
                 });
             }
-            Msg::RollAddPaths(paths, open_at) => self.add_to_roll(paths, open_at, &sender),
+            Msg::Library(m) => self.on_library(m, &sender),
+            // A folder, dropped or opened from a file manager.
+            Msg::RollAddPaths(paths, _) if paths.iter().any(|p| p.is_dir()) => {
+                let dir = paths.into_iter().find(|p| p.is_dir()).expect("just seen");
+                self.ui.screens.set_visible_child_name("library");
+                self.on_library(LibraryMsg::Act(Act::Open(dir)), &sender);
+            }
+            Msg::RollAddPaths(paths, open_at) => {
+                self.ui.screens.set_visible_child_name("editor");
+                self.add_to_roll(paths, open_at, &sender);
+            }
             Msg::MergeHdr => {
                 let dialog = photo_dialog(&gettext("Merge Brackets to HDR"));
                 let s = sender.clone();
@@ -6354,6 +6505,7 @@ fn shortcuts_dialog() -> adw::ShortcutsDialog {
     let section = adw::ShortcutsSection::new(None);
     for (title, accel) in [
         (gettext("Open Photo"), "<Control>o"),
+        (gettext("Back to the photos"), "<Control>b"),
         (gettext("Undo"), "<Control>z"),
         (gettext("Redo"), "<Control><Shift>z"),
         (gettext("Copy edits"), "<Control><Shift>c"),
@@ -6393,6 +6545,21 @@ fn shortcuts_dialog() -> adw::ShortcutsDialog {
         (gettext("Reload LUTs"), "F5"),
         (gettext("Preferences"), "<Control>comma"),
         (gettext("Keyboard Shortcuts"), "<Control>question"),
+    ] {
+        section.add(adw::ShortcutsItem::new(&title, accel));
+    }
+    dialog.add(section);
+    let section = adw::ShortcutsSection::new(Some(&gettext("Choosing photos")));
+    for (title, accel) in [
+        (gettext("Open a folder"), "<Control>o"),
+        (gettext("Folder above"), "<Alt>Up"),
+        (gettext("Show the photo large"), "Return"),
+        (gettext("Previous and next photo"), "Left Right"),
+        (gettext("Select or unselect the photo"), "space"),
+        (gettext("Back to the grid"), "Escape"),
+        (gettext("Select all"), "<Control>a"),
+        (gettext("Edit the selected photos"), "<Control>Return"),
+        (gettext("Read the folder again"), "F5"),
     ] {
         section.add(adw::ShortcutsItem::new(&title, accel));
     }
@@ -6534,6 +6701,12 @@ fn free_path(dir: &std::path::Path, stem: &str, ext: &str, suffix: &str) -> Path
         .map(|n| dir.join(edit_name(&if n == 1 { stem.to_string() } else { format!("{stem}-{n}") }, ext, suffix)))
         .find(|p| !p.exists())
         .expect("unbounded")
+}
+
+/// The photos being edited when RawVibes was closed (files since moved are skipped).
+fn last_session() -> Vec<PathBuf> {
+    let roll = settings::value(settings::ROLL).unwrap_or_default();
+    roll.lines().map(PathBuf::from).filter(|p| p.is_file()).collect()
 }
 
 /// File dialog for photos and RAWs, starting where the last photo was opened.

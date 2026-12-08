@@ -18,6 +18,10 @@ fn file(name: &str) -> PathBuf {
 pub const ROLL: &str = "roll";
 pub const LAST_PHOTO: &str = "last-photo";
 
+/// The library's folder, and its filter and order (`rawvibes_core::library::Order`).
+pub const LIBRARY_FOLDER: &str = "library-folder";
+pub const LIBRARY_ORDER: &str = "library-order";
+
 /// "1": RAWs without edits open as in camera.
 pub const AS_IN_CAMERA: &str = "as-in-camera";
 

@@ -17,6 +17,7 @@ pub mod histmatch;
 pub mod lab;
 pub mod lens;
 pub mod lensdb;
+pub mod library;
 pub mod lut;
 pub mod makernote;
 pub mod masks;

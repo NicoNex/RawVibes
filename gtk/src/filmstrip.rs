@@ -12,7 +12,7 @@ use relm4::adw::prelude::*;
 use relm4::gtk::{gdk, gio, glib};
 use relm4::{ComponentSender, gtk};
 
-use crate::{App, Msg, vbox};
+use crate::{App, Msg, header_button, vbox};
 
 /// Longest side of strip photos, kept decoded so a profile change only re-encodes them.
 pub const ROLL_PX: u32 = 720;
@@ -428,6 +428,33 @@ fn grid_card(c: &Rc<Card>, sender: &ComponentSender<App>) -> (gtk::Widget, Seat)
 /// Stars line of a card; its colour label is a dot drawn by CSS.
 fn mark_label() -> gtk::Label {
     gtk::Label::builder().css_classes(["caption", "roll-mark"]).visible(false).build()
+}
+
+/// Five stars to click, each sending `msg` with its number; [`show_stars`] lights them.
+pub fn star_row(
+    sender: &ComponentSender<App>,
+    msg: impl Fn(u8) -> Msg + Clone + 'static,
+) -> (gtk::Box, Vec<gtk::Button>) {
+    let row = gtk::Box::default();
+    let stars = (1..=5u8).map(|n| {
+        let msg = msg.clone();
+        let b = header_button("non-starred-symbolic", &gettext!("{} stars ({})", n, n), move || msg(n), sender);
+        b.add_css_class("flat");
+        b.add_css_class("star");
+        row.append(&b);
+        b
+    });
+    let stars = stars.collect();
+    (row, stars)
+}
+
+pub fn show_stars(stars: &[gtk::Button], rating: u8) {
+    for (i, b) in stars.iter().enumerate() {
+        let icon = if i < rating as usize { "starred-symbolic" } else { "non-starred-symbolic" };
+        if b.icon_name().as_deref() != Some(icon) {
+            b.set_icon_name(icon);
+        }
+    }
 }
 
 #[cfg(test)]

@@ -167,6 +167,20 @@ impl Sidecar {
         std::fs::rename(&tmp, &path).map_err(|e| e.to_string())
     }
 
+    /// Gives `photo` stars, its edits left as they are.
+    pub fn rate(photo: &Path, rating: u8) -> Result<(), String> {
+        let sc = Self::load(photo)?;
+        if sc.is_none() && rating == 0 {
+            return Ok(());
+        }
+        Self { rating: rating.min(5), ..sc.unwrap_or_default() }.save(photo)
+    }
+
+    /// Holds no more than stars: the photo was rated in the library, never edited (the editor always writes a profile).
+    pub fn only_rated(&self) -> bool {
+        Self { rating: 0, ..self.clone() } == Self::default()
+    }
+
     pub fn to_json(&self) -> String {
         let file = File {
             format: FORMAT.into(),
@@ -292,6 +306,29 @@ mod tests {
         let s = sample();
         s.save(&photo).unwrap();
         assert_eq!(Sidecar::load(&photo).unwrap(), Some(s));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// Stars given in the library keep a photo's edits, and are no edit of their own.
+    #[test]
+    fn rating_keeps_the_edits() {
+        let dir = std::env::temp_dir().join(format!("rawvibes-rate-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (edited, new) = (dir.join("P1.RW2"), dir.join("P2.RW2"));
+        sample().save(&edited).unwrap();
+        Sidecar::rate(&edited, 2).unwrap();
+        let sc = Sidecar::load(&edited).unwrap().unwrap();
+        assert!(!sc.only_rated());
+        assert_eq!(sc, Sidecar { rating: 2, ..sample() });
+        Sidecar::rate(&new, 0).unwrap();
+        assert_eq!(Sidecar::load(&new).unwrap(), None);
+        Sidecar::rate(&new, 3).unwrap();
+        let sc = Sidecar::load(&new).unwrap().unwrap();
+        assert!(sc.only_rated() && sc.rating == 3);
+        // One that cannot be read is not written over.
+        std::fs::write(path_for(&new), "{").unwrap();
+        assert!(Sidecar::rate(&new, 1).is_err());
+        assert_eq!(std::fs::read_to_string(path_for(&new)).unwrap(), "{");
         std::fs::remove_dir_all(dir).unwrap();
     }
 

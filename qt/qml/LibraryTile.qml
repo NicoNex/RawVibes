@@ -11,11 +11,24 @@ Item {
     property bool folder: false
     property bool picked: false
     property bool current: false
-    signal clicked(bool shift)
+    // Picked or no longer; `range` for all up to it.
+    signal toggled(bool range)
     signal opened()
+    signal rated(int n)
+    signal rested()
     Accessible.role: Accessible.Button
     Accessible.name: (tile.entry.name || "") + (tile.picked ? ", " + Store.tr("Selected") : "")
-    Accessible.onPressAction: tile.clicked(false)
+    Accessible.onPressAction: tile.opened()
+    // A click shows the photo large; with Ctrl it picks it, with Shift all up to it. Under the stars and the circle,
+    // which take their own clicks (a TapHandler would take them too).
+    MouseArea {
+        anchors.fill: parent
+        onClicked: (e) => {
+            if (e.modifiers & Qt.ShiftModifier) tile.toggled(true)
+            else if (e.modifiers & Qt.ControlModifier) tile.toggled(false)
+            else tile.opened()
+        }
+    }
     Rectangle {
         anchors { fill: parent; margins: 4 }
         radius: Theme.radiusLarge
@@ -42,28 +55,28 @@ Item {
             horizontalAlignment: Text.AlignHCenter; elide: Text.ElideMiddle
             color: Theme.text; font.pixelSize: Theme.caption
         }
-        Label {
+        // Those of an unrated photo only under the pointer or the keys: a grid of empty stars is noise.
+        Loader {
             id: stars
-            anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 6 }
-            text: tile.entry.rating ? "★".repeat(tile.entry.rating) : " "
-            color: Theme.accent; font.pixelSize: Theme.small
+            anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 2 }
+            height: 22
+            active: !tile.folder && (tile.entry.rating > 0 || hover.hovered || tile.current)
+            sourceComponent: Stars {
+                starHeight: 22
+                focusable: false
+                rating: tile.entry.rating || 0
+                onRated: (n) => tile.rated(n)
+            }
         }
-        Rectangle {
-            visible: !tile.folder && (tile.picked || hover.hovered)
+        PickCircle {
+            visible: !tile.folder
             anchors { top: parent.top; right: parent.right; margins: 8 }
-            width: 24; height: 24; radius: 12
-            color: tile.picked ? Theme.accent : Qt.rgba(0, 0, 0, 0.55)
-            IconImage { anchors.centerIn: parent; source: "qrc:/icons/object-select-symbolic.svg"; sourceSize: Qt.size(14, 14); color: tile.picked ? Theme.accentInk : Theme.text }
+            picked: tile.picked
+            onClicked: tile.toggled(false)
         }
     }
     HoverHandler { id: hover }
     ToolTip.visible: hover.hovered && caption.truncated; ToolTip.text: tile.entry.name || ""; ToolTip.delay: 700
-    TapHandler {
-        // A click picks, with Shift all up to it; two show the photo large (picked and unpicked on the way).
-        acceptedModifiers: Qt.NoModifier
-        onTapped: tile.clicked(false)
-        onDoubleTapped: tile.opened()
-    }
-    TapHandler { acceptedModifiers: Qt.ControlModifier; onTapped: tile.clicked(false) }
-    TapHandler { acceptedModifiers: Qt.ShiftModifier; onTapped: tile.clicked(true) }
+    // Rested on, its large copy is read ahead of the click.
+    Timer { interval: 150; running: hover.hovered && !tile.folder; onTriggered: tile.rested() }
 }

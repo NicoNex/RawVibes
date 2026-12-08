@@ -13,7 +13,7 @@ Rectangle {
     readonly property int margin: 24
     readonly property real dpr: Screen.devicePixelRatio
     color: photoCanvas.s.prefs && photoCanvas.s.prefs.background === "black" ? "#000000"
-         : photoCanvas.s.prefs && photoCanvas.s.prefs.background === "white" ? "#f4f4f4" : Theme.canvas
+         : photoCanvas.s.prefs && photoCanvas.s.prefs.background === "white" ? "#ffffff" : Theme.canvas
     clip: true
 
     // The picture area in device pixels: what the GPU renders the view to.

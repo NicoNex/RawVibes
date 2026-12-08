@@ -272,6 +272,7 @@ pub fn command(name: &str, a: &Value) -> Option<Msg> {
         "pasteEditsAll" => Msg::PasteEditsAll,
         // Dropped files, as Open would add them.
         "library" => Msg::Library(LibraryMsg::Act(typed(a, "act")?)),
+        "libraryRate" => Msg::Library(LibraryMsg::Rate(u(a, "at"), u(a, "n") as u8, b(a, "toggle"))),
         "librarySeen" => Msg::Library(LibraryMsg::Seen(u(a, "from"), u(a, "to"))),
         "libraryShow" => Msg::Library(LibraryMsg::Show),
         "libraryChoose" => Msg::Library(LibraryMsg::Choose),

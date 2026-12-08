@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: RawVibes\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-08 01:59+0100\n"
+"POT-Creation-Date: 2026-12-08 11:58+0100\n"
 "PO-Revision-Date: 2026-10-21 19:30+0200\n"
 "Last-Translator: Nicolò Santamaria\n"
 "Language-Team: Italian\n"
@@ -16,7 +16,7 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
-#: gtk/src/crop_ui.rs:60 gtk/src/main.rs:6535 qt/qml/Main.qml:375
+#: gtk/src/crop_ui.rs:60 gtk/src/main.rs:6557 qt/qml/Main.qml:378
 #: qt/qml/PhotoPage.qml:198
 msgid "Edit crop"
 msgstr "Modifica ritaglio"
@@ -102,7 +102,7 @@ msgstr "Qualità"
 msgid "HDR headroom"
 msgstr "Headroom HDR"
 
-#: gtk/src/export_ui.rs:62 gtk/src/library_ui.rs:107 gtk/src/main.rs:3699
+#: gtk/src/export_ui.rs:62 gtk/src/library_ui.rs:126 gtk/src/main.rs:3730
 #: gtk/src/masks_ui.rs:466 qt/src/view.rs:101 qt/qml/ExportDialog.qml:46
 #: qt/qml/MaskShapes.qml:93 qt/qml/PhotoPage.qml:278
 msgid "Size"
@@ -125,7 +125,7 @@ msgstr "Ritaglio a piena risoluzione, con tutte le modifiche, in sRGB."
 msgid "Export…"
 msgstr "Esporta…"
 
-#: gtk/src/export_ui.rs:105 gtk/src/main.rs:5679 qt/qml/ExportDialog.qml:13
+#: gtk/src/export_ui.rs:105 gtk/src/main.rs:5701 qt/qml/ExportDialog.qml:13
 msgid "Export Photo"
 msgstr "Esporta foto"
 
@@ -160,7 +160,7 @@ msgstr "Salvataggio…"
 msgid "No label"
 msgstr "Nessuna etichetta"
 
-#: gtk/src/filmstrip.rs:95 gtk/src/main.rs:3165 gtk/src/main.rs:3583
+#: gtk/src/filmstrip.rs:95 gtk/src/main.rs:3196 gtk/src/main.rs:3614
 #: qt/src/view.rs:637 qt/qml/GradeTools.qml:48 qt/qml/Mixer.qml:11
 msgid "Red"
 msgstr "Rosso"
@@ -169,12 +169,12 @@ msgstr "Rosso"
 msgid "Yellow"
 msgstr "Giallo"
 
-#: gtk/src/filmstrip.rs:97 gtk/src/main.rs:3165 gtk/src/main.rs:3584
+#: gtk/src/filmstrip.rs:97 gtk/src/main.rs:3196 gtk/src/main.rs:3615
 #: qt/src/view.rs:639 qt/qml/GradeTools.qml:48 qt/qml/Mixer.qml:11
 msgid "Green"
 msgstr "Verde"
 
-#: gtk/src/filmstrip.rs:98 gtk/src/main.rs:3165 gtk/src/main.rs:3585
+#: gtk/src/filmstrip.rs:98 gtk/src/main.rs:3196 gtk/src/main.rs:3616
 #: qt/src/view.rs:640 qt/qml/GradeTools.qml:48 qt/qml/Mixer.qml:11
 msgid "Blue"
 msgstr "Blu"
@@ -203,7 +203,7 @@ msgstr "Mostra solo alcune foto: per stelle o etichetta colore"
 msgid "Filter photos"
 msgstr "Filtra le foto"
 
-#: gtk/src/filmstrip.rs:144 gtk/src/library_ui.rs:170 qt/qml/Library.qml:143
+#: gtk/src/filmstrip.rs:144 gtk/src/library_ui.rs:193 qt/qml/Library.qml:149
 msgid "Photos"
 msgstr "Foto"
 
@@ -219,6 +219,11 @@ msgstr "Rimuovi {}"
 #: gtk/src/filmstrip.rs:417 qt/qml/Filmstrip.qml:88
 msgid "Edit this photo"
 msgstr "Modifica questa foto"
+
+#: gtk/src/filmstrip.rs:441
+#, rust-format
+msgid "{} stars ({})"
+msgstr "{} stelle ({})"
 
 #: gtk/src/lab_page.rs:58 qt/src/view.rs:521
 msgid "current grade"
@@ -386,7 +391,7 @@ msgstr "Sposta su"
 msgid "Move down"
 msgstr "Sposta giù"
 
-#: gtk/src/lab_page.rs:355 gtk/src/main.rs:3262 qt/qml/LayerRow.qml:42
+#: gtk/src/lab_page.rs:355 gtk/src/main.rs:3293 qt/qml/LayerRow.qml:42
 #: qt/qml/MatchPanel.qml:47 qt/qml/Presets.qml:47
 msgid "Remove"
 msgstr "Rimuovi"
@@ -455,161 +460,168 @@ msgstr "Lunghezza focale (mm)"
 msgid "Aperture (f/)"
 msgstr "Diaframma (f/)"
 
-#: gtk/src/library_ui.rs:94 qt/src/view.rs:88
+#: gtk/src/library_ui.rs:113 qt/src/view.rs:88
 msgid "RAW and JPEG"
 msgstr "RAW e JPEG"
 
-#: gtk/src/library_ui.rs:95 qt/src/view.rs:89
+#: gtk/src/library_ui.rs:114 qt/src/view.rs:89
 msgid "RAW only"
 msgstr "Solo RAW"
 
-#: gtk/src/library_ui.rs:96 qt/src/view.rs:90
+#: gtk/src/library_ui.rs:115 qt/src/view.rs:90
 msgid "JPEG only"
 msgstr "Solo JPEG"
 
-#: gtk/src/library_ui.rs:102 qt/src/view.rs:96
+#: gtk/src/library_ui.rs:121 qt/src/view.rs:96
 msgid "Name"
 msgstr "Nome"
 
-#: gtk/src/library_ui.rs:103 qt/src/view.rs:97
+#: gtk/src/library_ui.rs:122 qt/src/view.rs:97
 msgid "Date taken"
 msgstr "Data di scatto"
 
-#: gtk/src/library_ui.rs:104 qt/src/view.rs:98
+#: gtk/src/library_ui.rs:123 qt/src/view.rs:98
 msgid "Date modified"
 msgstr "Data di modifica"
 
-#: gtk/src/library_ui.rs:105 gtk/src/main.rs:6524 qt/src/view.rs:99
-#: qt/qml/Main.qml:363 qt/qml/Marks.qml:17
+#: gtk/src/library_ui.rs:124 gtk/src/library_ui.rs:692 gtk/src/main.rs:6546
+#: gtk/src/main.rs:6592 qt/src/view.rs:99 qt/qml/Main.qml:366
+#: qt/qml/Main.qml:406 qt/qml/Stars.qml:22
 msgid "Stars"
 msgstr "Stelle"
 
-#: gtk/src/library_ui.rs:106 qt/src/view.rs:100
+#: gtk/src/library_ui.rs:125 qt/src/view.rs:100
 msgid "Type"
 msgstr "Tipo"
 
-#: gtk/src/library_ui.rs:114 qt/src/view.rs:121
+#: gtk/src/library_ui.rs:133 qt/src/view.rs:121
 msgid "Edit"
 msgstr "Modifica"
 
-#: gtk/src/library_ui.rs:115 qt/src/view.rs:122
+#: gtk/src/library_ui.rs:134 qt/src/view.rs:122
 msgid "Edit 1 photo"
 msgstr "Modifica 1 foto"
 
-#: gtk/src/library_ui.rs:116 qt/src/view.rs:123
+#: gtk/src/library_ui.rs:135 qt/src/view.rs:123
 #, rust-format
 msgid "Edit {} photos"
 msgstr "Modifica {} foto"
 
-#: gtk/src/library_ui.rs:145 gtk/src/library_ui.rs:260 qt/qml/Library.qml:39
-#: qt/qml/Library.qml:118
+#: gtk/src/library_ui.rs:168 gtk/src/library_ui.rs:305 qt/qml/Library.qml:43
+#: qt/qml/Library.qml:122
 msgid "Open Folder…"
 msgstr "Apri cartella…"
 
-#: gtk/src/library_ui.rs:149 qt/src/view.rs:137
+#: gtk/src/library_ui.rs:172 qt/src/view.rs:137
 #, rust-format
 msgid "Open “{}”"
 msgstr "Apri «{}»"
 
-#: gtk/src/library_ui.rs:152 qt/src/view.rs:138
+#: gtk/src/library_ui.rs:175 qt/src/view.rs:138
 #, rust-format
 msgid "Last session: {} photos"
 msgstr "Ultima sessione: {} foto"
 
-#: gtk/src/library_ui.rs:157 gtk/src/main.rs:1503 qt/qml/Library.qml:116
+#: gtk/src/library_ui.rs:180 gtk/src/main.rs:1505 qt/qml/Library.qml:120
 msgid "Which folder?"
 msgstr "Quale cartella?"
 
-#: gtk/src/library_ui.rs:158 qt/qml/Library.qml:117
+#: gtk/src/library_ui.rs:181 qt/qml/Library.qml:121
 msgid "Choose a folder, then the photos in it to edit."
 msgstr "Scegli una cartella, poi le foto da modificare."
 
-#: gtk/src/library_ui.rs:215 qt/qml/Library.qml:191
+#: gtk/src/library_ui.rs:257 qt/qml/Library.qml:276
 msgid "Previous photo (Left)"
 msgstr "Foto precedente (Sinistra)"
 
-#: gtk/src/library_ui.rs:216 qt/qml/Library.qml:192
+#: gtk/src/library_ui.rs:258 qt/qml/Library.qml:277
 msgid "Next photo (Right)"
 msgstr "Foto successiva (Destra)"
 
-#: gtk/src/library_ui.rs:229 qt/qml/Library.qml:197
+#: gtk/src/library_ui.rs:271 qt/qml/Library.qml:282
 msgid "Grid"
 msgstr "Griglia"
 
-#: gtk/src/library_ui.rs:230 qt/qml/Library.qml:199
+#: gtk/src/library_ui.rs:272 gtk/src/library_ui.rs:313 qt/qml/Library.qml:40
+#: qt/qml/Library.qml:284
 msgid "Back to the grid (Esc)"
 msgstr "Torna alla griglia (Esc)"
 
-#: gtk/src/library_ui.rs:235 qt/qml/Library.qml:209
+#: gtk/src/library_ui.rs:277 qt/qml/Library.qml:294
 msgid "Select this photo (Space)"
 msgstr "Seleziona questa foto (Spazio)"
 
-#: gtk/src/library_ui.rs:262 qt/qml/Library.qml:42
+#: gtk/src/library_ui.rs:307 qt/qml/Library.qml:46
 msgid "Open another folder (Ctrl+O)"
 msgstr "Apri un'altra cartella (Ctrl+O)"
 
-#: gtk/src/library_ui.rs:267 qt/qml/Library.qml:45
+#: gtk/src/library_ui.rs:319 qt/qml/Library.qml:49
 msgid "Folder above (Alt+Up)"
 msgstr "Cartella superiore (Alt+Su)"
 
-#: gtk/src/library_ui.rs:273 qt/qml/Library.qml:72
+#: gtk/src/library_ui.rs:325 qt/qml/Library.qml:76
 msgid "Edit the selected photos (Ctrl+Enter)"
 msgstr "Modifica le foto selezionate (Ctrl+Invio)"
 
-#: gtk/src/library_ui.rs:288 qt/qml/Library.qml:87
+#: gtk/src/library_ui.rs:340 qt/qml/Library.qml:91
 msgid "Show"
 msgstr "Mostra"
 
-#: gtk/src/library_ui.rs:291 qt/qml/Library.qml:94
+#: gtk/src/library_ui.rs:343 qt/qml/Library.qml:98
 msgid "Sort by"
 msgstr "Ordina per"
 
-#: gtk/src/library_ui.rs:306 gtk/src/main.rs:6571 qt/qml/Library.qml:105
-#: qt/qml/Main.qml:404
+#: gtk/src/library_ui.rs:358 gtk/src/main.rs:6595 qt/qml/Library.qml:109
+#: qt/qml/Main.qml:409
 msgid "Select all"
 msgstr "Seleziona tutto"
 
-#: gtk/src/library_ui.rs:307 qt/qml/Library.qml:105
+#: gtk/src/library_ui.rs:359 qt/qml/Library.qml:109
 msgid "Select all the photos shown (Ctrl+A)"
 msgstr "Seleziona tutte le foto mostrate (Ctrl+A)"
 
-#: gtk/src/library_ui.rs:312 qt/qml/Library.qml:106
+#: gtk/src/library_ui.rs:364 qt/qml/Library.qml:110
 msgid "Select none"
 msgstr "Deseleziona tutto"
 
-#: gtk/src/library_ui.rs:402 qt/qml/Library.qml:100
+#: gtk/src/library_ui.rs:469 qt/qml/Library.qml:104
 msgid "Descending"
 msgstr "Decrescente"
 
-#: gtk/src/library_ui.rs:402 qt/qml/Library.qml:100
+#: gtk/src/library_ui.rs:469 qt/qml/Library.qml:104
 msgid "Ascending"
 msgstr "Crescente"
 
-#: gtk/src/library_ui.rs:415 qt/qml/Library.qml:207 qt/qml/LibraryTile.qml:17
+#: gtk/src/library_ui.rs:488 qt/qml/Library.qml:292 qt/qml/LibraryTile.qml:20
 msgid "Selected"
 msgstr "Selezionata"
 
-#: gtk/src/library_ui.rs:417 qt/qml/Library.qml:207
+#: gtk/src/library_ui.rs:490 qt/qml/Library.qml:292
 msgid "Select"
 msgstr "Seleziona"
 
-#: gtk/src/library_ui.rs:427 qt/src/view.rs:126
+#: gtk/src/library_ui.rs:500 qt/src/view.rs:126
 #, rust-format
 msgid "{} photos"
 msgstr "{} foto"
 
-#: gtk/src/library_ui.rs:428 qt/src/view.rs:127
+#: gtk/src/library_ui.rs:501 qt/src/view.rs:127
 #, rust-format
 msgid "{} photos, {} selected"
 msgstr "{} foto, {} selezionate"
 
-#: gtk/src/library_ui.rs:438 qt/qml/Library.qml:126
+#: gtk/src/library_ui.rs:514 qt/qml/Library.qml:130
 msgid "Cannot read this folder"
 msgstr "Impossibile leggere questa cartella"
 
-#: gtk/src/library_ui.rs:441 qt/qml/Library.qml:126
+#: gtk/src/library_ui.rs:517 qt/qml/Library.qml:130
 msgid "No photos here"
 msgstr "Nessuna foto qui"
+
+#: gtk/src/library_ui.rs:748 gtk/src/main.rs:6591 qt/qml/Main.qml:405
+#: qt/qml/PickCircle.qml:14
+msgid "Select or unselect the photo"
+msgstr "Seleziona o deseleziona la foto"
 
 #: gtk/src/main.rs:421 qt/src/view.rs:65
 msgid "Automatic"
@@ -631,119 +643,124 @@ msgstr "Migliore"
 msgid "GPU unavailable"
 msgstr "GPU non disponibile"
 
-#: gtk/src/main.rs:729 gtk/src/main.rs:6531 qt/qml/Main.qml:371
+#: gtk/src/main.rs:729 gtk/src/main.rs:6553 qt/qml/Main.qml:374
 msgid "Test chart"
 msgstr "Test chart"
 
-#: gtk/src/main.rs:757 qt/qml/Main.qml:177
+#: gtk/src/main.rs:757 qt/qml/Main.qml:176
 msgid "Export the LUT Lab result · 33³ .cube (Ctrl+E)"
 msgstr "Esporta il risultato di LUT Lab · .cube 33³ (Ctrl+E)"
 
-#: gtk/src/main.rs:759 gtk/src/main.rs:4278 qt/qml/Main.qml:177
+#: gtk/src/main.rs:759 gtk/src/main.rs:4299 qt/qml/Main.qml:176
 msgid "Export the edited photo (Ctrl+E)"
 msgstr "Esporta la foto modificata (Ctrl+E)"
 
-#: gtk/src/main.rs:761 qt/qml/Main.qml:186
+#: gtk/src/main.rs:761 qt/qml/Main.qml:185
 msgid "LUT formats"
 msgstr "Formati LUT"
 
-#: gtk/src/main.rs:761 gtk/src/main.rs:4279 qt/qml/Main.qml:186
+#: gtk/src/main.rs:761 gtk/src/main.rs:4300 qt/qml/Main.qml:185
 msgid "Photo and LUT formats"
 msgstr "Formati foto e LUT"
 
-#: gtk/src/main.rs:962 qt/qml/Marks.qml:31
+#: gtk/src/main.rs:960 qt/qml/Marks.qml:18
 #, rust-format
 msgid "Colour label: {}"
 msgstr "Etichetta colore: {}"
 
-#: gtk/src/main.rs:992 gtk/src/main.rs:6376 qt/src/app/flows.rs:229
-#: qt/src/app/flows.rs:1543
+#: gtk/src/main.rs:990 gtk/src/main.rs:6398 qt/src/app/flows.rs:229
+#: qt/src/app/flows.rs:1542
 msgid "Export stopped"
 msgstr "Esportazione fermata"
 
-#: gtk/src/main.rs:1016 qt/src/app/flows.rs:253
+#: gtk/src/main.rs:1014 qt/src/app/flows.rs:253
 #, rust-format
 msgid "{} photos exported to {}"
 msgstr "{} foto esportate in {}"
 
-#: gtk/src/main.rs:1018 qt/src/app/flows.rs:255
+#: gtk/src/main.rs:1016 qt/src/app/flows.rs:255
 #, rust-format
 msgid "{} photos exported, {} failed: {}"
 msgstr "{} foto esportate, {} non riuscite: {}"
 
-#: gtk/src/main.rs:1025 qt/src/app/flows.rs:262
+#: gtk/src/main.rs:1023 qt/src/app/flows.rs:262
 #, rust-format
 msgid "Photo {} of {}"
 msgstr "Foto {} di {}"
 
-#: gtk/src/main.rs:1031 qt/src/app/flows.rs:269
+#: gtk/src/main.rs:1029 qt/src/app/flows.rs:269
 #, rust-format
 msgid "{}: no longer in the filmstrip"
 msgstr "{}: non è più nella pellicola"
 
-#: gtk/src/main.rs:1050 qt/src/app/flows.rs:294
+#: gtk/src/main.rs:1048 qt/src/app/flows.rs:294
 #, rust-format
 msgid "{}: cannot export"
 msgstr "{}: impossibile esportare"
 
-#: gtk/src/main.rs:1165 qt/src/app/flows.rs:391
+#: gtk/src/main.rs:1163 qt/src/app/flows.rs:391
 msgid ""
 "Title, keywords and rights are too long for a JPEG: exported without them"
 msgstr ""
 "Titolo, parole chiave e diritti sono troppo lunghi per un JPEG: esportata "
 "senza"
 
-#: gtk/src/main.rs:1216 qt/src/app/flows.rs:471
+#: gtk/src/main.rs:1214 qt/src/app/flows.rs:471
 #, rust-format
 msgid "Cannot save the edits next to the photo: {}"
 msgstr "Impossibile salvare le modifiche accanto alla foto: {}"
 
-#: gtk/src/main.rs:1417 qt/src/app/flows.rs:658
+#: gtk/src/main.rs:1415 qt/src/app/flows.rs:658
 #, rust-format
 msgid "{} files skipped: not JPEG, TIFF, PNG or camera RAW"
 msgstr "{} file ignorati: non sono JPEG, TIFF, PNG o RAW"
 
-#: gtk/src/main.rs:1558
+#: gtk/src/main.rs:1533 qt/src/app/library.rs:92
+#, rust-format
+msgid "Cannot save the stars next to the photo: {}"
+msgstr "Impossibile salvare le stelle accanto alla foto: {}"
+
+#: gtk/src/main.rs:1577
 msgid "Loading…"
 msgstr "Caricamento…"
 
-#: gtk/src/main.rs:1598 qt/src/app/flows.rs:802
+#: gtk/src/main.rs:1617 qt/src/app/flows.rs:801
 msgid "Matched by a preset"
 msgstr "Abbinamento da un preset"
 
-#: gtk/src/main.rs:1682 gtk/src/main.rs:6520 qt/src/app.rs:1038
-#: qt/qml/Main.qml:359
+#: gtk/src/main.rs:1701 gtk/src/main.rs:6542 qt/src/app.rs:1038
+#: qt/qml/Main.qml:362
 msgid "Undo"
 msgstr "Annulla"
 
-#: gtk/src/main.rs:1902 gtk/src/main.rs:3113 qt/qml/PhotoPage.qml:30
+#: gtk/src/main.rs:1921 gtk/src/main.rs:3144 qt/qml/PhotoPage.qml:30
 msgid "RAW development: open a RAW file to use it"
 msgstr "Sviluppo RAW: apri un file RAW per usarlo"
 
-#: gtk/src/main.rs:2246 qt/src/view.rs:678
+#: gtk/src/main.rs:2265 qt/src/view.rs:678
 msgid "All"
 msgstr "Tutti"
 
-#: gtk/src/main.rs:2247 qt/src/view.rs:679
+#: gtk/src/main.rs:2266 qt/src/view.rs:679
 msgid "Essential"
 msgstr "Essenziali"
 
-#: gtk/src/main.rs:2248 qt/src/view.rs:680
+#: gtk/src/main.rs:2267 qt/src/view.rs:680
 msgid "Copyright only"
 msgstr "Solo copyright"
 
-#: gtk/src/main.rs:2249 gtk/src/meta_ui.rs:165 qt/src/view.rs:681
+#: gtk/src/main.rs:2268 gtk/src/meta_ui.rs:165 qt/src/view.rs:681
 #: qt/src/view.rs:744
 msgid "None"
 msgstr "Nessuno"
 
-#: gtk/src/main.rs:2256 qt/src/view.rs:687
+#: gtk/src/main.rs:2275 qt/src/view.rs:687
 msgid "Everything the camera recorded, location and serial numbers included"
 msgstr ""
 "Tutto ciò che la fotocamera ha registrato, posizione e numeri di serie "
 "compresi"
 
-#: gtk/src/main.rs:2258 qt/src/view.rs:688
+#: gtk/src/main.rs:2277 qt/src/view.rs:688
 msgid ""
 "Camera, exposure, date, rights and description; no location, no serial "
 "numbers"
@@ -751,28 +768,28 @@ msgstr ""
 "Fotocamera, esposizione, data, diritti e descrizione; niente posizione né "
 "numeri di serie"
 
-#: gtk/src/main.rs:2260 qt/src/view.rs:689
+#: gtk/src/main.rs:2279 qt/src/view.rs:689
 msgid "Only the creator, copyright and contact"
 msgstr "Solo autore, copyright e contatti"
 
-#: gtk/src/main.rs:2261 qt/src/view.rs:690
+#: gtk/src/main.rs:2280 qt/src/view.rs:690
 msgid "No metadata at all"
 msgstr "Nessun metadato"
 
-#: gtk/src/main.rs:2271 qt/qml/PrefsDialog.qml:91
+#: gtk/src/main.rs:2290 qt/qml/PrefsDialog.qml:91
 msgid "Metadata in exported photos"
 msgstr "Metadati nelle foto esportate"
 
-#: gtk/src/main.rs:2284 qt/qml/PrefsDialog.qml:99
+#: gtk/src/main.rs:2303 qt/qml/PrefsDialog.qml:99
 msgid "File name suffix"
 msgstr "Suffisso del nome file"
 
-#: gtk/src/main.rs:2289 gtk/src/main.rs:4275 qt/qml/Main.qml:174
+#: gtk/src/main.rs:2308 gtk/src/main.rs:4296 qt/qml/Main.qml:173
 #: qt/qml/PrefsDialog.qml:89
 msgid "Export"
 msgstr "Esporta"
 
-#: gtk/src/main.rs:2290 qt/qml/PrefsDialog.qml:90
+#: gtk/src/main.rs:2309 qt/qml/PrefsDialog.qml:90
 msgid ""
 "Exported photos are named after the original plus this suffix (_edit when "
 "empty)."
@@ -780,11 +797,11 @@ msgstr ""
 "Le foto esportate prendono il nome dell'originale più questo suffisso (_edit "
 "se vuoto)."
 
-#: gtk/src/main.rs:2295 qt/qml/PrefsDialog.qml:105
+#: gtk/src/main.rs:2314 qt/qml/PrefsDialog.qml:105
 msgid "Author"
 msgstr "Autore"
 
-#: gtk/src/main.rs:2297 qt/qml/PrefsDialog.qml:106
+#: gtk/src/main.rs:2316 qt/qml/PrefsDialog.qml:106
 #, rust-format
 msgid ""
 "Written into every export whose photo leaves the field empty. In the "
@@ -794,248 +811,248 @@ msgstr ""
 "Scritti in ogni esportazione la cui foto lascia vuoto il campo. Nel "
 "copyright, {year} diventa l'anno dello scatto e {creator} l'autore."
 
-#: gtk/src/main.rs:2302 gtk/src/meta_ui.rs:84 qt/qml/MetaPage.qml:99
+#: gtk/src/main.rs:2321 gtk/src/meta_ui.rs:84 qt/qml/MetaPage.qml:99
 #: qt/qml/PrefsDialog.qml:107
 msgid "Creator"
 msgstr "Autore"
 
-#: gtk/src/main.rs:2303 gtk/src/meta_ui.rs:84 qt/qml/MetaPage.qml:103
+#: gtk/src/main.rs:2322 gtk/src/meta_ui.rs:84 qt/qml/MetaPage.qml:103
 #: qt/qml/PrefsDialog.qml:108
 msgid "Copyright"
 msgstr "Copyright"
 
-#: gtk/src/main.rs:2304 qt/qml/PrefsDialog.qml:109
+#: gtk/src/main.rs:2323 qt/qml/PrefsDialog.qml:109
 msgid "Email"
 msgstr "Email"
 
-#: gtk/src/main.rs:2305 qt/qml/PrefsDialog.qml:110
+#: gtk/src/main.rs:2324 qt/qml/PrefsDialog.qml:110
 msgid "Website"
 msgstr "Sito web"
 
-#: gtk/src/main.rs:2315 gtk/src/main.rs:2434 gtk/src/main.rs:4148
+#: gtk/src/main.rs:2334 gtk/src/main.rs:2453 gtk/src/main.rs:4179
 #: qt/qml/PrefsDialog.qml:20 qt/qml/Sidebar.qml:23
 msgid "Metadata"
 msgstr "Metadati"
 
-#: gtk/src/main.rs:2412 gtk/src/main.rs:2414
+#: gtk/src/main.rs:2431 gtk/src/main.rs:2433
 msgid "Colour label"
 msgstr "Etichetta colore"
 
-#: gtk/src/main.rs:2426 gtk/src/main.rs:4143 gtk/src/main.rs:6476
+#: gtk/src/main.rs:2445 gtk/src/main.rs:4174 gtk/src/main.rs:6498
 #: qt/qml/Sidebar.qml:23
 msgid "Photo"
 msgstr "Foto"
 
-#: gtk/src/main.rs:2426
+#: gtk/src/main.rs:2445
 msgid "Photo: develop, correct and crop (Alt+1)"
 msgstr "Foto: sviluppa, correggi e ritaglia (Alt+1)"
 
-#: gtk/src/main.rs:2427 gtk/src/main.rs:4144 qt/qml/Sidebar.qml:23
+#: gtk/src/main.rs:2446 gtk/src/main.rs:4175 qt/qml/Sidebar.qml:23
 msgid "Grade"
 msgstr "Grade"
 
-#: gtk/src/main.rs:2427
+#: gtk/src/main.rs:2446
 msgid "Grade: colour and looks (Alt+2)"
 msgstr "Grade: colore e look (Alt+2)"
 
-#: gtk/src/main.rs:2431 gtk/src/main.rs:4146 gtk/src/masks_ui.rs:341
+#: gtk/src/main.rs:2450 gtk/src/main.rs:4177 gtk/src/masks_ui.rs:341
 #: gtk/src/masks_ui.rs:580 qt/qml/MasksPage.qml:24 qt/qml/Sidebar.qml:23
 msgid "Masks"
 msgstr "Maschere"
 
-#: gtk/src/main.rs:2432
+#: gtk/src/main.rs:2451
 msgid "Masks: adjust a part of the photo (Alt+3)"
 msgstr "Maschere: regola una parte della foto (Alt+3)"
 
-#: gtk/src/main.rs:2434
+#: gtk/src/main.rs:2453
 msgid "Metadata: title, keywords, rights (Alt+4)"
 msgstr "Metadati: titolo, parole chiave, diritti (Alt+4)"
 
-#: gtk/src/main.rs:2435 gtk/src/main.rs:4155 qt/qml/Sidebar.qml:23
+#: gtk/src/main.rs:2454 gtk/src/main.rs:4186 qt/qml/Sidebar.qml:23
 msgid "LUT Lab"
 msgstr "LUT Lab"
 
-#: gtk/src/main.rs:2435
+#: gtk/src/main.rs:2454
 msgid "LUT Lab: combine and convert LUTs (Alt+5)"
 msgstr "LUT Lab: combina e converti LUT (Alt+5)"
 
-#: gtk/src/main.rs:2483 gtk/src/main.rs:2491 qt/qml/Section.qml:54
+#: gtk/src/main.rs:2502 gtk/src/main.rs:2510 qt/qml/Section.qml:54
 msgid "Disable section"
 msgstr "Disattiva sezione"
 
-#: gtk/src/main.rs:2491 qt/qml/Section.qml:54
+#: gtk/src/main.rs:2510 qt/qml/Section.qml:54
 msgid "Enable section"
 msgstr "Attiva sezione"
 
-#: gtk/src/main.rs:2778 qt/src/view.rs:572
+#: gtk/src/main.rs:2809 qt/src/view.rs:572
 msgid "Reds"
 msgstr "Rossi"
 
-#: gtk/src/main.rs:2779 qt/src/view.rs:573
+#: gtk/src/main.rs:2810 qt/src/view.rs:573
 msgid "Oranges"
 msgstr "Arancioni"
 
-#: gtk/src/main.rs:2780 qt/src/view.rs:574
+#: gtk/src/main.rs:2811 qt/src/view.rs:574
 msgid "Yellows"
 msgstr "Gialli"
 
-#: gtk/src/main.rs:2781 qt/src/view.rs:575
+#: gtk/src/main.rs:2812 qt/src/view.rs:575
 msgid "Greens"
 msgstr "Verdi"
 
-#: gtk/src/main.rs:2782 qt/src/view.rs:576
+#: gtk/src/main.rs:2813 qt/src/view.rs:576
 msgid "Teals"
 msgstr "Verde acqua"
 
-#: gtk/src/main.rs:2783 qt/src/view.rs:577
+#: gtk/src/main.rs:2814 qt/src/view.rs:577
 msgid "Blues"
 msgstr "Blu"
 
-#: gtk/src/main.rs:2784 qt/src/view.rs:578
+#: gtk/src/main.rs:2815 qt/src/view.rs:578
 msgid "Purples"
 msgstr "Viola"
 
-#: gtk/src/main.rs:2785 qt/src/view.rs:579
+#: gtk/src/main.rs:2816 qt/src/view.rs:579
 msgid "Magentas"
 msgstr "Magenta"
 
-#: gtk/src/main.rs:2929 qt/src/view.rs:619
+#: gtk/src/main.rs:2960 qt/src/view.rs:619
 msgid "As shot"
 msgstr "Come scattato"
 
-#: gtk/src/main.rs:2932 qt/src/view.rs:622
+#: gtk/src/main.rs:2963 qt/src/view.rs:622
 msgid "Daylight"
 msgstr "Luce diurna"
 
-#: gtk/src/main.rs:2933 qt/src/view.rs:623
+#: gtk/src/main.rs:2964 qt/src/view.rs:623
 msgid "Cloudy"
 msgstr "Nuvoloso"
 
-#: gtk/src/main.rs:2934 qt/src/view.rs:624
+#: gtk/src/main.rs:2965 qt/src/view.rs:624
 msgid "Shade"
 msgstr "Ombra"
 
-#: gtk/src/main.rs:2935 qt/src/view.rs:625
+#: gtk/src/main.rs:2966 qt/src/view.rs:625
 msgid "Tungsten"
 msgstr "Tungsteno"
 
-#: gtk/src/main.rs:2936 qt/src/view.rs:626
+#: gtk/src/main.rs:2967 qt/src/view.rs:626
 msgid "Fluorescent"
 msgstr "Fluorescente"
 
-#: gtk/src/main.rs:2937 qt/src/view.rs:627
+#: gtk/src/main.rs:2968 qt/src/view.rs:627
 msgid "Flash"
 msgstr "Flash"
 
-#: gtk/src/main.rs:2939 gtk/src/main.rs:3688 qt/src/view.rs:63
+#: gtk/src/main.rs:2970 gtk/src/main.rs:3719 qt/src/view.rs:63
 #: qt/src/view.rs:630
 msgid "Custom"
 msgstr "Personalizzato"
 
-#: gtk/src/main.rs:2944 qt/qml/PhotoPage.qml:74
+#: gtk/src/main.rs:2975 qt/qml/PhotoPage.qml:74
 msgid "White balance preset"
 msgstr "Preset di bilanciamento del bianco"
 
-#: gtk/src/main.rs:2959 qt/qml/PhotoPage.qml:79
+#: gtk/src/main.rs:2990 qt/qml/PhotoPage.qml:79
 msgid "Pick a neutral grey on the photo (Escape cancels)"
 msgstr "Scegli un grigio neutro sulla foto (Esc annulla)"
 
-#: gtk/src/main.rs:2962
+#: gtk/src/main.rs:2993
 msgid "White balance picker"
 msgstr "Contagocce del bilanciamento del bianco"
 
-#: gtk/src/main.rs:2970 gtk/src/main.rs:3457 qt/qml/GradeTools.qml:27
+#: gtk/src/main.rs:3001 gtk/src/main.rs:3488 qt/qml/GradeTools.qml:27
 #: qt/qml/PhotoPage.qml:87
 msgid "Temperature"
 msgstr "Temperatura"
 
-#: gtk/src/main.rs:2972 gtk/src/main.rs:3458 qt/qml/GradeTools.qml:28
+#: gtk/src/main.rs:3003 gtk/src/main.rs:3489 qt/qml/GradeTools.qml:28
 #: qt/qml/PhotoPage.qml:97
 msgid "Tint"
 msgstr "Tinta"
 
-#: gtk/src/main.rs:2977 qt/qml/PhotoPage.qml:67
+#: gtk/src/main.rs:3008 qt/qml/PhotoPage.qml:67
 msgid "As in camera: white balance as shot"
 msgstr "Come in camera: bilanciamento del bianco come scattato"
 
-#: gtk/src/main.rs:2981 qt/qml/PhotoPage.qml:63
+#: gtk/src/main.rs:3012 qt/qml/PhotoPage.qml:63
 msgid "Light and colour"
 msgstr "Luce e colore"
 
-#: gtk/src/main.rs:2982 qt/qml/PhotoPage.qml:65
+#: gtk/src/main.rs:3013 qt/qml/PhotoPage.qml:65
 msgid "White balance"
 msgstr "Bilanciamento del bianco"
 
-#: gtk/src/main.rs:2985 gtk/src/main.rs:2993 gtk/src/main.rs:3462
+#: gtk/src/main.rs:3016 gtk/src/main.rs:3024 gtk/src/main.rs:3493
 #: gtk/src/meta_ui.rs:67 qt/qml/GradeTools.qml:35 qt/qml/MetaPage.qml:58
 #: qt/qml/PhotoPage.qml:105 qt/qml/PhotoPage.qml:110
 msgid "Exposure"
 msgstr "Esposizione"
 
-#: gtk/src/main.rs:2989 qt/qml/PhotoPage.qml:107
+#: gtk/src/main.rs:3020 qt/qml/PhotoPage.qml:107
 msgid "As in camera: the exposure the camera asks for"
 msgstr "Come in camera: l'esposizione indicata dalla fotocamera"
 
-#: gtk/src/main.rs:3011 qt/qml/PhotoPage.qml:214
+#: gtk/src/main.rs:3042 qt/qml/PhotoPage.qml:214
 msgid "Classic"
 msgstr "Classica"
 
-#: gtk/src/main.rs:3011 gtk/src/masks_ui.rs:173 qt/qml/AiBadge.qml:7
+#: gtk/src/main.rs:3042 gtk/src/masks_ui.rs:173 qt/qml/AiBadge.qml:7
 #: qt/qml/PhotoPage.qml:214
 msgid "AI"
 msgstr "IA"
 
-#: gtk/src/main.rs:3014 qt/qml/PhotoPage.qml:216
+#: gtk/src/main.rs:3045 qt/qml/PhotoPage.qml:216
 msgid "Noise reduction method"
 msgstr "Metodo di riduzione rumore"
 
-#: gtk/src/main.rs:3023
+#: gtk/src/main.rs:3054
 msgid "AI noise reduction progress"
 msgstr "Avanzamento della riduzione rumore IA"
 
-#: gtk/src/main.rs:3026 qt/qml/PhotoPage.qml:224
+#: gtk/src/main.rs:3057 qt/qml/PhotoPage.qml:224
 msgid "Stop and use classic noise reduction"
 msgstr "Interrompi e usa la riduzione rumore classica"
 
-#: gtk/src/main.rs:3032 qt/qml/PhotoPage.qml:222
+#: gtk/src/main.rs:3063 qt/qml/PhotoPage.qml:222
 msgid "Denoising…"
 msgstr "Riduzione rumore…"
 
-#: gtk/src/main.rs:3039 gtk/src/main.rs:3259 qt/qml/MatchPanel.qml:40
+#: gtk/src/main.rs:3070 gtk/src/main.rs:3290 qt/qml/MatchPanel.qml:40
 #: qt/qml/PhotoPage.qml:227
 msgid "Strength"
 msgstr "Intensità"
 
-#: gtk/src/main.rs:3040 gtk/src/main.rs:3524 qt/qml/GradeTools.qml:130
+#: gtk/src/main.rs:3071 gtk/src/main.rs:3555 qt/qml/GradeTools.qml:130
 #: qt/qml/PhotoPage.qml:228
 msgid "Luminance"
 msgstr "Luminanza"
 
-#: gtk/src/main.rs:3041 gtk/src/main.rs:3059 gtk/src/main.rs:3068
+#: gtk/src/main.rs:3072 gtk/src/main.rs:3090 gtk/src/main.rs:3099
 #: gtk/src/masks_ui.rs:551 qt/qml/MasksPage.qml:214 qt/qml/PhotoPage.qml:208
 #: qt/qml/PhotoPage.qml:230 qt/qml/PhotoPage.qml:236
 msgid "Detail"
 msgstr "Dettaglio"
 
-#: gtk/src/main.rs:3043 qt/qml/PhotoPage.qml:233
+#: gtk/src/main.rs:3074 qt/qml/PhotoPage.qml:233
 msgid "Chrominance"
 msgstr "Crominanza"
 
-#: gtk/src/main.rs:3044 qt/qml/PhotoPage.qml:210
+#: gtk/src/main.rs:3075 qt/qml/PhotoPage.qml:210
 msgid "Noise reduction"
 msgstr "Riduzione del rumore"
 
-#: gtk/src/main.rs:3047 gtk/src/main.rs:3464 gtk/src/main.rs:3554
+#: gtk/src/main.rs:3078 gtk/src/main.rs:3495 gtk/src/main.rs:3585
 #: qt/qml/GradeTools.qml:37 qt/qml/GradeTools.qml:61 qt/qml/PhotoPage.qml:118
 msgid "Highlights"
 msgstr "Alte luci"
 
-#: gtk/src/main.rs:3048 gtk/src/main.rs:3465 gtk/src/main.rs:3554
+#: gtk/src/main.rs:3079 gtk/src/main.rs:3496 gtk/src/main.rs:3585
 #: qt/qml/GradeTools.qml:38 qt/qml/GradeTools.qml:61 qt/qml/PhotoPage.qml:119
 msgid "Shadows"
 msgstr "Ombre"
 
-#: gtk/src/main.rs:3050 qt/qml/PhotoPage.qml:120
+#: gtk/src/main.rs:3081 qt/qml/PhotoPage.qml:120
 msgid ""
 "Brightens or darkens whole areas and stops at their edges: no halos, detail "
 "kept."
@@ -1043,103 +1060,103 @@ msgstr ""
 "Schiarisce o scurisce aree intere e si ferma ai loro bordi: niente aloni, "
 "dettaglio conservato."
 
-#: gtk/src/main.rs:3052 qt/qml/PhotoPage.qml:116
+#: gtk/src/main.rs:3083 qt/qml/PhotoPage.qml:116
 msgid "Shadows and highlights"
 msgstr "Ombre e alte luci"
 
-#: gtk/src/main.rs:3054 gtk/src/masks_ui.rs:534 qt/qml/MasksPage.qml:218
+#: gtk/src/main.rs:3085 gtk/src/masks_ui.rs:534 qt/qml/MasksPage.qml:218
 #: qt/qml/PhotoPage.qml:125
 msgid "Dehaze"
 msgstr "Rimozione foschia"
 
-#: gtk/src/main.rs:3055 qt/qml/PhotoPage.qml:126
+#: gtk/src/main.rs:3086 qt/qml/PhotoPage.qml:126
 msgid "Local contrast"
 msgstr "Contrasto locale"
 
-#: gtk/src/main.rs:3056 qt/qml/PhotoPage.qml:123
+#: gtk/src/main.rs:3087 qt/qml/PhotoPage.qml:123
 msgid "Presence"
 msgstr "Presenza"
 
-#: gtk/src/main.rs:3063 qt/qml/PhotoPage.qml:238
+#: gtk/src/main.rs:3094 qt/qml/PhotoPage.qml:238
 msgid "Capture sharpening"
 msgstr "Nitidezza di cattura"
 
-#: gtk/src/main.rs:3064 qt/qml/PhotoPage.qml:239
+#: gtk/src/main.rs:3095 qt/qml/PhotoPage.qml:239
 msgid "Capture radius"
 msgstr "Raggio di cattura"
 
-#: gtk/src/main.rs:3065 qt/qml/PhotoPage.qml:240
+#: gtk/src/main.rs:3096 qt/qml/PhotoPage.qml:240
 msgid "Sharpening"
 msgstr "Nitidezza"
 
-#: gtk/src/main.rs:3066 qt/qml/PhotoPage.qml:241
+#: gtk/src/main.rs:3097 qt/qml/PhotoPage.qml:241
 msgid "Sharpening radius"
 msgstr "Raggio nitidezza"
 
-#: gtk/src/main.rs:3067 qt/qml/PhotoPage.qml:242
+#: gtk/src/main.rs:3098 qt/qml/PhotoPage.qml:242
 msgid "Sharpening threshold"
 msgstr "Soglia nitidezza"
 
-#: gtk/src/main.rs:3075 gtk/src/main.rs:3096 qt/qml/PhotoPage.qml:137
+#: gtk/src/main.rs:3106 gtk/src/main.rs:3127 qt/qml/PhotoPage.qml:137
 #: qt/qml/PhotoPage.qml:146
 msgid "Distortion"
 msgstr "Distorsione"
 
-#: gtk/src/main.rs:3076 gtk/src/main.rs:3097 qt/qml/PhotoPage.qml:138
+#: gtk/src/main.rs:3107 gtk/src/main.rs:3128 qt/qml/PhotoPage.qml:138
 #: qt/qml/PhotoPage.qml:147
 msgid "Vignetting"
 msgstr "Vignettatura"
 
-#: gtk/src/main.rs:3088 qt/qml/PhotoPage.qml:140
+#: gtk/src/main.rs:3119 qt/qml/PhotoPage.qml:140
 msgid "Chromatic aberration"
 msgstr "Aberrazione cromatica"
 
-#: gtk/src/main.rs:3088 qt/qml/PhotoPage.qml:140
+#: gtk/src/main.rs:3119 qt/qml/PhotoPage.qml:140
 msgid "The profile's lateral CA correction"
 msgstr "La correzione della CA laterale del profilo"
 
-#: gtk/src/main.rs:3093 qt/qml/PhotoPage.qml:145
+#: gtk/src/main.rs:3124 qt/qml/PhotoPage.qml:145
 msgid "Manual corrections"
 msgstr "Correzioni manuali"
 
-#: gtk/src/main.rs:3098 gtk/src/main.rs:3681 qt/qml/PhotoPage.qml:148
+#: gtk/src/main.rs:3129 gtk/src/main.rs:3712 qt/qml/PhotoPage.qml:148
 #: qt/qml/PhotoPage.qml:251
 msgid "Midpoint"
 msgstr "Punto medio"
 
-#: gtk/src/main.rs:3099 qt/qml/PhotoPage.qml:149
+#: gtk/src/main.rs:3130 qt/qml/PhotoPage.qml:149
 msgid "Red/cyan fringe"
 msgstr "Frange rosso/ciano"
 
-#: gtk/src/main.rs:3100 qt/qml/PhotoPage.qml:150
+#: gtk/src/main.rs:3131 qt/qml/PhotoPage.qml:150
 msgid "Blue/yellow fringe"
 msgstr "Frange blu/giallo"
 
-#: gtk/src/main.rs:3101 qt/qml/PhotoPage.qml:151
+#: gtk/src/main.rs:3132 qt/qml/PhotoPage.qml:151
 msgid "Purple fringe"
 msgstr "Frange viola"
 
-#: gtk/src/main.rs:3102 qt/qml/PhotoPage.qml:152
+#: gtk/src/main.rs:3133 qt/qml/PhotoPage.qml:152
 msgid "Green fringe"
 msgstr "Frange verdi"
 
-#: gtk/src/main.rs:3104 qt/qml/PhotoPage.qml:154
+#: gtk/src/main.rs:3135 qt/qml/PhotoPage.qml:154
 msgid "Automatic chromatic aberration"
 msgstr "Aberrazione cromatica automatica"
 
-#: gtk/src/main.rs:3104 qt/qml/PhotoPage.qml:154
+#: gtk/src/main.rs:3135 qt/qml/PhotoPage.qml:154
 msgid "Removes red/cyan fringes"
 msgstr "Rimuove le frange rosse e ciano"
 
-#: gtk/src/main.rs:3109 qt/qml/PhotoPage.qml:131
+#: gtk/src/main.rs:3140 qt/qml/PhotoPage.qml:131
 msgid "Lens"
 msgstr "Obiettivo"
 
-#: gtk/src/main.rs:3150 qt/qml/CurveEditor.qml:152
+#: gtk/src/main.rs:3181 qt/qml/CurveEditor.qml:152
 msgid "Reset curve"
 msgstr "Ripristina curva"
 
-#: gtk/src/main.rs:3193 qt/qml/Mixer.qml:55
+#: gtk/src/main.rs:3224 qt/qml/Mixer.qml:55
 msgid ""
 "Like a colour filter on black & white film: more red brightens skin and "
 "darkens skies."
@@ -1147,19 +1164,19 @@ msgstr ""
 "Come un filtro colorato sulla pellicola in bianco e nero: più rosso "
 "schiarisce la pelle e scurisce il cielo."
 
-#: gtk/src/main.rs:3203 qt/qml/Mixer.qml:19
+#: gtk/src/main.rs:3234 qt/qml/Mixer.qml:19
 msgid "Black & white"
 msgstr "Bianco e nero"
 
-#: gtk/src/main.rs:3205 qt/qml/Mixer.qml:25
+#: gtk/src/main.rs:3236 qt/qml/Mixer.qml:25
 msgid "Preserve luminance"
 msgstr "Mantieni la luminanza"
 
-#: gtk/src/main.rs:3206 qt/qml/Mixer.qml:25
+#: gtk/src/main.rs:3237 qt/qml/Mixer.qml:25
 msgid "The mix changes colour, not brightness"
 msgstr "Il mix cambia il colore, non la luminosità"
 
-#: gtk/src/main.rs:3222 qt/qml/Mixer.qml:56
+#: gtk/src/main.rs:3253 qt/qml/Mixer.qml:56
 msgid ""
 "Each output channel is a mix of the scene's red, green and blue; 100% of its "
 "own channel is no change."
@@ -1167,7 +1184,7 @@ msgstr ""
 "Ogni canale in uscita è un mix del rosso, del verde e del blu della scena; "
 "100% del proprio canale non cambia nulla."
 
-#: gtk/src/main.rs:3236 qt/qml/MatchPanel.qml:13
+#: gtk/src/main.rs:3267 qt/qml/MatchPanel.qml:13
 msgid ""
 "Make this photo look like a reference: a film still, a photo you love. Tones "
 "and colours are matched; refine the rest with the other tools."
@@ -1176,40 +1193,40 @@ msgstr ""
 "foto che ami. Toni e colori vengono abbinati; rifinisci il resto con gli "
 "altri strumenti."
 
-#: gtk/src/main.rs:3238 qt/qml/MatchPanel.qml:14
+#: gtk/src/main.rs:3269 qt/qml/MatchPanel.qml:14
 msgid "Choose Reference…"
 msgstr "Scegli riferimento…"
 
-#: gtk/src/main.rs:3240 gtk/src/main.rs:5079 qt/src/app.rs:1333
+#: gtk/src/main.rs:3271 gtk/src/main.rs:5100 qt/src/app.rs:1338
 #: qt/qml/MatchPanel.qml:19
 msgid "Camera JPEG"
 msgstr "JPEG della fotocamera"
 
-#: gtk/src/main.rs:3241 qt/qml/MatchPanel.qml:20
+#: gtk/src/main.rs:3272 qt/qml/MatchPanel.qml:20
 msgid "As in camera: match the JPEG the camera embedded in the RAW"
 msgstr "Come in camera: allinea al JPEG che la fotocamera ha incluso nel RAW"
 
-#: gtk/src/main.rs:3256 qt/qml/MatchPanel.qml:35
+#: gtk/src/main.rs:3287 qt/qml/MatchPanel.qml:35
 msgid "Reference photo"
 msgstr "Foto di riferimento"
 
-#: gtk/src/main.rs:3266 qt/qml/LensProfile.qml:23 qt/qml/MatchPanel.qml:46
+#: gtk/src/main.rs:3297 qt/qml/LensProfile.qml:23 qt/qml/MatchPanel.qml:46
 msgid "Change…"
 msgstr "Cambia…"
 
-#: gtk/src/main.rs:3292 qt/qml/PhotoPage.qml:47
+#: gtk/src/main.rs:3323 qt/qml/PhotoPage.qml:47
 msgid "HDR preview"
 msgstr "Anteprima HDR"
 
-#: gtk/src/main.rs:3293 qt/qml/PhotoPage.qml:48
+#: gtk/src/main.rs:3324 qt/qml/PhotoPage.qml:48
 msgid "On an HDR screen, the brighter highlights the HDR exports carry"
 msgstr "Su uno schermo HDR, le alte luci più brillanti degli export HDR"
 
-#: gtk/src/main.rs:3302 qt/qml/PhotoPage.qml:54
+#: gtk/src/main.rs:3333 qt/qml/PhotoPage.qml:54
 msgid "Headroom"
 msgstr "Headroom"
 
-#: gtk/src/main.rs:3308 qt/qml/PhotoPage.qml:58
+#: gtk/src/main.rs:3339 qt/qml/PhotoPage.qml:58
 msgid ""
 "Stops above SDR white the highlights of a RAW or log photo reach in the HDR "
 "exports (JPEG HDR, JPEG XL, AVIF, PNG HDR). The SDR photo, the grade and the "
@@ -1219,127 +1236,127 @@ msgstr ""
 "negli export HDR (JPEG HDR, JPEG XL, AVIF, PNG HDR). La foto SDR, il grade e "
 "la LUT restano come sono."
 
-#: gtk/src/main.rs:3335 qt/qml/Scopes.qml:20
+#: gtk/src/main.rs:3366 qt/qml/Scopes.qml:20
 msgid "Histogram"
 msgstr "Istogramma"
 
-#: gtk/src/main.rs:3336 qt/qml/Scopes.qml:20
+#: gtk/src/main.rs:3367 qt/qml/Scopes.qml:20
 msgid "Waveform"
 msgstr "Waveform"
 
-#: gtk/src/main.rs:3337 qt/qml/Scopes.qml:20
+#: gtk/src/main.rs:3368 qt/qml/Scopes.qml:20
 msgid "Vectorscope"
 msgstr "Vettorscopio"
 
-#: gtk/src/main.rs:3342 qt/qml/Scopes.qml:27
+#: gtk/src/main.rs:3373 qt/qml/Scopes.qml:27
 msgid "Skin tone line (K)"
 msgstr "Linea dell'incarnato (K)"
 
-#: gtk/src/main.rs:3347 gtk/src/main.rs:6533 qt/qml/Main.qml:373
+#: gtk/src/main.rs:3378 gtk/src/main.rs:6555 qt/qml/Main.qml:376
 msgid "Skin tone line"
 msgstr "Linea dell'incarnato"
 
-#: gtk/src/main.rs:3369 gtk/src/main.rs:3983 qt/qml/Scopes.qml:79
+#: gtk/src/main.rs:3400 gtk/src/main.rs:4014 qt/qml/Scopes.qml:79
 msgid "Drag to resize"
 msgstr "Trascina per ridimensionare"
 
-#: gtk/src/main.rs:3400 qt/qml/Sidebar.qml:58 qt/qml/Sidebar.qml:94
+#: gtk/src/main.rs:3431 qt/qml/Sidebar.qml:58 qt/qml/Sidebar.qml:94
 msgid "Keep scopes in view while scrolling"
 msgstr "Tieni gli scope in vista durante lo scorrimento"
 
-#: gtk/src/main.rs:3404
+#: gtk/src/main.rs:3435
 msgid "Pin scopes"
 msgstr "Fissa gli scope"
 
-#: gtk/src/main.rs:3405 qt/qml/Sidebar.qml:57 qt/qml/Sidebar.qml:93
+#: gtk/src/main.rs:3436 qt/qml/Sidebar.qml:57 qt/qml/Sidebar.qml:93
 msgid "Scopes"
 msgstr "Scope"
 
-#: gtk/src/main.rs:3410 gtk/src/main.rs:3426 qt/qml/PhotoPage.qml:34
+#: gtk/src/main.rs:3441 gtk/src/main.rs:3457 qt/qml/PhotoPage.qml:34
 #: qt/qml/PhotoPage.qml:39
 msgid "Input profile"
 msgstr "Profilo di ingresso"
 
-#: gtk/src/main.rs:3427 qt/qml/PhotoPage.qml:45
+#: gtk/src/main.rs:3458 qt/qml/PhotoPage.qml:45
 msgid "HDR"
 msgstr "HDR"
 
-#: gtk/src/main.rs:3428 qt/qml/PhotoPage.qml:61
+#: gtk/src/main.rs:3459 qt/qml/PhotoPage.qml:61
 msgid "Not in the exported LUT"
 msgstr "Non nel LUT esportato"
 
-#: gtk/src/main.rs:3433 qt/qml/PhotoPage.qml:129
+#: gtk/src/main.rs:3464 qt/qml/PhotoPage.qml:129
 msgid "Geometry"
 msgstr "Geometria"
 
-#: gtk/src/main.rs:3439 qt/qml/GradePage.qml:14
+#: gtk/src/main.rs:3470 qt/qml/GradePage.qml:14
 msgid "In the exported LUT"
 msgstr "Nel LUT esportato"
 
-#: gtk/src/main.rs:3445 qt/qml/GradePage.qml:36
+#: gtk/src/main.rs:3476 qt/qml/GradePage.qml:36
 msgid "Reference match"
 msgstr "Abbinamento a un riferimento"
 
-#: gtk/src/main.rs:3459 qt/qml/GradeTools.qml:25
+#: gtk/src/main.rs:3490 qt/qml/GradeTools.qml:25
 msgid "Warmth"
 msgstr "Calore"
 
-#: gtk/src/main.rs:3463 qt/qml/GradeTools.qml:36
+#: gtk/src/main.rs:3494 qt/qml/GradeTools.qml:36
 msgid "Contrast"
 msgstr "Contrasto"
 
-#: gtk/src/main.rs:3466 qt/qml/GradeTools.qml:39
+#: gtk/src/main.rs:3497 qt/qml/GradeTools.qml:39
 msgid "Whites"
 msgstr "Bianchi"
 
-#: gtk/src/main.rs:3467 qt/qml/GradeTools.qml:40
+#: gtk/src/main.rs:3498 qt/qml/GradeTools.qml:40
 msgid "Blacks"
 msgstr "Neri"
 
-#: gtk/src/main.rs:3468 qt/qml/GradeTools.qml:33
+#: gtk/src/main.rs:3499 qt/qml/GradeTools.qml:33
 msgid "Tone"
 msgstr "Tono"
 
-#: gtk/src/main.rs:3471 qt/qml/GradeTools.qml:166
+#: gtk/src/main.rs:3502 qt/qml/GradeTools.qml:166
 msgid "Channel mixer"
 msgstr "Miscelatore canali"
 
-#: gtk/src/main.rs:3474 gtk/src/main.rs:3524 qt/qml/GradeTools.qml:91
+#: gtk/src/main.rs:3505 gtk/src/main.rs:3555 qt/qml/GradeTools.qml:91
 #: qt/qml/GradeTools.qml:130
 msgid "Saturation"
 msgstr "Saturazione"
 
-#: gtk/src/main.rs:3475 qt/qml/GradeTools.qml:92
+#: gtk/src/main.rs:3506 qt/qml/GradeTools.qml:92
 msgid "Vibrance"
 msgstr "Vividezza"
 
-#: gtk/src/main.rs:3476 gtk/src/main.rs:3524 qt/qml/GradeTools.qml:93
+#: gtk/src/main.rs:3507 gtk/src/main.rs:3555 qt/qml/GradeTools.qml:93
 #: qt/qml/GradeTools.qml:130
 msgid "Hue"
 msgstr "Tonalità"
 
-#: gtk/src/main.rs:3477 qt/qml/GradeTools.qml:94
+#: gtk/src/main.rs:3508 qt/qml/GradeTools.qml:94
 msgid "Shadow saturation"
 msgstr "Saturazione ombre"
 
-#: gtk/src/main.rs:3478 qt/qml/GradeTools.qml:95
+#: gtk/src/main.rs:3509 qt/qml/GradeTools.qml:95
 msgid "Highlight saturation"
 msgstr "Saturazione alte luci"
 
-#: gtk/src/main.rs:3479 gtk/src/main.rs:3701 gtk/src/masks_ui.rs:110
+#: gtk/src/main.rs:3510 gtk/src/main.rs:3732 gtk/src/masks_ui.rs:110
 #: qt/src/view.rs:379 qt/qml/GradeTools.qml:89 qt/qml/PhotoPage.qml:279
 msgid "Colour"
 msgstr "Colore"
 
-#: gtk/src/main.rs:3482 qt/qml/GradeTools.qml:159
+#: gtk/src/main.rs:3513 qt/qml/GradeTools.qml:159
 msgid "Subtractive saturation"
 msgstr "Saturazione sottrattiva"
 
-#: gtk/src/main.rs:3483 qt/qml/GradeTools.qml:160
+#: gtk/src/main.rs:3514 qt/qml/GradeTools.qml:160
 msgid "Colour density"
 msgstr "Densità del colore"
 
-#: gtk/src/main.rs:3485 qt/qml/GradeTools.qml:161
+#: gtk/src/main.rs:3516 qt/qml/GradeTools.qml:161
 msgid ""
 "Film makes colour by adding dye, so richer colours are also deeper. "
 "Subtractive saturation saturates the way dye does; density deepens saturated "
@@ -1350,11 +1367,11 @@ msgstr ""
 "pigmento; la densità rende più profondi i colori saturi. I grigi non "
 "cambiano."
 
-#: gtk/src/main.rs:3487 qt/qml/GradeTools.qml:162
+#: gtk/src/main.rs:3518 qt/qml/GradeTools.qml:162
 msgid "Soft light"
 msgstr "Luce soffusa"
 
-#: gtk/src/main.rs:3489 qt/qml/GradeTools.qml:163
+#: gtk/src/main.rs:3520 qt/qml/GradeTools.qml:163
 msgid ""
 "Soft light deepens shadows and lifts highlights, as RawTherapee's; 30 is its "
 "default."
@@ -1362,27 +1379,27 @@ msgstr ""
 "La luce soffusa scurisce le ombre e schiarisce le luci, come in RawTherapee; "
 "il suo valore predefinito è 30."
 
-#: gtk/src/main.rs:3491 qt/qml/GradeTools.qml:157
+#: gtk/src/main.rs:3522 qt/qml/GradeTools.qml:157
 msgid "Film colour"
 msgstr "Colore pellicola"
 
-#: gtk/src/main.rs:3532 qt/qml/GradeTools.qml:100
+#: gtk/src/main.rs:3563 qt/qml/GradeTools.qml:100
 msgid "Selective colour"
 msgstr "Colori selettivi"
 
-#: gtk/src/main.rs:3539 qt/qml/GradeTools.qml:150
+#: gtk/src/main.rs:3570 qt/qml/GradeTools.qml:150
 msgid "Hue vs Hue"
 msgstr "Tonalità/Tonalità"
 
-#: gtk/src/main.rs:3540 qt/qml/GradeTools.qml:150
+#: gtk/src/main.rs:3571 qt/qml/GradeTools.qml:150
 msgid "Hue vs Sat"
 msgstr "Tonalità/Sat."
 
-#: gtk/src/main.rs:3541 qt/qml/GradeTools.qml:150
+#: gtk/src/main.rs:3572 qt/qml/GradeTools.qml:150
 msgid "Lum vs Sat"
 msgstr "Lum./Sat."
 
-#: gtk/src/main.rs:3544 qt/qml/GradeTools.qml:151
+#: gtk/src/main.rs:3575 qt/qml/GradeTools.qml:151
 msgid ""
 "The middle line is no change. Pull a hue up or down to shift it, saturate or "
 "desaturate it; Lum vs Sat works by brightness."
@@ -1390,19 +1407,19 @@ msgstr ""
 "La linea centrale non cambia nulla. Alza o abbassa una tonalità per "
 "spostarla, saturarla o desaturarla; Lum./Sat. agisce in base alla luminosità."
 
-#: gtk/src/main.rs:3548 qt/qml/GradeTools.qml:144
+#: gtk/src/main.rs:3579 qt/qml/GradeTools.qml:144
 msgid "Hue curves"
 msgstr "Curve di tonalità"
 
-#: gtk/src/main.rs:3554 qt/qml/GradeTools.qml:61
+#: gtk/src/main.rs:3585 qt/qml/GradeTools.qml:61
 msgid "Midtones"
 msgstr "Mezzitoni"
 
-#: gtk/src/main.rs:3554 qt/qml/GradeTools.qml:61
+#: gtk/src/main.rs:3585 qt/qml/GradeTools.qml:61
 msgid "Global"
 msgstr "Globale"
 
-#: gtk/src/main.rs:3571 qt/qml/GradeTools.qml:86
+#: gtk/src/main.rs:3602 qt/qml/GradeTools.qml:86
 msgid ""
 "Drag a wheel's centre towards a colour to tint that range, away from it to "
 "remove it; Luma brightens or darkens it. Global moves the whole image. "
@@ -1415,173 +1432,173 @@ msgstr ""
 "coloristi: Ombre è il lift, Mezzitoni il gamma, Alte luci il gain, Globale "
 "l'offset."
 
-#: gtk/src/main.rs:3574 qt/qml/GradeTools.qml:53
+#: gtk/src/main.rs:3605 qt/qml/GradeTools.qml:53
 msgid "Primary colour wheels"
 msgstr "Ruote colore primarie"
 
-#: gtk/src/main.rs:3587 qt/qml/GradeTools.qml:49
+#: gtk/src/main.rs:3618 qt/qml/GradeTools.qml:49
 msgid "Click to add a point, double-click or right-click to remove it"
 msgstr "Clic per aggiungere un punto, doppio clic o clic destro per rimuoverlo"
 
-#: gtk/src/main.rs:3590 qt/qml/GradeTools.qml:43
+#: gtk/src/main.rs:3621 qt/qml/GradeTools.qml:43
 msgid "Curves"
 msgstr "Curve"
 
-#: gtk/src/main.rs:3595 qt/qml/Looks.qml:16
+#: gtk/src/main.rs:3626 qt/qml/Looks.qml:16
 msgid "No LUTs: the grade is exported as is."
 msgstr "Nessun LUT: il grade viene esportato così com'è."
 
-#: gtk/src/main.rs:3614 gtk/src/main.rs:6554 qt/qml/Looks.qml:47
-#: qt/qml/Main.qml:395
+#: gtk/src/main.rs:3645 gtk/src/main.rs:6576 qt/qml/Looks.qml:47
+#: qt/qml/Main.qml:398
 msgid "Browse LUTs"
 msgstr "Sfoglia LUT"
 
-#: gtk/src/main.rs:3615 qt/qml/Looks.qml:52
+#: gtk/src/main.rs:3646 qt/qml/Looks.qml:52
 msgid "Browse the LUT library on this photo (B)"
 msgstr "Sfoglia la libreria di LUT su questa foto (B)"
 
-#: gtk/src/main.rs:3622 gtk/src/main.rs:3627 qt/qml/Looks.qml:55
+#: gtk/src/main.rs:3653 gtk/src/main.rs:3658 qt/qml/Looks.qml:55
 msgid "Add a LUT from a file"
 msgstr "Aggiungi un LUT da file"
 
-#: gtk/src/main.rs:3636 qt/qml/LutBrowser.qml:18
+#: gtk/src/main.rs:3667 qt/qml/LutBrowser.qml:18
 msgid "Back to the grade (B)"
 msgstr "Torna al grade (B)"
 
-#: gtk/src/main.rs:3639
+#: gtk/src/main.rs:3670
 msgid "Back to the grade"
 msgstr "Torna al grade"
 
-#: gtk/src/main.rs:3644 gtk/src/main.rs:3658 gtk/src/main.rs:5042
+#: gtk/src/main.rs:3675 gtk/src/main.rs:3689 gtk/src/main.rs:5063
 #: qt/qml/GradePage.qml:29 qt/qml/LutBrowser.qml:19
 msgid "LUTs"
 msgstr "LUT"
 
-#: gtk/src/main.rs:3657 qt/qml/Looks.qml:57
+#: gtk/src/main.rs:3688 qt/qml/Looks.qml:57
 msgid ""
 "Applied after the grade, top to bottom, and included in the exported LUT."
 msgstr ""
 "Applicati dopo il grade, dall'alto in basso, e inclusi nel LUT esportato."
 
-#: gtk/src/main.rs:3661 qt/qml/GradePage.qml:27
+#: gtk/src/main.rs:3692 qt/qml/GradePage.qml:27
 msgid "Look"
 msgstr "Look"
 
-#: gtk/src/main.rs:3663 qt/qml/GradePage.qml:34
+#: gtk/src/main.rs:3694 qt/qml/GradePage.qml:34
 msgid "Balance"
 msgstr "Bilanciamento"
 
-#: gtk/src/main.rs:3669 qt/qml/GradeTools.qml:31
+#: gtk/src/main.rs:3700 qt/qml/GradeTools.qml:31
 msgid "Primaries"
 msgstr "Primarie"
 
-#: gtk/src/main.rs:3670 qt/qml/GradeTools.qml:98
+#: gtk/src/main.rs:3701 qt/qml/GradeTools.qml:98
 msgid "Secondaries"
 msgstr "Secondarie"
 
-#: gtk/src/main.rs:3671 qt/qml/GradeTools.qml:155
+#: gtk/src/main.rs:3702 qt/qml/GradeTools.qml:155
 msgid "Finishing"
 msgstr "Rifinitura"
 
-#: gtk/src/main.rs:3680 gtk/src/main.rs:3698 gtk/src/masks_ui.rs:526
+#: gtk/src/main.rs:3711 gtk/src/main.rs:3729 gtk/src/masks_ui.rs:526
 #: qt/qml/MasksPage.qml:200 qt/qml/PhotoPage.qml:251 qt/qml/PhotoPage.qml:278
 msgid "Amount"
 msgstr "Quantità"
 
-#: gtk/src/main.rs:3682 qt/qml/PhotoPage.qml:252
+#: gtk/src/main.rs:3713 qt/qml/PhotoPage.qml:252
 msgid "Roundness"
 msgstr "Rotondità"
 
-#: gtk/src/main.rs:3683 gtk/src/masks_ui.rs:467 gtk/src/masks_ui.rs:509
+#: gtk/src/main.rs:3714 gtk/src/masks_ui.rs:467 gtk/src/masks_ui.rs:509
 #: gtk/src/masks_ui.rs:513 qt/qml/MaskShapes.qml:94 qt/qml/MaskShapes.qml:107
 #: qt/qml/MaskShapes.qml:108 qt/qml/PhotoPage.qml:252
 msgid "Feather"
 msgstr "Sfumatura"
 
-#: gtk/src/main.rs:3684 gtk/src/masks_ui.rs:562 qt/qml/MasksPage.qml:236
+#: gtk/src/main.rs:3715 gtk/src/masks_ui.rs:562 qt/qml/MasksPage.qml:236
 #: qt/qml/PhotoPage.qml:245
 msgid "Effects"
 msgstr "Effetti"
 
-#: gtk/src/main.rs:3685 qt/qml/PhotoPage.qml:247
+#: gtk/src/main.rs:3716 qt/qml/PhotoPage.qml:247
 msgid "Vignette"
 msgstr "Vignettatura"
 
-#: gtk/src/main.rs:3688 qt/src/view.rs:63
+#: gtk/src/main.rs:3719 qt/src/view.rs:63
 msgid "No grain"
 msgstr "Nessuna grana"
 
-#: gtk/src/main.rs:3692 qt/qml/PhotoPage.qml:270
+#: gtk/src/main.rs:3723 qt/qml/PhotoPage.qml:270
 msgid "Film"
 msgstr "Pellicola"
 
-#: gtk/src/main.rs:3700 qt/qml/PhotoPage.qml:278
+#: gtk/src/main.rs:3731 qt/qml/PhotoPage.qml:278
 msgid "Roughness"
 msgstr "Irregolarità"
 
-#: gtk/src/main.rs:3702 qt/qml/PhotoPage.qml:279
+#: gtk/src/main.rs:3733 qt/qml/PhotoPage.qml:279
 msgid "In the shadows"
 msgstr "Nelle ombre"
 
-#: gtk/src/main.rs:3703 qt/qml/PhotoPage.qml:279
+#: gtk/src/main.rs:3734 qt/qml/PhotoPage.qml:279
 msgid "In the highlights"
 msgstr "Nelle alte luci"
 
-#: gtk/src/main.rs:3704 gtk/src/masks_ui.rs:565 qt/qml/MasksPage.qml:238
+#: gtk/src/main.rs:3735 gtk/src/masks_ui.rs:565 qt/qml/MasksPage.qml:238
 #: qt/qml/PhotoPage.qml:263
 msgid "Film grain"
 msgstr "Grana pellicola"
 
-#: gtk/src/main.rs:3716 qt/qml/Sidebar.qml:107
+#: gtk/src/main.rs:3747 qt/qml/Sidebar.qml:107
 msgid "Reset all"
 msgstr "Ripristina tutto"
 
-#: gtk/src/main.rs:3841
+#: gtk/src/main.rs:3872
 msgid "Grade preview"
 msgstr "Anteprima del grade"
 
-#: gtk/src/main.rs:3861 qt/qml/Main.qml:162
+#: gtk/src/main.rs:3892 qt/qml/Main.qml:161
 msgid "Show clipping (C)"
 msgstr "Mostra clipping (C)"
 
-#: gtk/src/main.rs:3863 gtk/src/main.rs:6532 qt/qml/Main.qml:372
+#: gtk/src/main.rs:3894 gtk/src/main.rs:6554 qt/qml/Main.qml:375
 msgid "Show clipping"
 msgstr "Mostra clipping"
 
-#: gtk/src/main.rs:3868 qt/qml/Filmstrip.qml:24
+#: gtk/src/main.rs:3899 qt/qml/Filmstrip.qml:24
 msgid "All photos in the filmstrip (G)"
 msgstr "Tutte le foto della pellicola (G)"
 
-#: gtk/src/main.rs:3871 gtk/src/main.rs:6534 qt/qml/Main.qml:374
+#: gtk/src/main.rs:3902 gtk/src/main.rs:6556 qt/qml/Main.qml:377
 msgid "Grid of all photos"
 msgstr "Griglia di tutte le foto"
 
-#: gtk/src/main.rs:3886 qt/qml/PhotoCanvas.qml:248
+#: gtk/src/main.rs:3917 qt/qml/PhotoCanvas.qml:248
 msgid "Clipped highlights"
 msgstr "Alte luci bruciate"
 
-#: gtk/src/main.rs:3887 qt/qml/PhotoCanvas.qml:248
+#: gtk/src/main.rs:3918 qt/qml/PhotoCanvas.qml:248
 msgid "Crushed blacks"
 msgstr "Neri chiusi"
 
-#: gtk/src/main.rs:3888 qt/qml/PhotoCanvas.qml:248
+#: gtk/src/main.rs:3919 qt/qml/PhotoCanvas.qml:248
 msgid "Out of gamut"
 msgstr "Fuori gamut"
 
-#: gtk/src/main.rs:3927 qt/qml/Main.qml:281
+#: gtk/src/main.rs:3958 qt/qml/Main.qml:284
 msgid "Show the filmstrip"
 msgstr "Mostra la pellicola"
 
-#: gtk/src/main.rs:3927 gtk/src/main.rs:3932 gtk/src/main.rs:3933
-#: qt/qml/Main.qml:281
+#: gtk/src/main.rs:3958 gtk/src/main.rs:3963 gtk/src/main.rs:3964
+#: qt/qml/Main.qml:284
 msgid "Hide the filmstrip"
 msgstr "Nascondi la pellicola"
 
-#: gtk/src/main.rs:3955 qt/qml/PhotoCanvas.qml:83
+#: gtk/src/main.rs:3986 qt/qml/PhotoCanvas.qml:83
 msgid "Open a photo"
 msgstr "Apri una foto"
 
-#: gtk/src/main.rs:3956 qt/qml/PhotoCanvas.qml:89
+#: gtk/src/main.rs:3987 qt/qml/PhotoCanvas.qml:89
 msgid ""
 "Drop camera RAWs, JPEGs, TIFFs or PNGs here, or choose files. Open several "
 "to edit them together.\n"
@@ -1591,157 +1608,152 @@ msgstr ""
 "Aprine più di uno per modificarli insieme.\n"
 "Ogni grade si può esportare anche come LUT .cube."
 
-#: gtk/src/main.rs:3957 qt/qml/PhotoCanvas.qml:96
+#: gtk/src/main.rs:3988 qt/qml/PhotoCanvas.qml:96
 msgid "Open Photo…"
 msgstr "Apri foto…"
 
-#: gtk/src/main.rs:3986 qt/qml/Main.qml:257
+#: gtk/src/main.rs:4017 qt/qml/Main.qml:256
 msgid "Resize the sidebar"
 msgstr "Ridimensiona il pannello laterale"
 
-#: gtk/src/main.rs:4052 gtk/src/main.rs:4456 qt/qml/LutBrowser.qml:31
+#: gtk/src/main.rs:4083 gtk/src/main.rs:4477 qt/qml/LutBrowser.qml:31
 #: qt/qml/PrefsDialog.qml:61
 msgid "No folder"
 msgstr "Nessuna cartella"
 
-#: gtk/src/main.rs:4060 qt/qml/LutBrowser.qml:20 qt/qml/LutBrowser.qml:58
+#: gtk/src/main.rs:4091 qt/qml/LutBrowser.qml:20 qt/qml/LutBrowser.qml:58
 msgid "Choose LUT folder"
 msgstr "Scegli cartella LUT"
 
-#: gtk/src/main.rs:4069 qt/qml/LutBrowser.qml:24
+#: gtk/src/main.rs:4100 qt/qml/LutBrowser.qml:24
 msgid "Open the selected LUT in LUT Lab (to convert or combine it)"
 msgstr "Apri il LUT selezionato nel LUT Lab (per convertirlo o combinarlo)"
 
-#: gtk/src/main.rs:4078 qt/qml/LutBrowser.qml:21
+#: gtk/src/main.rs:4109 qt/qml/LutBrowser.qml:21
 msgid "Reload LUTs (F5)"
 msgstr "Ricarica i LUT (F5)"
 
-#: gtk/src/main.rs:4086 qt/qml/LutBrowser.qml:48
+#: gtk/src/main.rs:4117 qt/qml/LutBrowser.qml:48
 msgid "Subfolder"
 msgstr "Sottocartella"
 
-#: gtk/src/main.rs:4090 gtk/src/main.rs:6555 qt/qml/LutBrowser.qml:36
-#: qt/qml/Main.qml:396
+#: gtk/src/main.rs:4121 gtk/src/main.rs:6577 qt/qml/LutBrowser.qml:36
+#: qt/qml/Main.qml:399
 msgid "Search LUTs"
 msgstr "Cerca LUT"
 
-#: gtk/src/main.rs:4101 qt/qml/LutBrowser.qml:56
+#: gtk/src/main.rs:4132 qt/qml/LutBrowser.qml:56
 msgid "No LUTs"
 msgstr "Nessun LUT"
 
-#: gtk/src/main.rs:4102 qt/qml/LutBrowser.qml:57
+#: gtk/src/main.rs:4133 qt/qml/LutBrowser.qml:57
 msgid "Choose a folder with .cube files"
 msgstr "Scegli una cartella con file .cube"
 
-#: gtk/src/main.rs:4191 qt/qml/Main.qml:121
+#: gtk/src/main.rs:4222 qt/qml/Main.qml:121
 msgid "Back to the photos (Ctrl+B)"
 msgstr "Torna alle foto (Ctrl+B)"
 
-#: gtk/src/main.rs:4198 qt/qml/Main.qml:122
+#: gtk/src/main.rs:4229 qt/qml/Main.qml:122
 msgid "Open Photo (Ctrl+O)"
 msgstr "Apri foto (Ctrl+O)"
 
-#: gtk/src/main.rs:4204 qt/qml/Main.qml:124
+#: gtk/src/main.rs:4235 qt/qml/Main.qml:124
 msgid "Undo (Ctrl+Z)"
 msgstr "Annulla (Ctrl+Z)"
 
-#: gtk/src/main.rs:4205 qt/qml/Main.qml:125
+#: gtk/src/main.rs:4236 qt/qml/Main.qml:125
 msgid "Redo (Ctrl+Shift+Z)"
 msgstr "Ripeti (Ctrl+Maiusc+Z)"
 
-#: gtk/src/main.rs:4214
-#, rust-format
-msgid "{} stars ({})"
-msgstr "{} stelle ({})"
-
-#: gtk/src/main.rs:4227 qt/qml/Main.qml:150
+#: gtk/src/main.rs:4248 qt/qml/Main.qml:149
 msgid "Test chart: shows what the LUT does to neutrals, hues and skin (T)"
 msgstr "Test chart: mostra cosa fa il LUT a neutri, tonalità e pelli (T)"
 
-#: gtk/src/main.rs:4237 qt/qml/Main.qml:144
+#: gtk/src/main.rs:4258 qt/qml/Main.qml:143
 msgid "As in camera: white balance and exposure as shot"
 msgstr "Come in camera: bilanciamento del bianco ed esposizione come scattati"
 
-#: gtk/src/main.rs:4246 qt/qml/Main.qml:224
+#: gtk/src/main.rs:4267 qt/qml/Main.qml:223
 msgid "Default"
 msgstr "Predefinito"
 
-#: gtk/src/main.rs:4247 qt/qml/Main.qml:224
+#: gtk/src/main.rs:4268 qt/qml/Main.qml:223
 msgid "Black"
 msgstr "Nero"
 
-#: gtk/src/main.rs:4248 qt/qml/Main.qml:224
+#: gtk/src/main.rs:4269 qt/qml/Main.qml:223
 msgid "White"
 msgstr "Bianco"
 
-#: gtk/src/main.rs:4249 qt/qml/Main.qml:222
+#: gtk/src/main.rs:4270 qt/qml/Main.qml:221
 msgid "Preview background"
 msgstr "Sfondo anteprima"
 
-#: gtk/src/main.rs:4251 qt/qml/Main.qml:235
+#: gtk/src/main.rs:4272 qt/qml/Main.qml:234
 msgid "Copy Edits"
 msgstr "Copia modifiche"
 
-#: gtk/src/main.rs:4252 qt/qml/Main.qml:236
+#: gtk/src/main.rs:4273 qt/qml/Main.qml:235
 msgid "Paste Edits"
 msgstr "Incolla modifiche"
 
-#: gtk/src/main.rs:4253 qt/qml/Main.qml:237
+#: gtk/src/main.rs:4274 qt/qml/Main.qml:236
 msgid "Paste Edits to All Photos"
 msgstr "Incolla modifiche su tutte le foto"
 
-#: gtk/src/main.rs:4254 qt/qml/Main.qml:238
+#: gtk/src/main.rs:4275 qt/qml/Main.qml:237
 msgid "Reset All Edits"
 msgstr "Azzera tutte le modifiche"
 
-#: gtk/src/main.rs:4257 qt/qml/Main.qml:240
+#: gtk/src/main.rs:4278 qt/qml/Main.qml:239
 msgid "Merge Brackets to HDR…"
 msgstr "Unisci bracketing in HDR…"
 
-#: gtk/src/main.rs:4260 gtk/src/main.rs:6557 gtk/src/meta_ui.rs:145
-#: qt/src/view.rs:297 qt/qml/Main.qml:243 qt/qml/Main.qml:398
+#: gtk/src/main.rs:4281 gtk/src/main.rs:6579 gtk/src/meta_ui.rs:145
+#: qt/src/view.rs:297 qt/qml/Main.qml:242 qt/qml/Main.qml:401
 #: qt/qml/PrefsDialog.qml:11
 msgid "Preferences"
 msgstr "Preferenze"
 
-#: gtk/src/main.rs:4261 gtk/src/main.rs:6558 qt/qml/Main.qml:244
-#: qt/qml/Main.qml:408 qt/qml/ShortcutsDialog.qml:12
+#: gtk/src/main.rs:4282 gtk/src/main.rs:6580 qt/qml/Main.qml:243
+#: qt/qml/Main.qml:413 qt/qml/ShortcutsDialog.qml:12
 msgid "Keyboard Shortcuts"
 msgstr "Scorciatoie da tastiera"
 
-#: gtk/src/main.rs:4262 qt/qml/Main.qml:245
+#: gtk/src/main.rs:4283 qt/qml/Main.qml:244
 msgid "About RawVibes"
 msgstr "Informazioni su RawVibes"
 
-#: gtk/src/main.rs:4269 qt/qml/Main.qml:211
+#: gtk/src/main.rs:4290 qt/qml/Main.qml:210
 msgid "Main Menu"
 msgstr "Menu principale"
 
-#: gtk/src/main.rs:4288 qt/qml/Main.qml:156
+#: gtk/src/main.rs:4309 qt/qml/Main.qml:155
 msgid "Before / after (\\)"
 msgstr "Prima / dopo (\\)"
 
-#: gtk/src/main.rs:4293 qt/qml/Main.qml:126
+#: gtk/src/main.rs:4314 qt/qml/Main.qml:126
 msgid "Copy edits (Ctrl+Shift+C)"
 msgstr "Copia modifiche (Ctrl+Maiusc+C)"
 
-#: gtk/src/main.rs:4295 qt/qml/Main.qml:127
+#: gtk/src/main.rs:4316 qt/qml/Main.qml:127
 msgid "Paste edits (Ctrl+Shift+V)"
 msgstr "Incolla modifiche (Ctrl+Maiusc+V)"
 
-#: gtk/src/main.rs:4298 qt/qml/Main.qml:130
+#: gtk/src/main.rs:4319 qt/qml/Main.qml:130
 msgid "Paste edits to every photo in the filmstrip, crops kept"
 msgstr "Incolla le modifiche su tutte le foto della pellicola, ritagli esclusi"
 
-#: gtk/src/main.rs:4304
+#: gtk/src/main.rs:4325
 msgid "Fullscreen (F11)"
 msgstr "Schermo intero (F11)"
 
-#: gtk/src/main.rs:4320 qt/qml/Main.qml:214
+#: gtk/src/main.rs:4341 qt/qml/Main.qml:213
 msgid "Show panel"
 msgstr "Mostra pannello"
 
-#: gtk/src/main.rs:4433 qt/qml/Main.qml:349
+#: gtk/src/main.rs:4454 qt/qml/Main.qml:352
 msgid ""
 "RAW development, colour grading and 3D .cube LUT creation, GPU accelerated "
 "(Vulkan/Metal)."
@@ -1749,29 +1761,29 @@ msgstr ""
 "Sviluppo RAW, color grading e creazione di LUT 3D .cube, accelerato su GPU "
 "(Vulkan/Metal)."
 
-#: gtk/src/main.rs:4447 qt/qml/PrefsDialog.qml:63
+#: gtk/src/main.rs:4468 qt/qml/PrefsDialog.qml:63
 msgid "Choose folder"
 msgstr "Scegli cartella"
 
-#: gtk/src/main.rs:4455 gtk/src/main.rs:5709 qt/qml/PrefsDialog.qml:60
+#: gtk/src/main.rs:4476 gtk/src/main.rs:5731 qt/qml/PrefsDialog.qml:60
 msgid "LUT folder"
 msgstr "Cartella LUT"
 
-#: gtk/src/main.rs:4461 qt/qml/PrefsDialog.qml:53
+#: gtk/src/main.rs:4482 qt/qml/PrefsDialog.qml:53
 msgid "LUT library"
 msgstr "Libreria LUT"
 
-#: gtk/src/main.rs:4462 qt/qml/PrefsDialog.qml:54
+#: gtk/src/main.rs:4483 qt/qml/PrefsDialog.qml:54
 msgid "LUT files in this folder and its subfolders appear in the LUT browser."
 msgstr ""
 "I file LUT di questa cartella e delle sue sottocartelle compaiono nel "
 "browser dei LUT."
 
-#: gtk/src/main.rs:4468 qt/qml/PrefsDialog.qml:66
+#: gtk/src/main.rs:4489 qt/qml/PrefsDialog.qml:66
 msgid "Preview while editing"
 msgstr "Anteprima durante le modifiche"
 
-#: gtk/src/main.rs:4470 qt/qml/PrefsDialog.qml:73
+#: gtk/src/main.rs:4491 qt/qml/PrefsDialog.qml:73
 msgid ""
 "Faster previews are softer while you drag. Automatic measures this "
 "computer's graphics card and keeps dragging smooth."
@@ -1779,15 +1791,15 @@ msgstr ""
 "Le anteprime più veloci sono più morbide mentre trascini. Automatica misura "
 "la scheda grafica di questo computer e mantiene il trascinamento fluido."
 
-#: gtk/src/main.rs:4477 qt/qml/PrefsDialog.qml:65
+#: gtk/src/main.rs:4498 qt/qml/PrefsDialog.qml:65
 msgid "RAW development"
 msgstr "Sviluppo RAW"
 
-#: gtk/src/main.rs:4480 qt/qml/PrefsDialog.qml:75
+#: gtk/src/main.rs:4501 qt/qml/PrefsDialog.qml:75
 msgid "Sharpen the preview when you stop"
 msgstr "Rendi nitida l'anteprima quando ti fermi"
 
-#: gtk/src/main.rs:4482 qt/qml/PrefsDialog.qml:76
+#: gtk/src/main.rs:4503 qt/qml/PrefsDialog.qml:76
 msgid ""
 "Renders the full-quality frame after each change. Turn off on slower "
 "computers to keep editing responsive."
@@ -1795,11 +1807,11 @@ msgstr ""
 "Calcola il fotogramma a piena qualità dopo ogni modifica. Disattivala sui "
 "computer più lenti per mantenere la modifica reattiva."
 
-#: gtk/src/main.rs:4490 qt/qml/PrefsDialog.qml:81
+#: gtk/src/main.rs:4511 qt/qml/PrefsDialog.qml:81
 msgid "Open RAWs as in camera"
 msgstr "Apri i RAW come in camera"
 
-#: gtk/src/main.rs:4491 qt/qml/PrefsDialog.qml:82
+#: gtk/src/main.rs:4512 qt/qml/PrefsDialog.qml:82
 msgid ""
 "A RAW you have not edited yet starts from the camera's white balance and "
 "exposure."
@@ -1807,277 +1819,277 @@ msgstr ""
 "Un RAW non ancora modificato parte dal bilanciamento del bianco e "
 "dall'esposizione della fotocamera."
 
-#: gtk/src/main.rs:4498 qt/qml/PrefsDialog.qml:20
+#: gtk/src/main.rs:4519 qt/qml/PrefsDialog.qml:20
 msgid "General"
 msgstr "Generale"
 
-#: gtk/src/main.rs:4839 gtk/src/main.rs:6518 gtk/src/main.rs:6803
-#: qt/qml/Main.qml:358
+#: gtk/src/main.rs:4860 gtk/src/main.rs:6540 gtk/src/main.rs:6827
+#: qt/qml/Main.qml:361
 msgid "Open Photo"
 msgstr "Apri foto"
 
-#: gtk/src/main.rs:4862
+#: gtk/src/main.rs:4883
 msgid "Merge Brackets to HDR"
 msgstr "Unisci bracketing in HDR"
 
-#: gtk/src/main.rs:4872 qt/src/app.rs:1139
+#: gtk/src/main.rs:4893 qt/src/app.rs:1140
 msgid "Pick two or more RAWs of the same scene at different exposures"
 msgstr "Scegli due o più RAW della stessa scena a esposizioni diverse"
 
-#: gtk/src/main.rs:4878 qt/src/app.rs:1145
+#: gtk/src/main.rs:4899 qt/src/app.rs:1146
 #, rust-format
 msgid "Merging {} photos to HDR…"
 msgstr "Unione di {} foto in HDR…"
 
-#: gtk/src/main.rs:4886 qt/src/app.rs:1153
+#: gtk/src/main.rs:4907 qt/src/app.rs:1154
 #, rust-format
 msgid "HDR merge saved: {}"
 msgstr "Unione HDR salvata: {}"
 
-#: gtk/src/main.rs:4889 qt/src/app.rs:1156
+#: gtk/src/main.rs:4910 qt/src/app.rs:1157
 #, rust-format
 msgid "HDR merge failed: {}"
 msgstr "Unione HDR non riuscita: {}"
 
-#: gtk/src/main.rs:4908 gtk/src/main.rs:5421 qt/src/app.rs:1175
-#: qt/src/app.rs:1580
+#: gtk/src/main.rs:4929 gtk/src/main.rs:5443 qt/src/app.rs:1176
+#: qt/src/app.rs:1585
 #, rust-format
 msgid "Cannot open {}: {}"
 msgstr "Impossibile aprire {}: {}"
 
-#: gtk/src/main.rs:5005 qt/src/app.rs:1263
+#: gtk/src/main.rs:5026 qt/src/app.rs:1268
 #, rust-format
 msgid "{} LUTs of this photo are missing"
 msgstr "Mancano {} LUT di questa foto"
 
-#: gtk/src/main.rs:5018 qt/src/app.rs:1281
+#: gtk/src/main.rs:5039 qt/src/app.rs:1286
 msgid "No camera JPEG to match the tone curve to"
 msgstr "Nessun JPEG della fotocamera a cui adattare la curva tonale"
 
-#: gtk/src/main.rs:5025 qt/src/app.rs:1288
+#: gtk/src/main.rs:5046 qt/src/app.rs:1293
 msgid "Tone curve matched to the camera JPEG"
 msgstr "Curva tonale adattata al JPEG della fotocamera"
 
-#: gtk/src/main.rs:5031 qt/src/app.rs:1299
+#: gtk/src/main.rs:5052 qt/src/app.rs:1304
 #, rust-format
 msgid "The camera applied the LUT “{}” at {}%"
 msgstr "La fotocamera ha applicato il LUT “{}” al {}%"
 
-#: gtk/src/main.rs:5033 qt/src/app.rs:1301
+#: gtk/src/main.rs:5054 qt/src/app.rs:1306
 msgid "Use LUT"
 msgstr "Usa il LUT"
 
-#: gtk/src/main.rs:5036 qt/src/app.rs:1304
+#: gtk/src/main.rs:5057 qt/src/app.rs:1309
 #, rust-format
 msgid "The camera applied the LUT “{}”: not in your LUT folder"
 msgstr "La fotocamera ha applicato il LUT “{}”: non è nella tua cartella LUT"
 
-#: gtk/src/main.rs:5037 qt/src/app.rs:1305
+#: gtk/src/main.rs:5058 qt/src/app.rs:1310
 msgid "Find…"
 msgstr "Trova…"
 
-#: gtk/src/main.rs:5041
+#: gtk/src/main.rs:5062
 #, rust-format
 msgid "Find the LUT “{}”"
 msgstr "Trova il LUT “{}”"
 
-#: gtk/src/main.rs:5087 qt/src/app.rs:1341
+#: gtk/src/main.rs:5108 qt/src/app.rs:1346
 msgid "This RAW has no camera JPEG to match"
 msgstr "Questo RAW non contiene un JPEG della fotocamera da seguire"
 
-#: gtk/src/main.rs:5091 gtk/src/main.rs:5112 gtk/src/main.rs:5122
+#: gtk/src/main.rs:5112 gtk/src/main.rs:5133 gtk/src/main.rs:5143
 #: qt/src/app.rs:1033
 #, rust-format
 msgid "Cannot save the setting: {}"
 msgstr "Impossibile salvare l'impostazione: {}"
 
-#: gtk/src/main.rs:5172 qt/src/app/flows.rs:772
+#: gtk/src/main.rs:5190 qt/src/app/flows.rs:768
 #, rust-format
 msgid "Cannot read the edits saved for {}: {}"
 msgstr "Impossibile leggere le modifiche salvate per {}: {}"
 
-#: gtk/src/main.rs:5265 qt/src/app.rs:1440
+#: gtk/src/main.rs:5287 qt/src/app.rs:1445
 msgid "All edits cleared"
 msgstr "Tutte le modifiche azzerate"
 
-#: gtk/src/main.rs:5331 qt/src/app.rs:1494
+#: gtk/src/main.rs:5353 qt/src/app.rs:1499
 msgid "Edits copied"
 msgstr "Modifiche copiate"
 
-#: gtk/src/main.rs:5339 qt/src/app.rs:1502
+#: gtk/src/main.rs:5361 qt/src/app.rs:1507
 msgid "Edits pasted: Ctrl+Z undoes it"
 msgstr "Modifiche incollate: Ctrl+Z per annullare"
 
-#: gtk/src/main.rs:5349 qt/src/app.rs:1511
+#: gtk/src/main.rs:5371 qt/src/app.rs:1516
 #, rust-format
 msgid "Edits pasted onto {} more photos (crops kept)"
 msgstr "Modifiche incollate su altre {} foto (ritagli invariati)"
 
-#: gtk/src/main.rs:5352 qt/src/app.rs:1514
+#: gtk/src/main.rs:5374 qt/src/app.rs:1519
 #, rust-format
 msgid "Edits pasted onto {} more photos, {} failed: {}"
 msgstr "Modifiche incollate su altre {} foto, {} non riuscite: {}"
 
-#: gtk/src/main.rs:5391
+#: gtk/src/main.rs:5413
 msgid "Choose Reference"
 msgstr "Scegli riferimento"
 
-#: gtk/src/main.rs:5464 qt/src/app.rs:1638
+#: gtk/src/main.rs:5486 qt/src/app.rs:1643
 #, rust-format
 msgid "Preset “{}” saved"
 msgstr "Preset “{}” salvato"
 
-#: gtk/src/main.rs:5465 gtk/src/main.rs:5522 qt/src/app.rs:1639
-#: qt/src/app.rs:1699
+#: gtk/src/main.rs:5487 gtk/src/main.rs:5544 qt/src/app.rs:1644
+#: qt/src/app.rs:1704
 #, rust-format
 msgid "Cannot save the preset: {}"
 msgstr "Impossibile salvare il preset: {}"
 
-#: gtk/src/main.rs:5473 qt/src/app.rs:1648
+#: gtk/src/main.rs:5495 qt/src/app.rs:1653
 #, rust-format
 msgid "Preset “{}” applied"
 msgstr "Preset “{}” applicato"
 
-#: gtk/src/main.rs:5477 qt/src/app.rs:1652
+#: gtk/src/main.rs:5499 qt/src/app.rs:1657
 #, rust-format
 msgid "Cannot read the preset: {}"
 msgstr "Impossibile leggere il preset: {}"
 
-#: gtk/src/main.rs:5483 qt/src/app.rs:1657
+#: gtk/src/main.rs:5505 qt/src/app.rs:1662
 #, rust-format
 msgid "Cannot delete the preset: {}"
 msgstr "Impossibile eliminare il preset: {}"
 
-#: gtk/src/main.rs:5487 qt/src/app.rs:1661
+#: gtk/src/main.rs:5509 qt/src/app.rs:1666
 #, rust-format
 msgid "Preset “{}” deleted"
 msgstr "Preset “{}” eliminato"
 
-#: gtk/src/main.rs:5493 qt/src/app.rs:1667
+#: gtk/src/main.rs:5515 qt/src/app.rs:1672
 #, rust-format
 msgid "Cannot restore the preset: {}"
 msgstr "Impossibile ripristinare il preset: {}"
 
-#: gtk/src/main.rs:5498
+#: gtk/src/main.rs:5520
 msgid "Import Preset"
 msgstr "Importa preset"
 
-#: gtk/src/main.rs:5505 qt/src/app.rs:1682
+#: gtk/src/main.rs:5527 qt/src/app.rs:1687
 #, rust-format
 msgid "Not a valid preset: {}"
 msgstr "Preset non valido: {}"
 
-#: gtk/src/main.rs:5510
+#: gtk/src/main.rs:5532
 msgid "Export Preset"
 msgstr "Esporta preset"
 
-#: gtk/src/main.rs:5521 qt/src/app.rs:1698
+#: gtk/src/main.rs:5543 qt/src/app.rs:1703
 #, rust-format
 msgid "Preset saved: {}"
 msgstr "Preset salvato: {}"
 
-#: gtk/src/main.rs:5550
+#: gtk/src/main.rs:5572
 #, rust-format
 msgid "Export {}"
 msgstr "Esporta {}"
 
-#: gtk/src/main.rs:5595 qt/src/app.rs:1773
+#: gtk/src/main.rs:5617 qt/src/app.rs:1778
 msgid "Open a photo to export it"
 msgstr "Apri una foto per esportarla"
 
-#: gtk/src/main.rs:5649 qt/src/app.rs:1838
+#: gtk/src/main.rs:5671 qt/src/app.rs:1843
 #, rust-format
 msgid "about {}"
 msgstr "circa {}"
 
-#: gtk/src/main.rs:5664
+#: gtk/src/main.rs:5686
 msgid "Export Photos To"
 msgstr "Esporta le foto in"
 
-#: gtk/src/main.rs:5720 qt/src/app.rs:1866
+#: gtk/src/main.rs:5742 qt/src/app.rs:1871
 #, rust-format
 msgid "Cannot save the LUT folder: {}"
 msgstr "Impossibile salvare la cartella LUT: {}"
 
-#: gtk/src/main.rs:5736 qt/src/app/flows.rs:887
+#: gtk/src/main.rs:5758 qt/src/app/flows.rs:886
 #, rust-format
 msgid "{} files skipped: {}"
 msgstr "{} file ignorati: {}"
 
-#: gtk/src/main.rs:5752 qt/src/app/flows.rs:894
+#: gtk/src/main.rs:5774 qt/src/app/flows.rs:893
 #, rust-format
 msgid "Very large library: showing the first {} LUTs"
 msgstr "Libreria molto grande: mostrati i primi {} LUT"
 
-#: gtk/src/main.rs:5792 qt/src/view.rs:169
+#: gtk/src/main.rs:5814 qt/src/view.rs:169
 msgid "All folders"
 msgstr "Tutte le cartelle"
 
-#: gtk/src/main.rs:5794 qt/src/view.rs:170
+#: gtk/src/main.rs:5816 qt/src/view.rs:170
 msgid "Main folder"
 msgstr "Cartella principale"
 
-#: gtk/src/main.rs:5900 gtk/src/main.rs:6008 qt/src/app.rs:1934
-#: qt/src/app.rs:2032
+#: gtk/src/main.rs:5922 gtk/src/main.rs:6030 qt/src/app.rs:1939
+#: qt/src/app.rs:2037
 #, rust-format
 msgid "Cannot read {}: {}"
 msgstr "Impossibile leggere {}: {}"
 
-#: gtk/src/main.rs:5978 qt/src/app.rs:2008
+#: gtk/src/main.rs:6000 qt/src/app.rs:2013
 msgid "Select a LUT in the browser first"
 msgstr "Seleziona prima un LUT nel browser"
 
-#: gtk/src/main.rs:5982
+#: gtk/src/main.rs:6004
 msgid "Add LUT"
 msgstr "Aggiungi LUT"
 
-#: gtk/src/main.rs:5983
+#: gtk/src/main.rs:6005
 msgid "LUTs (.cube, .vlt, HALD .png)"
 msgstr "LUT (.cube, .vlt, HALD .png)"
 
-#: gtk/src/main.rs:6063 qt/src/app.rs:2067
+#: gtk/src/main.rs:6085 qt/src/app.rs:2072
 msgid "The LUT folder was moved or deleted: press F5 to choose it again"
 msgstr ""
 "La cartella dei LUT è stata spostata o eliminata: premi F5 per sceglierla di "
 "nuovo"
 
-#: gtk/src/main.rs:6320 qt/src/app/flows.rs:1489
+#: gtk/src/main.rs:6342 qt/src/app/flows.rs:1488
 #, rust-format
 msgid "GPU error: {}"
 msgstr "Errore GPU: {}"
 
-#: gtk/src/main.rs:6344 qt/src/app/flows.rs:1510
+#: gtk/src/main.rs:6366 qt/src/app/flows.rs:1509
 #, rust-format
 msgid "LUT saved: {}"
 msgstr "LUT salvato: {}"
 
-#: gtk/src/main.rs:6346 gtk/src/main.rs:6377 qt/src/app/flows.rs:1511
-#: qt/src/app/flows.rs:1544
+#: gtk/src/main.rs:6368 gtk/src/main.rs:6399 qt/src/app/flows.rs:1510
+#: qt/src/app/flows.rs:1543
 #, rust-format
 msgid "Export failed: {}"
 msgstr "Esportazione fallita: {}"
 
-#: gtk/src/main.rs:6374 qt/src/app/flows.rs:1541
+#: gtk/src/main.rs:6396 qt/src/app/flows.rs:1540
 #, rust-format
 msgid "Photo saved: {}"
 msgstr "Foto salvata: {}"
 
-#: gtk/src/main.rs:6420 qt/src/app/flows.rs:1584
+#: gtk/src/main.rs:6442 qt/src/app/flows.rs:1583
 #, rust-format
 msgid "AI noise reduction unavailable: {}"
 msgstr "Riduzione rumore IA non disponibile: {}"
 
-#: gtk/src/main.rs:6434 qt/src/app/flows.rs:1597
+#: gtk/src/main.rs:6456 qt/src/app/flows.rs:1596
 msgid "Pick a grey area that is not too dark or too bright"
 msgstr "Scegli un'area grigia né troppo scura né troppo chiara"
 
-#: gtk/src/main.rs:6449 qt/qml/GradePage.qml:23
+#: gtk/src/main.rs:6471 qt/qml/GradePage.qml:23
 #, rust-format
 msgid "Exported LUT input: <b>{}</b>. <a href=\"photo\">Change in Photo</a>"
 msgstr ""
 "Ingresso del LUT esportato: <b>{}</b>. <a href=\"photo\">Cambialo in Foto</a>"
 
-#: gtk/src/main.rs:6455 qt/src/view.rs:697
+#: gtk/src/main.rs:6477 qt/src/view.rs:697
 #, rust-format
 msgid ""
 "The photo's signal: RAWs are developed into {}, a JPEG or TIFF must already "
@@ -2086,7 +2098,7 @@ msgstr ""
 "Il segnale della foto: i RAW vengono sviluppati in {}, un JPEG o TIFF deve "
 "esserlo già. Il LUT esportato va da questo log a Rec.709."
 
-#: gtk/src/main.rs:6460 qt/src/view.rs:702
+#: gtk/src/main.rs:6482 qt/src/view.rs:702
 msgid ""
 "The photo's signal and the exported LUT's input. Standard: a normal picture "
 "(Rec.709), like a camera's standard picture profile."
@@ -2094,235 +2106,232 @@ msgstr ""
 "Il segnale della foto e l'ingresso del LUT esportato. Standard: un'immagine "
 "normale (Rec.709), come il profilo foto standard di una fotocamera."
 
-#: gtk/src/main.rs:6480 qt/qml/LutMenu.qml:9 qt/qml/Main.qml:201
+#: gtk/src/main.rs:6502 qt/qml/LutMenu.qml:9 qt/qml/Main.qml:200
 msgid "33³ .cube · cameras and monitors"
 msgstr "33³ .cube · fotocamere e monitor"
 
-#: gtk/src/main.rs:6481 qt/qml/LutMenu.qml:10 qt/qml/Main.qml:202
+#: gtk/src/main.rs:6503 qt/qml/LutMenu.qml:10 qt/qml/Main.qml:201
 msgid "65³ .cube · grading and editing"
 msgstr "65³ .cube · grading e montaggio"
 
-#: gtk/src/main.rs:6482 qt/qml/LutMenu.qml:11 qt/qml/Main.qml:203
+#: gtk/src/main.rs:6504 qt/qml/LutMenu.qml:11 qt/qml/Main.qml:202
 msgid "129³ .cube · maximum precision"
 msgstr "129³ .cube · massima precisione"
 
-#: gtk/src/main.rs:6483
+#: gtk/src/main.rs:6505
 msgid "LUT · .cube"
 msgstr "LUT · .cube"
 
-#: gtk/src/main.rs:6485 qt/qml/LutMenu.qml:13 qt/qml/Main.qml:205
+#: gtk/src/main.rs:6507 qt/qml/LutMenu.qml:13 qt/qml/Main.qml:204
 msgid "Panasonic VLT · 17³ .vlt"
 msgstr "Panasonic VLT · 17³ .vlt"
 
-#: gtk/src/main.rs:6486 qt/qml/LutMenu.qml:14 qt/qml/Main.qml:206
+#: gtk/src/main.rs:6508 qt/qml/LutMenu.qml:14 qt/qml/Main.qml:205
 msgid "HALD CLUT · 64³ .png"
 msgstr "HALD CLUT · 64³ .png"
 
-#: gtk/src/main.rs:6487
+#: gtk/src/main.rs:6509
 msgid "LUT · other formats"
 msgstr "LUT · altri formati"
 
-#: gtk/src/main.rs:6490 qt/qml/Main.qml:208
+#: gtk/src/main.rs:6512 qt/qml/Main.qml:207
 msgid "HALD identity · .png"
 msgstr "HALD identità · .png"
 
-#: gtk/src/main.rs:6491
+#: gtk/src/main.rs:6513
 msgid "Tools"
 msgstr "Strumenti"
 
-#: gtk/src/main.rs:6519 qt/qml/Main.qml:407
+#: gtk/src/main.rs:6541 qt/qml/Main.qml:412
 msgid "Back to the photos"
 msgstr "Torna alle foto"
 
-#: gtk/src/main.rs:6521 qt/qml/Main.qml:360
+#: gtk/src/main.rs:6543 qt/qml/Main.qml:363
 msgid "Redo"
 msgstr "Ripeti"
 
-#: gtk/src/main.rs:6522 qt/qml/Main.qml:361
+#: gtk/src/main.rs:6544 qt/qml/Main.qml:364
 msgid "Copy edits"
 msgstr "Copia modifiche"
 
-#: gtk/src/main.rs:6523 qt/qml/Main.qml:362
+#: gtk/src/main.rs:6545 qt/qml/Main.qml:365
 msgid "Paste edits"
 msgstr "Incolla modifiche"
 
-#: gtk/src/main.rs:6525 qt/qml/Main.qml:364
+#: gtk/src/main.rs:6547 gtk/src/main.rs:6593 qt/qml/Main.qml:367
+#: qt/qml/Main.qml:407
 msgid "No stars"
 msgstr "Nessuna stella"
 
-#: gtk/src/main.rs:6526 qt/qml/Main.qml:365
+#: gtk/src/main.rs:6548 qt/qml/Main.qml:368
 msgid "Colour label: red, yellow, green, blue"
 msgstr "Etichetta colore: rosso, giallo, verde, blu"
 
-#: gtk/src/main.rs:6527 qt/qml/Main.qml:242 qt/qml/Main.qml:367
+#: gtk/src/main.rs:6549 qt/qml/Main.qml:241 qt/qml/Main.qml:370
 msgid "Fullscreen"
 msgstr "Schermo intero"
 
-#: gtk/src/main.rs:6528 qt/qml/Main.qml:368
+#: gtk/src/main.rs:6550 qt/qml/Main.qml:371
 msgid "Export photo"
 msgstr "Esporta foto"
 
-#: gtk/src/main.rs:6529 qt/qml/Main.qml:369
+#: gtk/src/main.rs:6551 qt/qml/Main.qml:372
 msgid "Export LUT · 33³ .cube"
 msgstr "Esporta LUT · .cube 33³"
 
-#: gtk/src/main.rs:6530 qt/qml/Main.qml:370
+#: gtk/src/main.rs:6552 qt/qml/Main.qml:373
 msgid "Before / after"
 msgstr "Prima / dopo"
 
-#: gtk/src/main.rs:6536 qt/qml/Main.qml:377
+#: gtk/src/main.rs:6558 qt/qml/Main.qml:380
 msgid "Cancel crop"
 msgstr "Annulla ritaglio"
 
-#: gtk/src/main.rs:6537 qt/qml/Main.qml:378
+#: gtk/src/main.rs:6559 qt/qml/Main.qml:381
 msgid "Apply crop"
 msgstr "Applica ritaglio"
 
-#: gtk/src/main.rs:6538 qt/qml/Main.qml:379
+#: gtk/src/main.rs:6560 qt/qml/Main.qml:382
 msgid "Zoom to fit"
 msgstr "Adatta alla finestra"
 
-#: gtk/src/main.rs:6539 qt/qml/Main.qml:380
+#: gtk/src/main.rs:6561 qt/qml/Main.qml:383
 msgid "Actual size"
 msgstr "Dimensione reale"
 
-#: gtk/src/main.rs:6540 qt/qml/Main.qml:381
+#: gtk/src/main.rs:6562 qt/qml/Main.qml:384
 msgid "Zoom in"
 msgstr "Ingrandisci"
 
-#: gtk/src/main.rs:6541 qt/qml/Main.qml:382
+#: gtk/src/main.rs:6563 qt/qml/Main.qml:385
 msgid "Zoom out"
 msgstr "Riduci"
 
-#: gtk/src/main.rs:6542 qt/qml/Main.qml:383
+#: gtk/src/main.rs:6564 qt/qml/Main.qml:386
 msgid "Save preset"
 msgstr "Salva preset"
 
-#: gtk/src/main.rs:6543 qt/qml/Main.qml:384
+#: gtk/src/main.rs:6565 qt/qml/Main.qml:387
 msgid "Photo view"
 msgstr "Vista Foto"
 
-#: gtk/src/main.rs:6544 qt/qml/Main.qml:385
+#: gtk/src/main.rs:6566 qt/qml/Main.qml:388
 msgid "Grade view"
 msgstr "Vista Grade"
 
-#: gtk/src/main.rs:6545 qt/qml/Main.qml:386
+#: gtk/src/main.rs:6567 qt/qml/Main.qml:389
 msgid "Masks view"
 msgstr "Vista Maschere"
 
-#: gtk/src/main.rs:6546 qt/qml/Main.qml:387
+#: gtk/src/main.rs:6568 qt/qml/Main.qml:390
 msgid "Show the mask overlay"
 msgstr "Mostra la maschera sulla foto"
 
-#: gtk/src/main.rs:6547 qt/qml/Main.qml:388
+#: gtk/src/main.rs:6569 qt/qml/Main.qml:391
 msgid "Rename the mask"
 msgstr "Rinomina la maschera"
 
-#: gtk/src/main.rs:6548 qt/qml/Main.qml:389
+#: gtk/src/main.rs:6570 qt/qml/Main.qml:392
 msgid "Delete the mask"
 msgstr "Elimina la maschera"
 
-#: gtk/src/main.rs:6549 qt/qml/Main.qml:390
+#: gtk/src/main.rs:6571 qt/qml/Main.qml:393
 msgid "Smaller brush"
 msgstr "Pennello più piccolo"
 
-#: gtk/src/main.rs:6550 qt/qml/Main.qml:391
+#: gtk/src/main.rs:6572 qt/qml/Main.qml:394
 msgid "Larger brush"
 msgstr "Pennello più grande"
 
-#: gtk/src/main.rs:6551 qt/qml/Main.qml:392
+#: gtk/src/main.rs:6573 qt/qml/Main.qml:395
 msgid "Brush follows edges"
 msgstr "Il pennello segue i bordi"
 
-#: gtk/src/main.rs:6552 qt/qml/Main.qml:393
+#: gtk/src/main.rs:6574 qt/qml/Main.qml:396
 msgid "Metadata view"
 msgstr "Vista Metadati"
 
-#: gtk/src/main.rs:6553 qt/qml/Main.qml:394
+#: gtk/src/main.rs:6575 qt/qml/Main.qml:397
 msgid "LUT Lab view"
 msgstr "Vista LUT Lab"
 
-#: gtk/src/main.rs:6556 qt/qml/Main.qml:397
+#: gtk/src/main.rs:6578 qt/qml/Main.qml:400
 msgid "Reload LUTs"
 msgstr "Ricarica i LUT"
 
-#: gtk/src/main.rs:6563
+#: gtk/src/main.rs:6585
 msgid "Choosing photos"
 msgstr "Scelta delle foto"
 
-#: gtk/src/main.rs:6565 qt/qml/Main.qml:399
+#: gtk/src/main.rs:6587 qt/qml/Main.qml:402
 msgid "Open a folder"
 msgstr "Apri una cartella"
 
-#: gtk/src/main.rs:6566 qt/qml/Main.qml:400
+#: gtk/src/main.rs:6588 qt/qml/Main.qml:403
 msgid "Folder above"
 msgstr "Cartella superiore"
 
-#: gtk/src/main.rs:6567
+#: gtk/src/main.rs:6589
 msgid "Show the photo large"
 msgstr "Mostra la foto in grande"
 
-#: gtk/src/main.rs:6568 qt/qml/Main.qml:401
+#: gtk/src/main.rs:6590 qt/qml/Main.qml:404
 msgid "Previous and next photo"
 msgstr "Foto precedente e successiva"
 
-#: gtk/src/main.rs:6569 qt/qml/Main.qml:402
-msgid "Select or unselect the photo"
-msgstr "Seleziona o deseleziona la foto"
-
-#: gtk/src/main.rs:6570 qt/qml/Main.qml:403
+#: gtk/src/main.rs:6594 qt/qml/Main.qml:408
 msgid "Back to the grid"
 msgstr "Torna alla griglia"
 
-#: gtk/src/main.rs:6572 qt/qml/Main.qml:405
+#: gtk/src/main.rs:6596 qt/qml/Main.qml:410
 msgid "Edit the selected photos"
 msgstr "Modifica le foto selezionate"
 
-#: gtk/src/main.rs:6573 qt/qml/Main.qml:406
+#: gtk/src/main.rs:6597 qt/qml/Main.qml:411
 msgid "Read the folder again"
 msgstr "Rileggi la cartella"
 
-#: gtk/src/main.rs:6729 qt/src/app.rs:2417
+#: gtk/src/main.rs:6753 qt/src/app.rs:2422
 msgid "Photos and RAWs"
 msgstr "Foto e RAW"
 
-#: gtk/src/main.rs:6737 qt/src/app.rs:2429
+#: gtk/src/main.rs:6761 qt/src/app.rs:2434
 msgid "RawVibes presets"
 msgstr "Preset di RawVibes"
 
-#: gtk/src/main.rs:6742 qt/src/app.rs:2408
+#: gtk/src/main.rs:6766 qt/src/app.rs:2413
 msgid "Open a photo first: the match is computed on it"
 msgstr "Apri prima una foto: l'abbinamento viene calcolato su di essa"
 
-#: gtk/src/main.rs:6752 qt/src/view.rs:313
+#: gtk/src/main.rs:6776 qt/src/view.rs:313
 msgid "Fine colour film, ISO 100"
 msgstr "Colore fine, ISO 100"
 
-#: gtk/src/main.rs:6753 qt/src/view.rs:314
+#: gtk/src/main.rs:6777 qt/src/view.rs:314
 msgid "Colour film, ISO 400"
 msgstr "Colore, ISO 400"
 
-#: gtk/src/main.rs:6754 qt/src/view.rs:315
+#: gtk/src/main.rs:6778 qt/src/view.rs:315
 msgid "Fast colour film, ISO 800"
 msgstr "Colore rapida, ISO 800"
 
-#: gtk/src/main.rs:6755 qt/src/view.rs:316
+#: gtk/src/main.rs:6779 qt/src/view.rs:316
 msgid "Pushed colour film, ISO 3200"
 msgstr "Colore tirata, ISO 3200"
 
-#: gtk/src/main.rs:6756 qt/src/view.rs:317
+#: gtk/src/main.rs:6780 qt/src/view.rs:317
 msgid "Fine black & white, ISO 100"
 msgstr "Bianco e nero fine, ISO 100"
 
-#: gtk/src/main.rs:6757 qt/src/view.rs:318
+#: gtk/src/main.rs:6781 qt/src/view.rs:318
 msgid "Classic black & white, ISO 400"
 msgstr "Bianco e nero classica, ISO 400"
 
-#: gtk/src/main.rs:6758 qt/src/view.rs:319
+#: gtk/src/main.rs:6782 qt/src/view.rs:319
 msgid "Medium format"
 msgstr "Medio formato"
 
-#: gtk/src/main.rs:6759 qt/src/view.rs:320
+#: gtk/src/main.rs:6783 qt/src/view.rs:320
 msgid "Super 16 cinema"
 msgstr "Super 16 cinema"
 
@@ -2821,7 +2830,7 @@ msgstr "Salva"
 msgid "Replace Preset?"
 msgstr "Sostituire il preset?"
 
-#: gtk/src/presets_ui.rs:137 qt/src/app.rs:1617
+#: gtk/src/presets_ui.rs:137 qt/src/app.rs:1622
 #, rust-format
 msgid ""
 "A preset named “{}” already exists. Replacing it overwrites its settings."
@@ -2862,7 +2871,7 @@ msgstr "Dimensione reale (Ctrl+1)"
 msgid "All files"
 msgstr "Tutti i file"
 
-#: qt/qml/Main.qml:402
+#: qt/qml/Main.qml:405
 msgid "Space"
 msgstr "Spazio"
 

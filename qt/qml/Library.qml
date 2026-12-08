@@ -12,9 +12,11 @@ Rectangle {
     readonly property var photos: Store.libraryPhotos
     readonly property var folders: s.folders || []
     readonly property var large: s.large || null
+    readonly property bool largePicked: large !== null && large.picked
     readonly property bool started: !!s.dir
     readonly property var picked: new Set(s.picked || [])
     function act(a) { Store.cmd("library", { act: a }) }
+    function rate(at, n, toggle) { Store.cmd("libraryRate", { at: at, n: n, toggle: toggle }) }
     color: Theme.canvas
 
     ColumnLayout {
@@ -35,14 +37,16 @@ Rectangle {
             RowLayout {
                 anchors { fill: parent; leftMargin: lib.win.lights ? lib.win.lightsInset + 16 : 8; rightMargin: lib.win.lights ? lib.win.lightsEdge : 8 }
                 spacing: 4
+                Icon { visible: lib.large !== null; name: "go-previous"; tip: Store.tr("Back to the grid (Esc)"); onClicked: lib.act({ Preview: null }) }
                 Btn {
+                    visible: lib.large === null
                     text: Store.tr("Open Folder…")
                     flat: true
                     icon.source: "qrc:/icons/folder-open-symbolic.svg"; icon.width: 16; icon.height: 16; icon.color: Theme.text
                     tip: Store.tr("Open another folder (Ctrl+O)")
                     onClicked: Store.cmd("libraryChoose")
                 }
-                Icon { name: "go-up"; tip: Store.tr("Folder above (Alt+Up)"); enabled: (lib.s.crumbs || []).length > 1; onClicked: lib.act("Up") }
+                Icon { visible: lib.large === null; name: "go-up"; tip: Store.tr("Folder above (Alt+Up)"); enabled: (lib.s.crumbs || []).length > 1; onClicked: lib.act("Up") }
                 Item { Layout.fillWidth: true }
                 // The way down to this folder: the last few, as the bar has no room for more.
                 Repeater {
@@ -134,6 +138,8 @@ Rectangle {
                 focus: visible
                 clip: true
                 WheelScroll { flick: grid }
+                // The mouse drags a rectangle, not the page: a finger still does.
+                acceptedButtons: Qt.NoButton
                 readonly property int cols: Math.max(1, Math.floor(width / 232))
                 cellWidth: width / cols
                 cellHeight: cellWidth * 0.68 + 48
@@ -152,6 +158,11 @@ Rectangle {
                 }
                 Keys.onReturnPressed: (e) => { if (e.modifiers & Qt.ControlModifier) e.accepted = false; else if (currentIndex >= 0) open(currentIndex) }
                 Keys.onSpacePressed: if (currentIndex >= lib.folders.length) lib.act({ Toggle: currentIndex - lib.folders.length })
+                Keys.onPressed: (e) => {
+                    if (e.modifiers & ~Qt.KeypadModifier || e.key < Qt.Key_0 || e.key > Qt.Key_5 || currentIndex < lib.folders.length) return
+                    lib.rate(currentIndex - lib.folders.length, e.key - Qt.Key_0, false)
+                    e.accepted = true
+                }
                 // The photo last seen large, or in the editor.
                 readonly property int reveal: lib.s.reveal ? lib.s.reveal[1] : 0
                 onRevealChanged: Qt.callLater(() => {
@@ -168,13 +179,72 @@ Rectangle {
                     entry: (folder ? lib.folders[index] : lib.photos[at]) || ({})
                     picked: !folder && lib.picked.has(at)
                     current: grid.activeFocus && grid.currentIndex === index
-                    onClicked: (shift) => {
-                        grid.currentIndex = index
-                        grid.forceActiveFocus()
-                        if (folder) grid.open(index)
-                        else lib.act(shift ? { Range: at } : { Toggle: at })
+                    function focusIt() { grid.currentIndex = index; grid.forceActiveFocus() }
+                    onToggled: (range) => { focusIt(); if (!folder) lib.act(range ? { Range: at } : { Toggle: at }) }
+                    onOpened: { focusIt(); grid.open(index) }
+                    onRated: (n) => lib.rate(at, n, true)
+                    onRested: lib.act({ Hover: at })
+                }
+            }
+            // Dragging over the grid picks the photos in the rectangle, scrolling at its edges.
+            Item {
+                id: band
+                anchors.fill: grid
+                visible: grid.visible
+                clip: true
+                // Where it starts, in the content; where the pointer is, in sight.
+                property point from
+                readonly property point to: drag.centroid.position
+                property string over: ""  // the rows and columns last sent
+                readonly property rect box: Qt.rect(Math.min(from.x, to.x), Math.min(from.y, to.y + grid.contentY),
+                                                    Math.abs(from.x - to.x), Math.abs(from.y - to.y - grid.contentY))
+                function pick() {
+                    if (!drag.active) return
+                    const col = (x) => Math.max(0, Math.min(grid.cols - 1, Math.floor(x / grid.cellWidth)))
+                    const row = (y) => Math.max(0, Math.floor((y - grid.originY) / grid.cellHeight))
+                    const [r0, r1, c0, c1] = [row(box.y), row(box.y + box.height), col(box.x), col(box.x + box.width)]
+                    const cells = [r0, r1, c0, c1].join()
+                    if (cells === over) return
+                    over = cells
+                    const inside = []
+                    for (let r = r0; r <= r1 && r * grid.cols < grid.count; r++)
+                        for (let c = c0; c <= c1; c++) {
+                            const at = r * grid.cols + c - lib.folders.length
+                            if (at >= 0 && at < lib.photos.length) inside.push(at)
+                        }
+                    lib.act({ Band: inside })
+                }
+                onBoxChanged: pick()
+                DragHandler {
+                    id: drag
+                    parent: grid  // over the tiles, it would keep their clicks from them
+                    target: null
+                    acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                    onActiveChanged: {
+                        if (active) {
+                            band.from = Qt.point(centroid.pressPosition.x, centroid.pressPosition.y + grid.contentY)
+                            band.over = ""
+                            band.pick()
+                        } else {
+                            lib.act({ Band: null })
+                        }
                     }
-                    onOpened: if (!folder) grid.open(index)
+                }
+                FrameAnimation {
+                    running: drag.active
+                    onTriggered: {
+                        const edge = 40, y = band.to.y, clamp = (v) => Math.max(0, Math.min(2 * edge, v))
+                        const by = (clamp(y - (grid.height - edge)) - clamp(edge - y)) * 0.4
+                        const end = grid.originY + Math.max(0, grid.contentHeight - grid.height)
+                        if (by !== 0) grid.contentY = Math.max(grid.originY, Math.min(end, grid.contentY + by))
+                    }
+                }
+                Rectangle {
+                    visible: drag.active
+                    x: band.box.x; y: band.box.y - grid.contentY; width: band.box.width; height: band.box.height
+                    radius: 4
+                    color: Qt.alpha(Theme.accent, 0.2)
+                    border.color: Theme.accent
                 }
             }
             // One photo, large.
@@ -182,11 +252,26 @@ Rectangle {
                 anchors.fill: parent
                 visible: lib.large !== null
                 Image {
+                    id: photo
                     anchors { fill: parent; margins: 24; bottomMargin: 72 }
                     source: lib.large === null ? "" : Store.img("large/" + lib.large.id) || Store.img("small/" + lib.large.id)
                     fillMode: Image.PreserveAspectFit
                     cache: false
                     smooth: true
+                }
+                // Picked, as a tile of the grid is: a frame around it and the tick in its corner.
+                Rectangle {
+                    visible: photo.status === Image.Ready
+                    anchors.centerIn: photo
+                    width: photo.paintedWidth + 8; height: photo.paintedHeight + 8
+                    color: "transparent"
+                    border { color: Theme.accent; width: lib.largePicked ? 4 : 0 }
+                    PickCircle {
+                        anchors { top: parent.top; right: parent.right; margins: 18 }
+                        size: 34
+                        picked: lib.largePicked
+                        onClicked: lib.act("ToggleShown")
+                    }
                 }
                 Icon { anchors { left: parent.left; verticalCenter: parent.verticalCenter; margins: 16 } name: "go-previous"; tip: Store.tr("Previous photo (Left)"); enabled: !!lib.large && lib.large.at > 0; onClicked: lib.act({ Step: -1 }) }
                 Icon { anchors { right: parent.right; verticalCenter: parent.verticalCenter; margins: 16 } name: "go-next"; tip: Store.tr("Next photo (Right)"); enabled: !!lib.large && lib.large.at + 1 < lib.photos.length; onClicked: lib.act({ Step: 1 }) }
@@ -200,9 +285,9 @@ Rectangle {
                         onClicked: lib.act({ Preview: null })
                     }
                     Label { text: lib.large ? lib.large.name + "   " + (lib.large.at + 1) + " / " + lib.photos.length : ""; color: Theme.text }
-                    Label { visible: text !== ""; text: lib.large ? "★".repeat(lib.large.rating) : ""; color: Theme.accent }
+                    Stars { rating: lib.large ? lib.large.rating : 0; focusable: false; onRated: (n) => lib.rate(lib.large.at, n, true) }
                     Btn {
-                        readonly property bool on: !!lib.large && lib.large.picked
+                        readonly property bool on: lib.largePicked
                         highlighted: on
                         text: on ? Store.tr("Selected") : Store.tr("Select")
                         icon.source: "qrc:/icons/" + (on ? "object-select" : "list-add") + "-symbolic.svg"; icon.width: 16; icon.height: 16; icon.color: on ? Theme.accentInk : Theme.text

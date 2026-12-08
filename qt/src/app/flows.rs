@@ -758,19 +758,18 @@ impl App {
         self.ui.ai_msg = None;
         // The sidecar sets the eyes itself.
         let sidecar = Sidecar::load(&path);
-        self.camera_pending = matches!(sidecar, Ok(None)) && self.camera().is_some() && self.prefs.as_in_camera;
+        let new = sidecar.as_ref().is_ok_and(|sc| sc.as_ref().is_none_or(Sidecar::only_rated));
+        self.camera_pending = new && self.camera().is_some() && self.prefs.as_in_camera;
         match sidecar {
             Ok(Some(sc)) => self.restore_sidecar(sc),
-            Ok(None) => {
-                self.set_offs(&[]);
-                if self.camera_pending {
-                    self.input(Msg::AsInCamera(CameraPart::All));
-                }
-            }
+            Ok(None) => self.set_offs(&[]),
             Err(e) => {
                 self.set_offs(&[]);
                 self.toast(&gettext!("Cannot read the edits saved for {}: {}", file_label(&path), e))
             }
+        }
+        if self.camera_pending {
+            self.input(Msg::AsInCamera(CameraPart::All));
         }
         self.update_lens(false);
         // Left earlier this session: that stack is newer than the sidecar's and keeps path-less layers.

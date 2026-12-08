@@ -955,9 +955,7 @@ impl App {
         if let Some(it) = self.roll.iter_mut().find(|it| Some(&it.path) == self.path.as_ref()) {
             (it.rating, it.label) = (rating, label);
         }
-        for (i, b) in self.ui.stars.iter().enumerate() {
-            b.set_icon_name(if i < rating as usize { "starred-symbolic" } else { "non-starred-symbolic" });
-        }
+        filmstrip::show_stars(&self.ui.stars, rating);
         filmstrip::set_label_class(&self.ui.label_btn, label);
         self.ui.label_btn.set_tooltip_text(Some(&gettext!("Colour label: {}", filmstrip::label_name(label))));
         let marks: Vec<(u8, Label)> = self.roll.iter().map(|it| (it.rating, it.label)).collect();
@@ -1470,6 +1468,10 @@ impl App {
 
     fn on_library(&mut self, m: LibraryMsg, sender: &ComponentSender<Self>) {
         match m {
+            LibraryMsg::Act(a @ Act::Hover(_)) => {
+                self.library_act(a, sender);
+                return self.thumbs.want(self.library.needs(self.library_seen.0, self.library_seen.1));
+            }
             LibraryMsg::Act(a) => self.library_act(a, sender),
             LibraryMsg::Listed(l) => self.library.listed(l),
             LibraryMsg::Thumb(ask, thumb) => {
@@ -1518,6 +1520,23 @@ impl App {
                     self.set_roll(paths, sender);
                 }
                 return;
+            }
+            LibraryMsg::Rate(i, n, toggle) => {
+                let Some(i) = i.or(self.library.preview) else { return };
+                let Some(e) = self.library.photo(i) else { return };
+                let (path, n) = (e.path.clone(), if toggle && e.rating == n { 0 } else { n.min(5) });
+                // The editor writes the sidecar of the photo it has open.
+                if self.path.as_ref() == Some(&path) {
+                    self.rating = n;
+                    self.schedule_save();
+                } else if let Err(e) = Sidecar::rate(&path, n) {
+                    return self.toast(&gettext!("Cannot save the stars next to the photo: {}", e));
+                }
+                if let Some(it) = self.roll.iter_mut().find(|it| it.path == path) {
+                    it.rating = n;
+                }
+                self.show_marks();
+                self.library.rated(i, n);
             }
             LibraryMsg::Session => {
                 let last = settings::value(settings::LAST_PHOTO).map(PathBuf::from);
@@ -2740,11 +2759,23 @@ scale.track-film-sat trough highlight, scale.track-film-density trough highlight
 .library-tile { padding: 8px; border-radius: 12px; }
 .library-cell.picked .library-tile { box-shadow: inset 0 0 0 2px var(--accent-color);
   background-color: color-mix(in srgb, var(--accent-bg-color) 22%, transparent); }
-.library-check { margin: 8px; padding: 5px; border-radius: 99px; opacity: 0; transition: opacity 120ms ease;
-  color: white; background-color: rgba(0, 0, 0, 0.55); }
-.library-cell:hover .library-check { opacity: 0.7; }
-.library-cell.picked .library-check { opacity: 1; background-color: var(--accent-bg-color); color: var(--accent-fg-color); }
+.library-check { margin: 8px; padding: 5px; min-width: 16px; min-height: 16px; border-radius: 99px; color: transparent;
+  background: rgba(0, 0, 0, 0.35); box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.75); }
+.library-check:hover { color: white; background: rgba(0, 0, 0, 0.6); box-shadow: inset 0 0 0 2px white; }
+.library-cell.picked .library-check, .library-photo.picked .library-check { box-shadow: none;
+  background: var(--accent-bg-color); color: var(--accent-fg-color); }
+.rubberband { border: 1px solid var(--accent-color); border-radius: 4px;
+  background-color: color-mix(in srgb, var(--accent-bg-color) 25%, transparent); }
+.library-photo.picked { box-shadow: 0 0 0 4px var(--accent-bg-color); }
+.library-photo .library-check { margin: 14px; padding: 9px; }
+.canvas .library-photo picture { margin: 0; }
 .library-bar { padding: 6px; border-radius: 12px; }
+/* An OSD's own accent is grey. */
+.canvas { --picked-bg: var(--accent-bg-color); --picked-fg: var(--accent-fg-color); }
+.library-bar .suggested-action { background-color: var(--picked-bg); color: var(--picked-fg); }
+.library-bar .star image { color: @yellow_2; }
+.library-stars { margin-bottom: 6px; padding: 2px 0; opacity: 0; color: @yellow_2; font-size: 15px; letter-spacing: 4px; }
+.library-stars.rated, .library-cell:hover .library-stars, .library gridview > child:focus .library-stars { opacity: 1; }
 .crumbs button { padding: 4px 8px; min-height: 24px; }
 .roll-card, .grid-card { padding: 4px; border-radius: 10px; }
 .roll-card picture, .grid-card picture { border-radius: 6px; }
@@ -4208,17 +4239,7 @@ impl SimpleComponent for App {
             history.append(b);
         }
         header.pack_start(&history);
-        let marks = gtk::Box::builder().spacing(0).build();
-        let stars: Vec<gtk::Button> = (1..=5u8)
-            .map(|n| {
-                let tip = gettext!("{} stars ({})", n, n);
-                let b = header_button("non-starred-symbolic", &tip, move || Msg::Rate(n, true), &sender);
-                b.add_css_class("flat");
-                b.add_css_class("star");
-                marks.append(&b);
-                b
-            })
-            .collect();
+        let (marks, stars) = filmstrip::star_row(&sender, |n| Msg::Rate(n, true));
         let label_btn = label_menu(&sender);
         marks.append(&label_btn);
         info_bar.prepend(&marks);
@@ -5159,18 +5180,19 @@ impl SimpleComponent for App {
                 self.sync_develop();
                 let path = self.path.clone().expect("set above");
                 // The sidecar sets the eyes itself: resetting them first would echo each one twice.
-                match Sidecar::load(&path) {
+                let sidecar = Sidecar::load(&path);
+                let new = sidecar.as_ref().is_ok_and(|sc| sc.as_ref().is_none_or(Sidecar::only_rated));
+                match sidecar {
                     Ok(Some(sc)) => self.restore_sidecar(sc, &sender),
-                    Ok(None) => {
-                        self.set_offs(&[]);
-                        if self.camera().is_some() && settings::value(settings::AS_IN_CAMERA).as_deref() == Some("1") {
-                            sender.input(Msg::AsInCamera(CameraPart::All));
-                        }
-                    }
+                    Ok(None) => self.set_offs(&[]),
                     Err(e) => {
                         self.set_offs(&[]);
                         self.toast(&gettext!("Cannot read the edits saved for {}: {}", file_label(&path), e))
                     }
+                }
+                let as_in_camera = settings::value(settings::AS_IN_CAMERA).as_deref() == Some("1");
+                if new && as_in_camera && self.camera().is_some() {
+                    sender.input(Msg::AsInCamera(CameraPart::All));
                 }
                 self.sync_meta();
                 self.update_lens(&sender, false);
@@ -6567,6 +6589,8 @@ fn shortcuts_dialog() -> adw::ShortcutsDialog {
         (gettext("Show the photo large"), "Return"),
         (gettext("Previous and next photo"), "Left Right"),
         (gettext("Select or unselect the photo"), "space"),
+        (gettext("Stars"), "1"),
+        (gettext("No stars"), "0"),
         (gettext("Back to the grid"), "Escape"),
         (gettext("Select all"), "<Control>a"),
         (gettext("Edit the selected photos"), "<Control>Return"),

@@ -10,7 +10,7 @@ use relm4::adw::prelude::*;
 use relm4::gtk::{gdk, gio, glib};
 use relm4::{ComponentSender, adw, gtk};
 
-use crate::filmstrip::stars;
+use crate::filmstrip::{show_stars, star_row};
 use crate::{App, Msg, display_color, gettext, header_button, texture, vbox};
 
 #[derive(Debug)]
@@ -18,6 +18,8 @@ pub enum LibraryMsg {
     Act(Act),
     Listed(Listing),
     Thumb(Ask, Option<Thumb>),
+    /// Stars of a photo, or of the one shown large; `true` clears them when it has as many (a star clicked twice).
+    Rate(Option<usize>, u8, bool),
     /// The photos in sight in the grid.
     Seen(usize, usize),
     /// From the editor: the folder of the photo open there.
@@ -32,8 +34,8 @@ pub enum LibraryMsg {
 #[derive(Clone, PartialEq)]
 enum What {
     Folder(PathBuf),
-    /// By id, and the stars.
-    Photo(String, u8),
+    /// By id.
+    Photo(String),
 }
 
 /// A folder or a photo of the grid.
@@ -43,23 +45,33 @@ struct Tile {
     /// The photo's place among those shown.
     index: usize,
     picked: Cell<bool>,
+    rating: Cell<u8>,
     frame: RefCell<Option<gdk::Texture>>,
     /// Its widgets, near enough to the part in sight to have any.
-    seat: RefCell<Option<(gtk::Overlay, gtk::Picture)>>,
+    seat: RefCell<Option<Seat>>,
+}
+
+struct Seat {
+    cell: gtk::Overlay,
+    pic: gtk::Picture,
+    stars: gtk::Label,
 }
 
 impl Tile {
     fn show(&self) {
         let seat = self.seat.borrow();
-        let Some((cell, pic)) = &*seat else { return };
+        let Some(Seat { cell, pic, stars }) = &*seat else { return };
         pic.set_paintable(self.frame.borrow().as_ref());
-        if self.picked.get() {
-            cell.add_css_class("picked")
-        } else {
-            cell.remove_css_class("picked")
-        }
+        set_class(cell, "picked", self.picked.get());
+        set_class(stars, "rated", self.rating.get() > 0);
+        let lit = self.rating.get() as usize;
+        stars.set_label(&("★".repeat(lit) + &"☆".repeat(5 - lit)));
         cell.update_state(&[gtk::accessible::State::Selected(Some(self.picked.get()))]);
     }
+}
+
+fn set_class(w: &impl IsA<gtk::Widget>, class: &str, on: bool) {
+    if on { w.add_css_class(class) } else { w.remove_css_class(class) }
 }
 
 pub struct LibraryUi {
@@ -67,6 +79,9 @@ pub struct LibraryUi {
     pages: gtk::Stack,
     crumbs: gtk::Box,
     up: gtk::Button,
+    open: gtk::Button,
+    /// From one photo to the grid.
+    leave: gtk::Button,
     tools: gtk::Box,
     kind: gtk::DropDown,
     sort: gtk::DropDown,
@@ -82,6 +97,10 @@ pub struct LibraryUi {
     tiles: Vec<Rc<Tile>>,
     frames: HashMap<(String, bool), gdk::Texture>,
     large: gtk::Picture,
+    /// Takes the shape of the photo shown large, for what marks it as picked to be around it.
+    fitted: gtk::AspectFrame,
+    framed: gtk::Overlay,
+    stars: Vec<gtk::Button>,
     large_name: gtk::Label,
     pick: gtk::ToggleButton,
     step: [gtk::Button; 2],
@@ -116,6 +135,10 @@ fn edit_label(n: usize) -> String {
         n => gettext!("Edit {} photos", n),
     }
 }
+
+/// The grid's columns until its width is known, and how wide one is at least.
+const COLUMNS: u32 = 5;
+const COLUMN: f64 = 232.0;
 
 fn act(a: Act) -> Msg {
     Msg::Library(LibraryMsg::Act(a))
@@ -165,7 +188,7 @@ impl LibraryUi {
             .model(&gtk::NoSelection::new(Some(store.clone())))
             .factory(&factory(sender))
             .min_columns(1)
-            .max_columns(24)
+            .max_columns(COLUMNS)
             .build();
         grid.update_property(&[gtk::accessible::Property::Label(&gettext("Photos"))]);
         let (s, model) = (sender.clone(), store.clone());
@@ -183,6 +206,15 @@ impl LibraryUi {
             .css_classes(["library"])
             .vexpand(true)
             .build();
+        // No more columns than fit: GTK keeps dozens of rows of as many as it may have, and lays out them all.
+        let g = grid.clone();
+        scroll.hadjustment().connect_page_size_notify(move |a| {
+            let (g, n) = (g.clone(), ((a.page_size() - 24.0) / COLUMN).max(1.0) as u32);
+            if n != g.max_columns() {
+                // Not while it is being laid out.
+                glib::idle_add_local_once(move || g.set_max_columns(n));
+            }
+        });
         // What is in sight, for only that to be read.
         let (adj, model, s) = (scroll.vadjustment(), store.clone(), sender.clone());
         let last = Cell::new((0, 0));
@@ -210,7 +242,17 @@ impl LibraryUi {
             .hexpand(true)
             .vexpand(true)
             .build();
-        let photo = gtk::Overlay::builder().child(&large).css_classes(["canvas"]).build();
+        let framed = gtk::Overlay::builder().child(&large).css_classes(["library-photo"]).build();
+        framed.add_overlay(&check(sender, Act::ToggleShown));
+        let fitted = gtk::AspectFrame::builder()
+            .child(&framed)
+            .obey_child(false)
+            .margin_top(16)
+            .margin_start(16)
+            .margin_end(16)
+            .margin_bottom(84) // the bar below
+            .build();
+        let photo = gtk::Overlay::builder().child(&fitted).css_classes(["canvas"]).build();
         let step = [
             ("go-previous-symbolic", gettext("Previous photo (Left)"), gtk::Align::Start, -1),
             ("go-next-symbolic", gettext("Next photo (Right)"), gtk::Align::End, 1),
@@ -242,15 +284,18 @@ impl LibraryUi {
             .build();
         bar.append(&back);
         bar.append(&large_name);
+        let (row, stars) = star_row(sender, |n| Msg::Library(LibraryMsg::Rate(None, n, true)));
+        bar.append(&row);
         bar.append(&pick);
         photo.add_overlay(&bar);
 
-        let pages = gtk::Stack::builder().transition_type(gtk::StackTransitionType::Crossfade).build();
+        let fade = gtk::StackTransitionType::Crossfade;
+        let pages = gtk::Stack::builder().transition_type(fade).transition_duration(120).build();
         pages.add_named(&start, Some("start"));
         let loading = adw::Spinner::builder().width_request(48).height_request(48).halign(gtk::Align::Center).build();
         pages.add_named(&loading, Some("loading"));
         pages.add_named(&empty, Some("empty"));
-        pages.add_named(&scroll, Some("grid"));
+        pages.add_named(&rubber_band(&scroll, &store, sender), Some("grid"));
         pages.add_named(&photo, Some("photo"));
 
         // ---------------- the bars
@@ -263,6 +308,13 @@ impl LibraryUi {
             .build();
         let s = sender.clone();
         open.connect_clicked(move |_| s.input(Msg::Library(LibraryMsg::Choose)));
+        let leave = header_button(
+            "go-previous-symbolic",
+            &gettext("Back to the grid (Esc)"),
+            || act(Act::Preview(None)),
+            sender,
+        );
+        header.pack_start(&leave);
         header.pack_start(&open);
         let up = header_button("go-up-symbolic", &gettext("Folder above (Alt+Up)"), || act(Act::Up), sender);
         header.pack_start(&up);
@@ -331,6 +383,16 @@ impl LibraryUi {
         keys.connect_key_pressed(move |_, key, _, mods| {
             let ctrl = mods.contains(gdk::ModifierType::CONTROL_MASK);
             let alt = mods.contains(gdk::ModifierType::ALT_MASK);
+            let focused = || {
+                g.root().and_then(|r| r.focus()).filter(|f| f.is_ancestor(&g))?;
+                let cell = g.focus_child().and_then(|w| w.first_child())?;
+                let at = |t: &Rc<Tile>| {
+                    t.seat.borrow().as_ref().is_some_and(|s| *s.cell.upcast_ref::<gtk::Widget>() == cell)
+                };
+                let mut tiles = model.iter::<glib::BoxedAnyObject>().flatten().filter_map(|o| tile(o.upcast_ref()));
+                tiles.find(at).map(|t| t.index)
+            };
+            let digit = key.to_unicode().and_then(|c| c.to_digit(6)).filter(|_| !ctrl && !alt);
             let one = p.visible_child_name().as_deref() == Some("photo");
             let msg = match key {
                 gdk::Key::Return | gdk::Key::KP_Enter if ctrl => Msg::Library(LibraryMsg::Edit),
@@ -343,18 +405,18 @@ impl LibraryUi {
                 gdk::Key::Right if one => act(Act::Step(1)),
                 gdk::Key::Escape | gdk::Key::BackSpace | gdk::Key::Return if one => act(Act::Preview(None)),
                 gdk::Key::space if one => act(Act::ToggleShown),
-                gdk::Key::space if g.root().and_then(|r| r.focus()).is_some_and(|f| f.is_ancestor(&g)) => {
-                    let cell = g.focus_child().and_then(|w| w.first_child());
-                    let at = |t: &Rc<Tile>| {
-                        t.seat.borrow().as_ref().is_some_and(|s| Some(s.0.upcast_ref()) == cell.as_ref())
-                    };
-                    let mut tiles = model.iter::<glib::BoxedAnyObject>().flatten().filter_map(|o| tile(o.upcast_ref()));
-                    match tiles.find(at) {
-                        Some(t) if matches!(t.what, What::Photo(..)) => act(Act::Toggle(t.index)),
-                        _ => return glib::Propagation::Proceed,
+                gdk::Key::space => match focused() {
+                    Some(i) => act(Act::Toggle(i)),
+                    None => return glib::Propagation::Proceed,
+                },
+                _ => {
+                    let Some(n) = digit else { return glib::Propagation::Proceed };
+                    let at = if one { None } else { focused() };
+                    if !one && at.is_none() {
+                        return glib::Propagation::Proceed;
                     }
+                    Msg::Library(LibraryMsg::Rate(at, n as u8, false))
                 }
-                _ => return glib::Propagation::Proceed,
             };
             s.input(msg);
             glib::Propagation::Stop
@@ -366,6 +428,8 @@ impl LibraryUi {
             pages,
             crumbs,
             up,
+            open,
+            leave,
             tools,
             kind,
             sort,
@@ -380,6 +444,9 @@ impl LibraryUi {
             tiles: Vec::new(),
             frames: HashMap::new(),
             large,
+            fitted,
+            framed,
+            stars,
             large_name,
             pick,
             step,
@@ -406,10 +473,16 @@ impl LibraryUi {
         let one = l.preview.and_then(|i| Some((i, l.photo(i)?)));
         if let Some((i, e)) = one {
             let frame = |big| self.frames.get(&(e.id.clone(), big));
-            self.large.set_paintable(frame(true).or_else(|| frame(false)));
-            let stars = stars(e.rating);
-            self.large_name.set_label(format!("{}   {} / {}   {stars}", e.name(), i + 1, l.len()).trim_end());
+            let shown = frame(true).or_else(|| frame(false));
+            self.large.set_paintable(shown);
+            if let Some(t) = shown {
+                self.fitted.set_ratio(t.width() as f32 / t.height().max(1) as f32);
+            }
+            show_stars(&self.stars, e.rating);
+            self.large_name.set_label(&format!("{}   {} / {}", e.name(), i + 1, l.len()));
             let picked = l.selected.contains(&e.path);
+            set_class(&self.framed, "picked", picked && shown.is_some());
+            set_class(&self.pick, "suggested-action", picked);
             self.pick.set_active(picked);
             let (icon, label) = if picked {
                 ("object-select-symbolic", gettext("Selected"))
@@ -432,6 +505,9 @@ impl LibraryUi {
         self.edit.set_label(&edit_label(chosen));
         self.edit.set_sensitive(chosen > 0);
         self.tools.set_visible(l.dir.is_some() && one.is_none());
+        self.leave.set_visible(one.is_some());
+        self.open.set_visible(one.is_none());
+        self.up.set_visible(one.is_none());
         self.up.set_sensitive(l.dir.as_ref().is_some_and(|d| d.parent().is_some()));
         let nothing = self.tiles.is_empty();
         if let Some(e) = &l.error {
@@ -490,24 +566,26 @@ impl LibraryUi {
             }
         }
         let folder = |d: &PathBuf| (What::Folder(d.clone()), name(d), 0);
-        let photo = |(i, e): (usize, &Entry)| (What::Photo(e.id.clone(), e.rating), e.name(), i);
+        let photo = |(i, e): (usize, &Entry)| (What::Photo(e.id.clone()), e.name(), i);
         let want: Vec<_> = l.folders.iter().map(folder).chain(l.shown().enumerate().map(photo)).collect();
         if !self.tiles.iter().map(|t| &t.what).eq(want.iter().map(|w| &w.0)) {
             let tiles = want.into_iter().map(|(what, name, index)| {
                 let frame = match &what {
-                    What::Photo(id, _) => self.frames.get(&(id.clone(), false)).cloned(),
+                    What::Photo(id) => self.frames.get(&(id.clone(), false)).cloned(),
                     What::Folder(_) => None,
                 };
                 let frame = RefCell::new(frame);
-                Rc::new(Tile { what, name, index, picked: Cell::new(false), frame, seat: RefCell::new(None) })
+                let (picked, rating) = Default::default();
+                Rc::new(Tile { what, name, index, picked, rating, frame, seat: RefCell::new(None) })
             });
             self.tiles = tiles.collect();
             let objects: Vec<_> = self.tiles.iter().map(|t| glib::BoxedAnyObject::new(t.clone())).collect();
             self.store.splice(0, self.store.n_items(), &objects);
         }
         let photos = self.tiles.iter().skip(l.folders.len());
-        for (t, picked) in photos.zip(l.picked()) {
-            if t.picked.replace(picked) != picked {
+        for (t, (picked, e)) in photos.zip(l.picked().into_iter().zip(l.shown())) {
+            let was = (t.picked.replace(picked), t.rating.replace(e.rating));
+            if was != (picked, e.rating) {
                 t.show();
             }
         }
@@ -532,7 +610,7 @@ impl LibraryUi {
     }
 
     fn set_tile(&self, id: &str) {
-        if let Some(t) = self.tiles.iter().find(|t| matches!(&t.what, What::Photo(i, _) if i == id)) {
+        if let Some(t) = self.tiles.iter().find(|t| matches!(&t.what, What::Photo(i) if i == id)) {
             t.frame.replace(self.frames.get(&(id.to_owned(), false)).cloned());
             t.show();
         }
@@ -594,39 +672,199 @@ fn cell(t: &Rc<Tile>, sender: &ComponentSender<App>) -> gtk::Overlay {
             button.connect_clicked(move |_| s.input(act(Act::Open(dir.clone()))));
             return root;
         }
-        What::Photo(_, rating) => {
+        What::Photo(_) => {
             body.append(&pic);
             body.append(&caption);
-            // A line for the stars even with none: the rows stay even.
-            let stars = gtk::Label::builder().label(stars(*rating)).css_classes(["caption", "roll-mark"]).build();
-            body.append(&stars);
+            // Room for the stars, which lie over the button.
+            body.append(&gtk::Box::builder().height_request(22).build());
         }
     }
-    let check = gtk::Image::builder()
-        .icon_name("object-select-symbolic")
-        .css_classes(["library-check"])
-        .halign(gtk::Align::End)
-        .valign(gtk::Align::Start)
-        .can_target(false)
-        .build();
+    let index = t.index;
+    let check = check(sender, Act::Toggle(index));
+    // The grid's own focus, as above.
+    check.set_focusable(false);
     root.add_overlay(&check);
-    // A click picks, with Shift all up to it; two show the photo large (picked and unpicked on the way).
-    let (index, shift) = (t.index, Rc::new(Cell::new(false)));
+    // One label, not five buttons: a grid has hundreds of tiles.
+    let stars = gtk::Label::builder()
+        .css_classes(["library-stars"])
+        .halign(gtk::Align::Center)
+        .valign(gtk::Align::End)
+        .tooltip_text(gettext("Stars"))
+        .build();
+    let click = gtk::GestureClick::new();
+    let snd = sender.clone();
+    click.connect_released(move |g, _, x, _| {
+        let width = g.widget().map_or(0, |w| w.width()).max(1) as f64;
+        let n = ((x / width * 5.0).floor().clamp(0.0, 4.0) as u8) + 1;
+        snd.input(Msg::Library(LibraryMsg::Rate(Some(index), n, true)));
+    });
+    stars.add_controller(click);
+    root.add_overlay(&stars);
+    // A click shows the photo large; with Ctrl it picks it, with Shift all up to it.
+    let held = Rc::new(Cell::new(gdk::ModifierType::empty()));
     let click = gtk::GestureClick::new();
     click.set_propagation_phase(gtk::PropagationPhase::Capture);
-    let (snd, held) = (sender.clone(), shift.clone());
-    click.connect_pressed(move |g, _, _, _| {
-        held.set(g.current_event_state().contains(gdk::ModifierType::SHIFT_MASK));
-    });
-    click.connect_released(move |_, n, _, _| {
-        if n == 2 {
-            snd.input(act(Act::Preview(Some(index))));
-        }
-    });
+    let mods = held.clone();
+    click.connect_pressed(move |g, _, _, _| mods.set(g.current_event_state()));
     button.add_controller(click);
-    button.connect_clicked(move |_| {
-        s.input(act(if shift.take() { Act::Range(index) } else { Act::Toggle(index) }));
+    button.connect_clicked(move |b| {
+        focus_tile(b);
+        let mods = held.replace(gdk::ModifierType::empty());
+        s.input(act(if mods.contains(gdk::ModifierType::SHIFT_MASK) {
+            Act::Range(index)
+        } else if mods.intersects(gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::META_MASK) {
+            Act::Toggle(index)
+        } else {
+            Act::Preview(Some(index))
+        }));
     });
-    t.seat.replace(Some((root.clone(), pic)));
+    // Rested on, its large copy is read ahead of the click.
+    let motion = gtk::EventControllerMotion::new();
+    let snd = sender.clone();
+    motion.connect_enter(move |m, _, _| {
+        let (m, snd) = (m.downgrade(), snd.clone());
+        glib::timeout_add_local_once(std::time::Duration::from_millis(150), move || {
+            if m.upgrade().is_some_and(|m| m.contains_pointer()) {
+                snd.input(act(Act::Hover(index)));
+            }
+        });
+    });
+    root.add_controller(motion);
+    t.seat.replace(Some(Seat { cell: root.clone(), pic, stars }));
     root
+}
+
+/// The photo clicked is the one the keys act on.
+fn focus_tile(w: &gtk::Button) {
+    if let Some(item) = w.ancestor(gtk::Overlay::static_type()).and_then(|cell| cell.parent()) {
+        item.grab_focus();
+    }
+}
+
+/// The circle in a photo's corner that picks it: a tick once it is.
+fn check(sender: &ComponentSender<App>, a: Act) -> gtk::Button {
+    let b = header_button(
+        "object-select-symbolic",
+        &gettext("Select or unselect the photo"),
+        move || act(a.clone()),
+        sender,
+    );
+    b.set_css_classes(&["library-check"]);
+    b.set_halign(gtk::Align::End);
+    b.set_valign(gtk::Align::Start);
+    b.connect_clicked(focus_tile);
+    b
+}
+
+/// Dragging over the grid picks the photos in the rectangle, scrolling at its edges.
+fn rubber_band(scroll: &gtk::ScrolledWindow, store: &gio::ListStore, sender: &ComponentSender<App>) -> gtk::Overlay {
+    #[derive(Clone, Copy, Default)]
+    struct Band {
+        /// Where it starts, in the content; where the pointer is, in sight.
+        from: [f64; 2],
+        to: [f64; 2],
+        on: bool,
+    }
+    let band = Rc::new(Cell::new(Band::default()));
+    let area = gtk::Fixed::builder().can_target(false).overflow(gtk::Overflow::Hidden).build();
+    let frame = gtk::Box::builder().css_classes(["rubberband"]).visible(false).build();
+    area.put(&frame, 0.0, 0.0);
+    let over = gtk::Overlay::builder().child(scroll).build();
+    over.add_overlay(&area);
+
+    let last = Rc::new(RefCell::new(Vec::new()));
+    let apply = {
+        let (band, frame, area, scroll) = (band.clone(), frame.clone(), area.clone(), scroll.clone());
+        let (store, s, last) = (store.clone(), sender.clone(), last.clone());
+        move || {
+            let b = band.get();
+            let y0 = b.from[1] - scroll.vadjustment().value();
+            let (x, y) = (b.from[0].min(b.to[0]), y0.min(b.to[1]));
+            let (w, h) = ((b.from[0] - b.to[0]).abs(), (y0 - b.to[1]).abs());
+            // Fixed takes the place of its child out of sight too, but not its size: that is clipped here.
+            let top = y.max(-4.0);
+            area.move_(&frame, x, top);
+            frame.set_size_request(w as i32, ((y + h).min(scroll.height() as f64 + 4.0) - top).max(0.0) as i32);
+            frame.set_visible(true);
+            let rect = gtk::graphene::Rect::new(x as f32, y as f32, w.max(1.0) as f32, h.max(1.0) as f32);
+            let mut inside = Vec::new();
+            for t in store.iter::<glib::BoxedAnyObject>().flatten().filter_map(|o| tile(o.upcast_ref())) {
+                let seat = t.seat.borrow();
+                // Without widgets it is far out of sight: in the rectangle if it was when it had some.
+                let hit = match &*seat {
+                    Some(s) => s.cell.compute_bounds(&scroll).is_some_and(|r| r.intersection(&rect).is_some()),
+                    None => last.borrow().binary_search(&t.index).is_ok() && matches!(t.what, What::Photo(_)),
+                };
+                if hit {
+                    inside.push(t.index);
+                }
+            }
+            if *last.borrow() != inside {
+                last.replace(inside.clone());
+                s.input(act(Act::Band(Some(inside))));
+            }
+        }
+    };
+    let drag = gtk::GestureDrag::new();
+    drag.set_propagation_phase(gtk::PropagationPhase::Capture);
+    let (b, sc) = (band.clone(), scroll.clone());
+    drag.connect_drag_begin(move |g, x, y| {
+        // A finger scrolls; the scrollbar is dragged itself.
+        let touch = g.device().is_some_and(|d| d.source() == gdk::InputSource::Touchscreen);
+        let bar = sc.pick(x, y, gtk::PickFlags::DEFAULT);
+        if touch || bar.is_some_and(|w| w.ancestor(gtk::Scrollbar::static_type()).is_some()) {
+            g.set_state(gtk::EventSequenceState::Denied);
+            return;
+        }
+        b.set(Band { from: [x, y + sc.vadjustment().value()], to: [x, y], on: false });
+    });
+    let (b, sc, l) = (band.clone(), scroll.clone(), last.clone());
+    let update = apply.clone();
+    drag.connect_drag_update(move |g, dx, dy| {
+        let Some((x, y)) = g.start_point() else { return };
+        let now = b.get();
+        if !now.on {
+            if dx.hypot(dy) < 8.0 {
+                return;
+            }
+            // From here on the press is no click on the photo under it.
+            g.set_state(gtk::EventSequenceState::Claimed);
+            l.borrow_mut().clear();
+            let (b, update) = (b.clone(), update.clone());
+            sc.add_tick_callback(move |sc, _| {
+                let Band { to: [_, y], on, .. } = b.get();
+                if !on {
+                    return glib::ControlFlow::Break;
+                }
+                // At an edge, the faster the further.
+                let (edge, h) = (40.0, sc.height() as f64);
+                let by = (y - (h - edge)).clamp(0.0, 2.0 * edge) - (edge - y).clamp(0.0, 2.0 * edge);
+                if by != 0.0 {
+                    let adj = sc.vadjustment();
+                    let was = adj.value();
+                    adj.set_value(was + by * 0.4);
+                    if adj.value() != was {
+                        update();
+                    }
+                }
+                glib::ControlFlow::Continue
+            });
+        }
+        b.set(Band { to: [x + dx, y + dy], on: true, ..now });
+        update();
+    });
+    let s = sender.clone();
+    let end = move || {
+        let now = band.get();
+        if now.on {
+            band.set(Band { on: false, ..now });
+            frame.set_visible(false);
+            s.input(act(Act::Band(None)));
+        }
+    };
+    let e = end.clone();
+    drag.connect_drag_end(move |_, _, _| e());
+    drag.connect_cancel(move |_, _| end());
+    scroll.add_controller(drag);
+    over
 }

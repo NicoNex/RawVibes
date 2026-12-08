@@ -11,6 +11,8 @@ pub enum LibraryMsg {
     Act(Act),
     Listed(Listing),
     Thumb(Ask, Option<Thumb>),
+    /// Stars of a photo; `true` clears them when it has as many (a star clicked twice).
+    Rate(usize, u8, bool),
     /// The photos in sight in the grid.
     Seen(usize, usize),
     /// From the editor: the folder of the photo open there.
@@ -78,6 +80,22 @@ impl App {
                     self.set_roll(paths);
                 }
                 return;
+            }
+            LibraryMsg::Rate(i, n, toggle) => {
+                let Some(e) = self.library.photo(i) else { return };
+                let (path, n) = (e.path.clone(), if toggle && e.rating == n { 0 } else { n.min(5) });
+                // The editor writes the sidecar of the photo it has open.
+                if self.path.as_ref() == Some(&path) {
+                    self.rating = n;
+                    self.schedule_save();
+                } else if let Err(e) = Sidecar::rate(&path, n) {
+                    return self.toast(&gettext!("Cannot save the stars next to the photo: {}", e));
+                }
+                if let Some(it) = self.roll.iter_mut().find(|it| it.path == path) {
+                    it.rating = n;
+                }
+                self.show_marks();
+                self.library.rated(i, n);
             }
             LibraryMsg::Session => {
                 let last = settings::value(settings::LAST_PHOTO).map(PathBuf::from);

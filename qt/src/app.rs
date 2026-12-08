@@ -1071,8 +1071,9 @@ impl App {
         // A frame changes only the frames: no state to rebuild (a thumbnail pass sends hundreds).
         let frame_only = matches!(
             msg,
-            Msg::Library(LibraryMsg::Thumb(..) | LibraryMsg::Seen(..))
-                | Msg::Gpu(Done::Graded { .. } | Done::Thumb { .. } | Done::RollFrame { .. } | Done::Lab { .. })
+            Msg::Library(
+                LibraryMsg::Thumb(..) | LibraryMsg::Seen(..) | LibraryMsg::Act(rawvibes_core::library::Act::Hover(_))
+            ) | Msg::Gpu(Done::Graded { .. } | Done::Thumb { .. } | Done::RollFrame { .. } | Done::Lab { .. })
         );
         self.dirty |= !frame_only && !matches!(msg, Msg::MaskPointer(MaskPointer::Hover { .. }));
         self.resync |= matches!(

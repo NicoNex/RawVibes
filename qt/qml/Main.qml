@@ -403,6 +403,8 @@ ApplicationWindow {
         { lib: true, keys: ["Alt+Up"], shown: "Alt+↑", label: Store.tr("Folder above"), act: () => Store.cmd("library", { act: "Up" }) },
         { lib: true, keys: ["Left", "Right"], shown: "← →", label: Store.tr("Previous and next photo"), when: () => !!Store.library.large, act: (k) => Store.cmd("library", { act: { Step: k === "Left" ? -1 : 1 } }) },
         { lib: true, keys: ["Space"], shown: Store.tr("Space"), label: Store.tr("Select or unselect the photo"), when: () => !!Store.library.large, act: () => Store.cmd("library", { act: "ToggleShown" }) },
+        { lib: true, keys: ["1", "2", "3", "4", "5"], shown: "1–5", label: Store.tr("Stars"), when: () => !!Store.library.large, act: (k) => Store.cmd("libraryRate", { at: Store.library.large.at, n: Number(k), toggle: false }) },
+        { lib: true, keys: ["0"], shown: "0", label: Store.tr("No stars"), when: () => !!Store.library.large, act: () => Store.cmd("libraryRate", { at: Store.library.large.at, n: 0, toggle: false }) },
         { lib: true, keys: ["Escape", "Return", "Backspace"], shown: "Esc", label: Store.tr("Back to the grid"), when: () => !!Store.library.large && !win.overlayOpen, act: () => Store.cmd("library", { act: { Preview: null } }) },
         { lib: true, keys: ["Ctrl+A"], shown: "Ctrl+A", label: Store.tr("Select all"), act: () => Store.cmd("library", { act: "All" }) },
         { lib: true, keys: ["Ctrl+Return", "Ctrl+Enter"], shown: "Ctrl+Enter", label: Store.tr("Edit the selected photos"), act: () => Store.cmd("libraryEdit") },

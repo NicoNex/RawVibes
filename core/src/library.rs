@@ -250,6 +250,10 @@ pub enum Act {
     ToggleShown,
     /// Picks all from the one last picked to this.
     Range(usize),
+    /// Picks those a rectangle is dragged over, besides what was picked before; `None` once let go.
+    Band(Option<Vec<usize>>),
+    /// The pointer rests on a photo: it may be shown large next.
+    Hover(usize),
     All,
     Clear,
     /// Shows a photo large, or the grid again.
@@ -275,6 +279,9 @@ pub struct Library {
     photos: Vec<Entry>,
     shown: Vec<usize>,
     anchor: usize,
+    /// Those picked before the rectangle being dragged.
+    before: Option<Vec<PathBuf>>,
+    hovered: Option<usize>,
 }
 
 impl Library {
@@ -311,11 +318,24 @@ impl Library {
             Act::ToggleShown => return self.act(Act::Toggle(self.preview?)),
             Act::Range(i) => {
                 let (from, to) = (self.anchor.min(i), self.anchor.max(i));
-                self.select(from, to);
+                self.select(from..=to);
+                return None;
+            }
+            Act::Band(None) => {
+                self.before = None;
+                return None;
+            }
+            Act::Band(Some(over)) => {
+                self.selected = self.before.get_or_insert_with(|| self.selected.clone()).clone();
+                self.select(over);
+                return None;
+            }
+            Act::Hover(i) => {
+                self.hovered = Some(i);
                 return None;
             }
             Act::All => {
-                self.select(0, self.len().saturating_sub(1));
+                self.select(0..self.len());
                 return None;
             }
             Act::Clear => {
@@ -377,14 +397,15 @@ impl Library {
             (0..self.photos.len()).filter(|&i| self.order.kind.shows(&self.photos[i])).collect();
         shown.sort_by(|&a, &b| self.order.compare(&self.photos[a], &self.photos[b]));
         self.shown = shown;
+        self.hovered = None;
         self.preview = at.and_then(|p| self.shown().position(|e| e.path == p));
         self.anchor = self.anchor.min(self.len().saturating_sub(1));
     }
 
-    fn select(&mut self, from: usize, to: usize) {
-        let have: HashSet<PathBuf> = self.selected.iter().cloned().collect();
-        let range = self.shown().skip(from).take(to + 1 - from);
-        let more: Vec<PathBuf> = range.map(|e| e.path.clone()).filter(|p| !have.contains(p)).collect();
+    fn select(&mut self, photos: impl IntoIterator<Item = usize>) {
+        let have: HashSet<&PathBuf> = self.selected.iter().collect();
+        let photos = photos.into_iter().filter_map(|i| self.photo(i));
+        let more: Vec<PathBuf> = photos.map(|e| &e.path).filter(|p| !have.contains(p)).cloned().collect();
         self.selected.extend(more);
     }
 
@@ -403,6 +424,13 @@ impl Library {
 
     pub fn photo(&self, i: usize) -> Option<&Entry> {
         Some(&self.photos[*self.shown.get(i)?])
+    }
+
+    /// Photo `i` has this many stars now; it keeps its place even in their order, until the next change of it.
+    pub fn rated(&mut self, i: usize, rating: u8) {
+        if let Some(&at) = self.shown.get(i) {
+            self.photos[at].rating = rating;
+        }
     }
 
     /// Where the photo to bring in sight is, once it is there.
@@ -448,7 +476,8 @@ impl Library {
             None => {
                 // Then the next page or two, for scrolling to find them there.
                 let ahead = to.saturating_sub(from).min(60);
-                (from..(to + 2 * ahead).min(self.len())).filter_map(|i| ask(i, false)).collect()
+                let grid = (from..(to + 2 * ahead).min(self.len())).filter_map(|i| ask(i, false));
+                self.hovered.and_then(|i| ask(i, true)).into_iter().chain(grid).collect()
             }
         }
     }
@@ -775,6 +804,24 @@ mod tests {
         assert_eq!(date(b"2024:02:29 12:34:56"), Some(1_709_210_096));
         assert_eq!(date(b"0000:00:00 00:00:00"), None);
         assert_eq!(date(b"2024-02-29 12:34:56"), None);
+    }
+
+    #[test]
+    fn a_rectangle_adds_to_what_was_picked() {
+        let photos = ["a.jpg", "b.jpg", "c.jpg", "d.jpg"].map(|n| entry(n, 0, 0, 0)).to_vec();
+        let mut l = Library { photos, ..Default::default() };
+        l.arrange();
+        for (act, want) in [
+            (Act::Toggle(3), vec!["d.jpg"]),
+            (Act::Band(Some(vec![0, 1])), vec!["d.jpg", "a.jpg", "b.jpg"]),
+            // Smaller again: what it left is no longer picked, what was before still is.
+            (Act::Band(Some(vec![0])), vec!["d.jpg", "a.jpg"]),
+            (Act::Band(None), vec!["d.jpg", "a.jpg"]),
+            (Act::Band(Some(vec![2])), vec!["d.jpg", "a.jpg", "c.jpg"]),
+        ] {
+            assert!(l.act(act).is_none());
+            assert_eq!(l.selected.iter().map(|p| name(p)).collect::<Vec<_>>(), want);
+        }
     }
 
     #[test]

@@ -287,9 +287,11 @@ endef
 
 target/RawVibes.icns: data/$(APP_ID).svg
 	install -d target/RawVibes.iconset
+	# The macOS icon grid wants the margin the other platforms do without.
+	sed 's/viewBox="[^"]*"/viewBox="0 0 128 128"/' $< > target/RawVibes-mac.svg
 	for s in 16 32 128 256 512; do \
-	  rsvg-convert -w $$s -h $$s $< -o target/RawVibes.iconset/icon_$${s}x$${s}.png; \
-	  rsvg-convert -w $$((s*2)) -h $$((s*2)) $< -o target/RawVibes.iconset/icon_$${s}x$${s}@2x.png; done
+	  rsvg-convert -w $$s -h $$s target/RawVibes-mac.svg -o target/RawVibes.iconset/icon_$${s}x$${s}.png; \
+	  rsvg-convert -w $$((s*2)) -h $$((s*2)) target/RawVibes-mac.svg -o target/RawVibes.iconset/icon_$${s}x$${s}@2x.png; done
 	iconutil -c icns target/RawVibes.iconset -o $@
 
 clean:

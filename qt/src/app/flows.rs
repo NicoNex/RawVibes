@@ -86,7 +86,7 @@ impl App {
             grade.params.frame(&visible, &crop, size);
         }
         let req = Some((grade, self.split_value()));
-        if self.has_source() && self.sent != req {
+        if self.has_source() && !self.opening && self.sent != req {
             self.sent = req;
             let (grade, split) = self.sent.clone().expect("set above");
             self.send(Job::Render(grade, split));
@@ -515,21 +515,19 @@ impl App {
     }
 
     /// Each filmstrip frame's grade: the open photo's as edited, the others' from their sidecars.
-    pub(super) fn roll_grades(&self) -> Vec<Grade> {
+    pub(super) fn roll_grades(&self) -> Vec<(u64, Grade)> {
         let current = self.graded();
-        let mut grades: Vec<Grade> = self
-            .roll
-            .iter()
-            .map(|it| {
+        let loaded = self.roll.iter().enumerate().filter(|(_, it)| it.encoded.is_some());
+        loaded
+            .map(|(i, it)| {
+                if self.active == Some(i) {
+                    return (it.id, current.clone());
+                }
                 let mut g = it.grade.clone();
                 (g.params.input, g.params.gamut) = (current.params.input, current.params.gamut);
-                g
+                (it.id, g)
             })
-            .collect();
-        if let Some(g) = self.active.and_then(|i| grades.get_mut(i)) {
-            *g = current;
-        }
-        grades
+            .collect()
     }
 
     /// The filmstrip through each frame's grade, once a drag settles: the main preview never waits.
@@ -541,17 +539,46 @@ impl App {
         self.timers.debounce(ROLL_SETTLE, Msg::RollTick);
     }
 
-    /// Hands the filmstrip to the GPU; `layout` when photos were added or removed.
-    pub(super) fn upload_roll(&mut self, layout: bool) {
-        if layout {
-            self.roll_gen += 1;
-        }
-        let blank = Arc::new(Photo { width: 1, height: 1, pixels: vec![[0.0, 0.0, 0.0, 1.0]] });
-        let photos =
-            self.roll.iter().map(|it| it.encoded.as_ref().map_or_else(|| blank.clone(), |e| e.1.clone())).collect();
-        self.send(Job::SetRoll(self.roll_gen, photos));
+    /// Hands the filmstrip photos there is a copy of to the GPU, and renders them.
+    pub(super) fn upload_roll(&mut self) {
+        let photos = self.roll.iter().filter_map(|it| Some((it.id, it.encoded.as_ref()?.1.clone()))).collect();
+        self.send(Job::SetRoll(photos));
         self.roll_sent = None;
-        self.render_roll();
+        self.send_roll();
+    }
+
+    pub(super) fn send_roll(&mut self) {
+        let grades = self.roll_grades();
+        if !grades.is_empty() && self.roll_sent.as_ref() != Some(&grades) {
+            self.send(Job::RenderRoll(grades.clone(), self.active.map(|i| self.roll[i].id)));
+            self.roll_sent = Some(grades);
+        }
+    }
+
+    /// Reads the next photo the filmstrip has on screen, one at a time, and lets go of those it no longer
+    /// has: however many photos, only the ones in sight weigh.
+    pub(super) fn feed_roll(&mut self) {
+        let mut gone = Vec::new();
+        for (i, it) in self.roll.iter_mut().enumerate() {
+            if it.small.is_some() && Some(i) != self.active && !self.roll_seen.contains(&it.id) {
+                (it.small, it.encoded) = (None, None);
+                gone.push(it.id);
+            }
+        }
+        if !gone.is_empty() {
+            gone.into_iter().for_each(|id| crate::bridge::rv_shrink(&format!("roll/{id}")));
+            self.upload_roll();
+        }
+        if self.roll_loading.is_some() {
+            return;
+        }
+        // The open photo's copy comes with it.
+        let mut left = self.roll.iter().enumerate().filter(|(i, it)| it.small.is_none() && Some(*i) != self.active);
+        self.roll_loading = left.find(|(_, it)| self.roll_seen.contains(&it.id)).map(|(_, it)| it.path.clone());
+        if let Some(path) = self.roll_loading.clone() {
+            let (s, profile) = (self.tx.clone(), self.profile);
+            std::thread::spawn(move || s.send(strip_copy(path, profile)));
+        }
     }
 
     /// Re-encodes, off the main thread, the strip photos shown in another profile.
@@ -621,7 +648,7 @@ impl App {
         if self.roll.len() < 2 {
             self.ui.grid = false;
         }
-        self.upload_roll(true);
+        self.upload_roll();
     }
 
     /// Adds `paths` to the filmstrip and opens `open_at`, or else the first of them.
@@ -630,12 +657,12 @@ impl App {
         if !others.is_empty() {
             self.toast(&gettext!("{} files skipped: not JPEG, TIFF, PNG or camera RAW", others.len()));
         }
-        let mut fresh = Vec::new();
+        let before = self.roll.len();
         let mut show = None;
         for p in photos {
             match self.roll.iter().position(|it| it.path == p) {
                 Some(i) => show = show.or(Some(i)),
-                None if self.roll.len() < MAX_ROLL => {
+                None => {
                     show = show.or(Some(self.roll.len()));
                     // shortcut: sidecars read on the main thread, small JSON; move to the loader if it shows.
                     let sc = Sidecar::load(&p).ok().flatten().unwrap_or_default();
@@ -650,11 +677,6 @@ impl App {
                         id: self.next_roll_id,
                     });
                     self.next_roll_id += 1;
-                    fresh.push(p);
-                }
-                None => {
-                    self.toast(&gettext!("The filmstrip holds up to {} photos", MAX_ROLL));
-                    break;
                 }
             }
         }
@@ -662,17 +684,8 @@ impl App {
             show = self.roll.iter().position(|it| it.path == p).or(show);
         }
         let open = show.filter(|&i| Some(i) != self.active || !self.has_source());
-        if !fresh.is_empty() {
+        if self.roll.len() > before {
             self.roll_changed();
-            // The photo about to be opened gets its small copy from that decode.
-            let opening = open.map(|i| self.roll[i].path.clone());
-            fresh.retain(|p| Some(p) != opening.as_ref());
-            let (s, profile) = (self.tx.clone(), self.profile);
-            std::thread::spawn(move || {
-                for p in fresh {
-                    s.send(strip_copy(p, profile));
-                }
-            });
         }
         if let Some(i) = open {
             self.load_active(i);
@@ -683,6 +696,7 @@ impl App {
     pub(super) fn load_active(&mut self, i: usize) {
         let Some(path) = self.roll.get(i).map(|it| it.path.clone()) else { return };
         self.active = Some(i);
+        self.feed_roll();
         let _ = settings::set_value(settings::LAST_PHOTO, &path.to_string_lossy());
         if let Some(dir) = path.parent() {
             let _ = settings::set_folder(settings::PHOTO_FOLDER, dir);
@@ -690,7 +704,6 @@ impl App {
         self.ui.canvas = if self.has_source() { "image" } else { "loading" };
         self.load_gen += 1;
         let (s, generation, profile) = (self.tx.clone(), self.load_gen, self.profile);
-        let has_small = self.roll.get(i).is_some_and(|it| it.small.is_some());
         // The photo last asked for: a decode queued behind others for one clicked past is skipped.
         static WANTED: AtomicU64 = AtomicU64::new(0);
         WANTED.store(generation, Ordering::Relaxed);
@@ -701,11 +714,7 @@ impl App {
             static FULL_DECODE: std::sync::Mutex<()> = std::sync::Mutex::new(());
             let _one = FULL_DECODE.lock().unwrap_or_else(|e| e.into_inner());
             if WANTED.load(Ordering::Relaxed) != generation {
-                // Clicked past: only the strip copy, if the card has none yet.
-                if !has_small {
-                    s.send(strip_copy(path, profile));
-                }
-                return;
+                return; // clicked past: the strip reads its own copy
             }
             if is_raw(&path) {
                 // Developed on the GPU: the strip copy comes back with it (Done::RawLoaded).
@@ -721,6 +730,7 @@ impl App {
     /// A photo decoded: it becomes the one edited, with its sidecar's edits.
     pub(super) fn loaded(&mut self, path: PathBuf, decoded: Decoded) {
         self.save_now(); // the previous photo's last edits
+        self.opening = true;
         // Each photo has its own grade and looks: the previous one keeps its frame's.
         let left = self.replace_looks(Vec::new());
         let graded = self.graded();
@@ -1531,10 +1541,8 @@ impl App {
                     Err(e) => self.toast(&gettext!("Export failed: {}", e)),
                 }
             }
-            Done::RollFrame { generation, index, width, height, rgba } => {
-                if generation == self.roll_gen
-                    && let Some(id) = self.roll.get(index).map(|it| it.id)
-                {
+            Done::RollFrame { id, width, height, rgba } => {
+                if self.roll.iter().any(|it| it.id == id) {
                     self.show_image(format!("roll/{id}"), rgba, width, height, false);
                 }
             }

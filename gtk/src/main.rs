@@ -39,7 +39,7 @@ use std::sync::{Arc, mpsc};
 
 use crop_ui::CropUi;
 use export_ui::ExportUi;
-use filmstrip::{Filmstrip, MAX_ROLL, ROLL_PX};
+use filmstrip::{Filmstrip, ROLL_PX};
 use lab_page::{LabAdd, LabKind, LabLayer, LabUi, Layers, caption};
 use masks_ui::{MaskMsg, MasksUi};
 use meta_ui::{MetaField, MetaUi};
@@ -262,6 +262,8 @@ enum Msg {
     RollEncoded(Profile, Vec<(PathBuf, Arc<Photo>)>),
     /// The grade settled (debounced): render the filmstrip if this is the latest tick.
     RollTick(u64),
+    /// The photos the filmstrip has on screen, by id, changed.
+    RollSeen(Vec<u64>),
     RollSelect(usize),
     RollRemove(usize),
     Grid(bool),
@@ -345,6 +347,8 @@ struct RollItem {
     label: Label,
     small: Option<Decoded>,
     encoded: Option<(Profile, Arc<Photo>)>,
+    /// Stable as others come and go.
+    id: u64,
 }
 
 /// What an "As in camera" button sets.
@@ -590,13 +594,18 @@ struct App {
     gallery_gen: u64,
     /// Clipping stripes on the Grade preview.
     overlay: bool,
-    /// Filmstrip photos and the one being edited; `roll_gen` tags GPU frames.
+    /// Filmstrip photos and the one being edited.
     roll: Vec<RollItem>,
     active: Option<usize>,
-    roll_gen: u64,
+    /// The photo just opened is not on the GPU yet: what it shows is the one before.
+    opening: bool,
+    next_roll_id: u64,
+    /// The photos the filmstrip has on screen, and the one of them being read.
+    roll_seen: Vec<u64>,
+    roll_loading: Option<PathBuf>,
     /// Grade the filmstrip was last rendered with (None: render on the next
     /// change), and the latest debounce tick.
-    roll_sent: Option<Vec<Grade>>,
+    roll_sent: Option<Vec<(u64, Grade)>>,
     roll_tick: u64,
     /// The match panel shows the reference file (false: matched by a preset, or no match).
     match_file: bool,
@@ -761,7 +770,7 @@ impl App {
             grade.params.frame(&visible, &crop, size);
         }
         let req = Some((grade, self.split_value()));
-        if self.has_source() && self.sent != req {
+        if self.has_source() && !self.opening && self.sent != req {
             self.sent = req;
             let (grade, split) = self.sent.clone().expect("set above");
             self.send(Job::Render(grade, split));
@@ -1237,21 +1246,19 @@ impl App {
 
     /// Each filmstrip frame's grade: the open photo's as edited, the others'
     /// from their sidecars, in the current input profile.
-    fn roll_grades(&self) -> Vec<Grade> {
+    fn roll_grades(&self) -> Vec<(u64, Grade)> {
         let current = self.graded();
-        let mut grades: Vec<Grade> = self
-            .roll
-            .iter()
-            .map(|it| {
+        let loaded = self.roll.iter().enumerate().filter(|(_, it)| it.encoded.is_some());
+        loaded
+            .map(|(i, it)| {
+                if self.active == Some(i) {
+                    return (it.id, current.clone());
+                }
                 let mut g = it.grade.clone();
                 (g.params.input, g.params.gamut) = (current.params.input, current.params.gamut);
-                g
+                (it.id, g)
             })
-            .collect();
-        if let Some(g) = self.active.and_then(|i| grades.get_mut(i)) {
-            *g = current;
-        }
-        grades
+            .collect()
     }
 
     /// The filmstrip through each frame's grade (the open photo's look LUTs,
@@ -1268,18 +1275,49 @@ impl App {
         glib::timeout_add_local_once(ROLL_SETTLE, move || s.emit(Msg::RollTick(tick)));
     }
 
-    /// Hands the filmstrip to the GPU; `layout` when photos were added or
-    /// removed (frame indices changed). Not yet decoded: a black frame.
-    fn upload_roll(&mut self, layout: bool) {
-        if layout {
-            self.roll_gen += 1;
-        }
-        let blank = Arc::new(Photo { width: 1, height: 1, pixels: vec![[0.0, 0.0, 0.0, 1.0]] });
-        let photos =
-            self.roll.iter().map(|it| it.encoded.as_ref().map_or_else(|| blank.clone(), |e| e.1.clone())).collect();
-        self.send(Job::SetRoll(self.roll_gen, photos));
+    /// Hands the filmstrip photos there is a copy of to the GPU, and renders them.
+    fn upload_roll(&mut self) {
+        let photos = self.roll.iter().filter_map(|it| Some((it.id, it.encoded.as_ref()?.1.clone()))).collect();
+        self.send(Job::SetRoll(photos));
         self.roll_sent = None;
-        self.render_roll();
+        self.send_roll();
+    }
+
+    fn send_roll(&mut self) {
+        let grades = self.roll_grades();
+        if !grades.is_empty() && self.roll_sent.as_ref() != Some(&grades) {
+            self.send(Job::RenderRoll(grades.clone(), self.active.map(|i| self.roll[i].id)));
+            self.roll_sent = Some(grades);
+        }
+    }
+
+    /// Reads the next photo the filmstrip has on screen, one at a time, and lets go of those it no longer
+    /// has: however many photos, only the ones in sight weigh.
+    fn feed_roll(&mut self) {
+        let mut gone = Vec::new();
+        for (i, it) in self.roll.iter_mut().enumerate() {
+            if it.small.is_some() && Some(i) != self.active && !self.roll_seen.contains(&it.id) {
+                (it.small, it.encoded) = (None, None);
+                gone.push(it.id);
+            }
+        }
+        if !gone.is_empty() {
+            gone.into_iter().for_each(|id| self.ui.filmstrip.shrink(id));
+            self.upload_roll();
+        }
+        if self.roll_loading.is_some() {
+            return;
+        }
+        // The open photo's copy comes with it.
+        let mut left = self.roll.iter().enumerate().filter(|(i, it)| it.small.is_none() && Some(*i) != self.active);
+        self.roll_loading = left.find(|(_, it)| self.roll_seen.contains(&it.id)).map(|(_, it)| it.path.clone());
+        if let Some(path) = self.roll_loading.clone() {
+            let (s, profile) = (self.input.clone(), self.profile);
+            std::thread::spawn(move || {
+                let small = Decoded::load_max(&path, Some(ROLL_PX)).map(|d| roll_copy(&d, profile));
+                s.emit(Msg::RollLoaded(path, small));
+            });
+        }
     }
 
     /// Re-encodes, off the main thread, the strip photos shown in another profile.
@@ -1302,11 +1340,11 @@ impl App {
     }
 
     /// Takes photo `i` out of the strip; true if it was the one being edited.
-    fn drop_from_roll(&mut self, i: usize, sender: &ComponentSender<Self>) -> bool {
+    fn drop_from_roll(&mut self, i: usize) -> bool {
         self.roll.remove(i);
         let was_active = self.active == Some(i);
         self.active = self.active.and_then(|a| if a > i { Some(a - 1) } else { (a < i).then_some(a) });
-        self.roll_changed(sender);
+        self.roll_changed();
         was_active
     }
 
@@ -1338,19 +1376,20 @@ impl App {
     }
 
     /// Rebuilds the filmstrip cards after photos were added or removed.
-    fn roll_changed(&mut self, sender: &ComponentSender<Self>) {
+    fn roll_changed(&mut self) {
         // Remembered for the next start; a failed write only loses the resume.
         let roll: Vec<String> = self.roll.iter().map(|it| it.path.to_string_lossy().into_owned()).collect();
         let _ = settings::set_value(settings::ROLL, &roll.join("\n"));
-        let names: Vec<String> = self.roll.iter().map(|it| file_label(&it.path)).collect();
-        self.ui.filmstrip.rebuild(&names, self.active, sender);
+        let cards: Vec<(u64, String)> = self.roll.iter().map(|it| (it.id, file_label(&it.path))).collect();
+        self.ui.filmstrip.rebuild(cards);
         self.show_marks();
+        self.ui.filmstrip.set_active(self.active);
         self.ui.paste_all.set_sensitive(self.clipboard.is_some() && self.roll.len() > 1);
         self.ui.grid_btn.set_sensitive(self.roll.len() > 1);
         if self.roll.len() < 2 && self.ui.grid_btn.is_active() {
             self.ui.grid_btn.set_active(false);
         }
-        self.upload_roll(true);
+        self.upload_roll();
     }
 
     /// Adds `paths` to the filmstrip and opens `open_at`, or else the first of them.
@@ -1361,12 +1400,12 @@ impl App {
         if !others.is_empty() {
             self.toast(&gettext!("{} files skipped: not JPEG, TIFF, PNG or camera RAW", others.len()));
         }
-        let mut fresh = Vec::new();
+        let before = self.roll.len();
         let mut show = None;
         for p in photos {
             match self.roll.iter().position(|it| it.path == p) {
                 Some(i) => show = show.or(Some(i)),
-                None if self.roll.len() < MAX_ROLL => {
+                None => {
                     show = show.or(Some(self.roll.len()));
                     // shortcut: sidecars read on the main thread, small JSON; move to the loader if it shows.
                     let sc = Sidecar::load(&p).ok().flatten().unwrap_or_default();
@@ -1378,12 +1417,9 @@ impl App {
                         looks: Vec::new(),
                         small: None,
                         encoded: None,
+                        id: self.next_roll_id,
                     });
-                    fresh.push(p);
-                }
-                None => {
-                    self.toast(&gettext!("The filmstrip holds up to {} photos", MAX_ROLL));
-                    break;
+                    self.next_roll_id += 1;
                 }
             }
         }
@@ -1391,18 +1427,8 @@ impl App {
             show = self.roll.iter().position(|it| it.path == p).or(show);
         }
         let open = show.filter(|&i| Some(i) != self.active || !self.has_source());
-        if !fresh.is_empty() {
-            self.roll_changed(sender);
-            // The photo about to be opened gets its small copy from that decode.
-            let opening = open.map(|i| self.roll[i].path.clone());
-            fresh.retain(|p| Some(p) != opening.as_ref());
-            let (s, profile) = (sender.input_sender().clone(), self.profile);
-            std::thread::spawn(move || {
-                for p in fresh {
-                    let small = Decoded::load_max(&p, Some(ROLL_PX)).map(|d| roll_copy(&d, profile));
-                    s.emit(Msg::RollLoaded(p, small));
-                }
-            });
+        if self.roll.len() > before {
+            self.roll_changed();
         }
         if let Some(i) = open {
             self.load_active(i, sender);
@@ -1414,6 +1440,7 @@ impl App {
         let Some(path) = self.roll.get(i).map(|it| it.path.clone()) else { return };
         self.active = Some(i);
         self.ui.filmstrip.set_active(self.active);
+        self.feed_roll();
         let _ = settings::set_value(settings::LAST_PHOTO, &path.to_string_lossy());
         // ponytail: a failed save only loses the dialog's start folder.
         if let Some(dir) = path.parent() {
@@ -1434,7 +1461,7 @@ impl App {
                 return s.emit(Msg::RawRead(generation, path.clone(), read_raw(&path).map(Arc::new)));
             }
             let r = Decoded::load(&path);
-            // The strip copy comes from this decode (RollAddPaths skips it), even if this load is superseded.
+            // The strip copy comes from this decode (`feed_roll` leaves it to it), even if this load is superseded.
             let small = r.as_ref().map(|d| roll_copy(d, profile)).map_err(String::clone);
             s.emit(Msg::RollLoaded(path.clone(), small));
             s.emit(Msg::Loaded(generation, path, r));
@@ -2593,6 +2620,11 @@ scale.track-film-sat trough highlight, scale.track-film-density trough highlight
 .clip-gamut { background-color: #ffdb1a; }
 .filmstrip { background-color: color-mix(in srgb, var(--view-bg-color) 55%, black);
   border-top: 1px solid color-mix(in srgb, var(--borders-color) 60%, transparent); }
+.filmstrip listview, .roll-grid gridview { background: none; }
+.filmstrip listview { padding: 8px; }
+.filmstrip listview > row { padding: 0 4px; background: none; }
+.roll-grid gridview { padding: 60px 18px 18px; }
+.roll-grid gridview > child { padding: 6px; background: none; }
 .roll-card, .grid-card { padding: 4px; border-radius: 10px; }
 .roll-card picture, .grid-card picture { border-radius: 6px; }
 .roll-card.active, .grid-card.active { box-shadow: inset 0 0 0 2px var(--accent-color);
@@ -4550,7 +4582,10 @@ impl SimpleComponent for App {
             overlay: false,
             roll: Vec::new(),
             active: None,
-            roll_gen: 0,
+            opening: false,
+            next_roll_id: 0,
+            roll_seen: Vec::new(),
+            roll_loading: None,
             roll_sent: None,
             roll_tick: 0,
             match_file: false,
@@ -4693,39 +4728,47 @@ impl SimpleComponent for App {
                 self.add_to_roll(vec![path], None, &sender);
             }
             Msg::MergeHdrDone(Err(e)) => self.toast(&gettext!("HDR merge failed: {}", e)),
-            Msg::RollLoaded(path, Ok((small, profile, photo))) => {
-                if let Some(it) = self.roll.iter_mut().find(|it| it.path == path) {
-                    (it.small, it.encoded) = (Some(small), Some((profile, photo)));
-                    self.upload_roll(false);
-                    // Decoded while the profile changed: show it in the new one.
-                    if profile != self.profile {
-                        self.reencode_roll();
+            Msg::RollLoaded(path, r) => {
+                self.roll_loading.take_if(|p| *p == path);
+                let i = self.roll.iter().position(|it| it.path == path);
+                match r {
+                    Ok((small, profile, photo)) => {
+                        if let Some(i) = i {
+                            (self.roll[i].small, self.roll[i].encoded) = (Some(small), Some((profile, photo)));
+                            self.upload_roll();
+                            // Decoded while the profile changed: show it in the new one.
+                            if profile != self.profile {
+                                self.reencode_roll();
+                            }
+                        }
+                    }
+                    Err(e) => {
+                        // An unreadable photo leaves the strip instead of staying a black card.
+                        if let Some(i) = i {
+                            self.drop_from_roll(i);
+                        }
+                        self.toast(&gettext!("Cannot open {}: {}", path.display(), e));
                     }
                 }
+                self.feed_roll();
             }
             Msg::RollEncoded(profile, photos) => {
                 for (path, photo) in photos {
-                    if let Some(it) = self.roll.iter_mut().find(|it| it.path == path) {
+                    // Not one let go of since.
+                    if let Some(it) = self.roll.iter_mut().find(|it| it.path == path && it.small.is_some()) {
                         it.encoded = Some((profile, photo));
                     }
                 }
-                self.upload_roll(false);
+                self.upload_roll();
             }
             Msg::RollTick(tick) if tick == self.roll_tick => {
-                let grades = self.roll_grades();
-                if !self.roll.is_empty() && self.roll_sent.as_ref() != Some(&grades) {
-                    self.send(Job::RenderRoll(grades.clone(), self.active));
-                    self.roll_sent = Some(grades);
-                }
+                self.send_roll();
                 self.refresh_gallery();
             }
             Msg::RollTick(_) => {}
-            Msg::RollLoaded(path, Err(e)) => {
-                // An unreadable photo leaves the strip instead of staying a black card.
-                if let Some(i) = self.roll.iter().position(|it| it.path == path) {
-                    self.drop_from_roll(i, &sender);
-                }
-                self.toast(&gettext!("Cannot open {}: {}", path.display(), e));
+            Msg::RollSeen(ids) => {
+                self.roll_seen = ids;
+                self.feed_roll();
             }
             Msg::RollSelect(i) => {
                 if Some(i) != self.active {
@@ -4736,7 +4779,7 @@ impl SimpleComponent for App {
                 if i >= self.roll.len() {
                     return;
                 }
-                let was_active = self.drop_from_roll(i, &sender);
+                let was_active = self.drop_from_roll(i);
                 if was_active && self.roll.is_empty() {
                     // Nothing left to grade: back to the empty state; a decode in flight is stale.
                     self.load_gen += 1;
@@ -4918,15 +4961,8 @@ impl SimpleComponent for App {
                 }
                 self.encode_photo(&sender);
             }
-            // Superseded: not loaded on the GPU, but the strip still needs its copy
-            // (RollAddPaths left it to this load).
-            Msg::RawRead(generation, path, _) if generation != self.load_gen => {
-                let (s, profile) = (sender.input_sender().clone(), self.profile);
-                std::thread::spawn(move || {
-                    let small = Decoded::load_max(&path, Some(ROLL_PX)).map(|d| roll_copy(&d, profile));
-                    s.emit(Msg::RollLoaded(path, small));
-                });
-            }
+            // Superseded: the strip reads its own copy.
+            Msg::RawRead(generation, ..) if generation != self.load_gen => {}
             Msg::RawRead(generation, path, Ok(raw)) => self.send(Job::LoadRaw(generation, path, raw)),
             Msg::RawRead(generation, path, Err(e)) => {
                 sender.input(Msg::RollLoaded(path.clone(), Err(e.clone())));
@@ -4935,6 +4971,7 @@ impl SimpleComponent for App {
             Msg::Loaded(generation, ..) if generation != self.load_gen => {}
             Msg::Loaded(_, path, Ok(decoded)) => {
                 self.save_now(); // the previous photo's last edits
+                self.opening = true;
                 // Each photo has its own grade and looks: the previous one keeps its frame's.
                 let left = self.replace_looks(Vec::new(), &sender);
                 let graded = self.graded();
@@ -5011,6 +5048,7 @@ impl SimpleComponent for App {
                 if std::mem::take(&mut self.encode_again) {
                     self.encode_photo(&sender);
                 } else if profile == self.profile {
+                    self.opening = false;
                     self.photo = Some((photo, profile));
                     self.show_source();
                 }
@@ -6177,10 +6215,8 @@ impl App {
                     Err(e) => self.toast(&gettext!("Export failed: {}", e)),
                 }
             }
-            Done::RollFrame { generation, index, width, height, rgba } => {
-                if generation == self.roll_gen {
-                    self.ui.filmstrip.set_frame(index, &texture(width, height, rgba));
-                }
+            Done::RollFrame { id, width, height, rgba } => {
+                self.ui.filmstrip.set_frame(id, texture(width, height, rgba))
             }
             Done::RawLoaded(generation, path, r) => {
                 // The strip copy always; `Loaded` drops itself when a newer open superseded it.

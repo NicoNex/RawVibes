@@ -161,6 +161,9 @@ fn meta_field(k: &str) -> Option<MetaField> {
 pub fn command(name: &str, a: &Value) -> Option<Msg> {
     Some(match name {
         "open" => Msg::Open,
+        "rollSeen" => Msg::RollSeen(
+            a.get("ids").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_u64).collect(),
+        ),
         "rollSelect" => Msg::RollSelect(u(a, "i")),
         "rollRemove" => Msg::RollRemove(u(a, "i")),
         "rollFilter" => Msg::RollFilter(u(a, "f") as u32),

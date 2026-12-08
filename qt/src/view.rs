@@ -80,6 +80,21 @@ pub fn gallery(app: &App) -> Value {
     Value::Array(cards.collect())
 }
 
+/// The filmstrip's cards: apart from the state, as the LUT browser's.
+pub fn roll(app: &App) -> Value {
+    let cards = app.roll.iter().enumerate().map(|(i, it)| {
+        json!({
+            "name": crate::app::file_label(&it.path),
+            "rating": it.rating,
+            "label": it.label,
+            "id": it.id,
+            "active": app.active == Some(i),
+            "shown": app.shows(it.rating, it.label),
+        })
+    });
+    Value::Array(cards.collect())
+}
+
 pub fn state(app: &App) -> Value {
     let p = *app.look().0;
     let wheels: Vec<Value> =
@@ -87,21 +102,6 @@ pub fn state(app: &App) -> Value {
     let mixer: Vec<f32> = p.mixer.iter().chain(&p.mono_mix).copied().collect();
     let b = app.band;
     let (curves, samples) = app.curves_view();
-    let roll: Vec<Value> = app
-        .roll
-        .iter()
-        .enumerate()
-        .map(|(i, it)| {
-            json!({
-                "name": crate::app::file_label(&it.path),
-                "rating": it.rating,
-                "label": it.label,
-                "id": it.id,
-                "active": app.active == Some(i),
-                "shown": app.shows(it.rating, it.label),
-            })
-        })
-        .collect();
     let groups: Vec<String> = std::iter::once(gettext("All folders"))
         .chain(app.group_names.iter().map(|g| if g.is_empty() { gettext("Main folder") } else { g.clone() }))
         .collect();
@@ -133,7 +133,6 @@ pub fn state(app: &App) -> Value {
         "rating": app.rating,
         "label": app.label,
         "labelName": label_name(app.label),
-        "roll": roll,
         "rollFilter": app.ui.roll_filter,
         "grid": app.ui.grid,
         // Grade

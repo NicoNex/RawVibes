@@ -18,6 +18,8 @@ public:
 void rv_set_image(rust::Str key, rust::Vec<uint8_t> pixels, uint32_t width, uint32_t height, bool half);
 // Forgets the frame under `key` (a photo that left the filmstrip).
 void rv_drop(rust::Str key);
+// Makes the frame under `key` a third the size: a filmstrip photo out of sight.
+void rv_shrink(rust::Str key);
 void rv_install_images(QQmlApplicationEngine &engine);
 #ifdef Q_OS_MACOS
 class QWindow;

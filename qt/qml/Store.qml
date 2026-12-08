@@ -7,6 +7,19 @@ QtObject {
     readonly property var s: JSON.parse(Backend.state || "{}")
     // The LUT browser's cards: apart from `s`, which a slider tick publishes again.
     readonly property var gallery: JSON.parse(Backend.gallery || "[]")
+    // The filmstrip's cards, and the positions of those the filter shows: hidden photos get no card.
+    readonly property var roll: JSON.parse(Backend.roll || "[]")
+    readonly property var rollShown: roll.map((c, i) => c.shown !== false ? i : -1).filter(i => i >= 0)
+    // The photos the filmstrip and the grid have on screen, as JSON: only those are read.
+    property string stripSeen: "[]"
+    property string gridSeen: "[]"
+    readonly property string rollSeen: JSON.stringify(JSON.parse(stripSeen).concat(JSON.parse(gridSeen)))
+    onRollSeenChanged: cmd("rollSeen", { ids: JSON.parse(rollSeen) })
+    // The ids of `n` shown cards from the `first` on, as JSON.
+    function rollIds(first, n) {
+        const from = Math.max(0, Math.floor(first))
+        return JSON.stringify(rollShown.slice(from, from + Math.ceil(n)).map(i => roll[i].id))
+    }
     // What never changes while RawVibes runs (names, colours, choices): parsed once.
     readonly property var c: JSON.parse(Backend.constants || "{}")
     // The image provider's frames (key → generation): a new frame touches only the images showing it.

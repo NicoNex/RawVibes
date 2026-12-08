@@ -39,8 +39,7 @@ use crate::i18n::gettext;
 use crate::settings;
 use crate::timers::Timers;
 
-/// Most photos in the filmstrip, and the long side of their small copies.
-pub const MAX_ROLL: usize = 12;
+/// The long side of the filmstrip photos' small copies.
 pub const ROLL_PX: u32 = 720;
 
 pub type Field = fn(&mut Params) -> &mut f32;
@@ -337,6 +336,8 @@ pub enum Msg {
     RollLoaded(PathBuf, Result<(Decoded, Profile, Arc<Photo>), String>),
     RollEncoded(Profile, Vec<(PathBuf, Arc<Photo>)>),
     RollTick,
+    /// The photos the filmstrip and the grid have on screen, by id, changed.
+    RollSeen(Vec<u64>),
     RollSelect(usize),
     RollRemove(usize),
     RollFilter(u32),
@@ -506,6 +507,8 @@ pub struct Published {
     pub state: Option<String>,
     /// The LUT browser's cards, when they changed: see `view::gallery`.
     pub gallery: Option<String>,
+    /// The filmstrip's cards, when they changed: see `view::roll`.
+    pub roll: Option<String>,
     pub frames: Option<String>,
     /// The frames that change with every render (photo, HDR, scopes, lab), apart from the thumbnails.
     pub live: Option<String>,
@@ -570,8 +573,12 @@ pub struct App {
     pub overlay: bool,
     pub roll: Vec<RollItem>,
     pub active: Option<usize>,
-    roll_gen: u64,
-    roll_sent: Option<Vec<Grade>>,
+    /// The photo just opened is not on the GPU yet: what it shows is the one before.
+    opening: bool,
+    /// The photos the filmstrip, then the grid, have on screen, and the one of them being read.
+    roll_seen: Vec<u64>,
+    roll_loading: Option<PathBuf>,
+    roll_sent: Option<Vec<(u64, Grade)>>,
     match_file: bool,
     match_gen: u64,
     pub crop: Crop,
@@ -623,6 +630,7 @@ pub struct App {
     /// The state as QML last got it: an unchanged one is not sent again.
     published: String,
     published_gallery: String,
+    published_roll: String,
     /// Each frame's key in the image provider and its generation, as `image://rv/<key>/<generation>`.
     frames: std::collections::BTreeMap<String, u64>,
     frame_count: u64,
@@ -731,7 +739,9 @@ impl App {
             overlay: false,
             roll: Vec::new(),
             active: None,
-            roll_gen: 0,
+            opening: false,
+            roll_seen: Vec::new(),
+            roll_loading: None,
             roll_sent: None,
             ai_masks: None,
             match_file: false,
@@ -783,6 +793,7 @@ impl App {
             next_roll_id: 0,
             published: String::new(),
             published_gallery: String::new(),
+            published_roll: String::new(),
             frames: Default::default(),
             frame_count: 0,
             frames_dirty: false,
@@ -855,6 +866,10 @@ impl App {
             .then(|| crate::view::gallery(self).to_string())
             .filter(|g| *g != self.published_gallery)
             .inspect(|g| self.published_gallery.clone_from(g));
+        let roll = dirty
+            .then(|| crate::view::roll(self).to_string())
+            .filter(|r| *r != self.published_roll)
+            .inspect(|r| self.published_roll.clone_from(r));
         let json = |live: bool| {
             let part: std::collections::HashMap<_, _> =
                 self.frames.iter().filter(|(k, _)| is_live(k) == live).collect();
@@ -865,6 +880,7 @@ impl App {
         Published {
             state,
             gallery,
+            roll,
             frames,
             live,
             toasts: std::mem::take(&mut self.toasts),
@@ -1067,36 +1083,44 @@ impl App {
                 self.add_to_roll(vec![path], None);
             }
             Msg::MergeHdrDone(Err(e)) => self.toast(&gettext!("HDR merge failed: {}", e)),
-            Msg::RollLoaded(path, Ok((small, profile, photo))) => {
-                if let Some(it) = self.roll.iter_mut().find(|it| it.path == path) {
-                    (it.small, it.encoded) = (Some(small), Some((profile, photo)));
-                    self.upload_roll(false);
-                    if profile != self.profile {
-                        self.reencode_roll();
+            Msg::RollLoaded(path, r) => {
+                self.roll_loading.take_if(|p| *p == path);
+                let i = self.roll.iter().position(|it| it.path == path);
+                match r {
+                    Ok((small, profile, photo)) => {
+                        if let Some(i) = i {
+                            (self.roll[i].small, self.roll[i].encoded) = (Some(small), Some((profile, photo)));
+                            self.upload_roll();
+                            if profile != self.profile {
+                                self.reencode_roll();
+                            }
+                        }
+                    }
+                    Err(e) => {
+                        if let Some(i) = i {
+                            self.drop_from_roll(i);
+                        }
+                        self.toast(&gettext!("Cannot open {}: {}", path.display(), e));
                     }
                 }
+                self.feed_roll();
             }
             Msg::RollEncoded(profile, photos) => {
                 for (path, photo) in photos {
-                    if let Some(it) = self.roll.iter_mut().find(|it| it.path == path) {
+                    // Not one let go of since.
+                    if let Some(it) = self.roll.iter_mut().find(|it| it.path == path && it.small.is_some()) {
                         it.encoded = Some((profile, photo));
                     }
                 }
-                self.upload_roll(false);
+                self.upload_roll();
             }
             Msg::RollTick => {
-                let grades = self.roll_grades();
-                if !self.roll.is_empty() && self.roll_sent.as_ref() != Some(&grades) {
-                    self.send(Job::RenderRoll(grades.clone(), self.active));
-                    self.roll_sent = Some(grades);
-                }
+                self.send_roll();
                 self.refresh_gallery();
             }
-            Msg::RollLoaded(path, Err(e)) => {
-                if let Some(i) = self.roll.iter().position(|it| it.path == path) {
-                    self.drop_from_roll(i);
-                }
-                self.toast(&gettext!("Cannot open {}: {}", path.display(), e));
+            Msg::RollSeen(ids) => {
+                self.roll_seen = ids;
+                self.feed_roll();
             }
             Msg::RollSelect(i) => {
                 if Some(i) != self.active {
@@ -1272,14 +1296,8 @@ impl App {
                 self.saved_setting(settings::set_value(settings::PREVIEW_QUALITY, self.quality.key()));
                 self.encode_photo();
             }
-            // Superseded: not loaded on the GPU, but the strip still needs its copy.
-            Msg::RawRead(generation, path, _) if generation != self.load_gen => {
-                if self.roll.iter().any(|it| it.path == path && it.small.is_some()) {
-                    return;
-                }
-                let (s, profile) = (self.tx.clone(), self.profile);
-                std::thread::spawn(move || s.send(flows::strip_copy(path, profile)));
-            }
+            // Superseded: the strip reads its own copy.
+            Msg::RawRead(generation, ..) if generation != self.load_gen => {}
             Msg::RawRead(generation, path, Ok(raw)) => self.send(Job::LoadRaw(generation, path, raw)),
             Msg::RawRead(generation, path, Err(e)) => {
                 self.input(Msg::RollLoaded(path.clone(), Err(e.clone())));
@@ -1300,6 +1318,7 @@ impl App {
                 if std::mem::take(&mut self.encode_again) {
                     self.encode_photo();
                 } else if profile == self.profile {
+                    self.opening = false;
                     self.photo = Some((photo, profile));
                     self.show_source();
                 }

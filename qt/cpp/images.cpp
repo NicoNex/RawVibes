@@ -38,6 +38,12 @@ void rv_drop(rust::Str key) {
     frames.remove(QString::fromUtf8(key.data(), qsizetype(key.size())));
 }
 
+void rv_shrink(rust::Str key) {
+    QMutexLocker l(&lock);
+    auto f = frames.find(QString::fromUtf8(key.data(), qsizetype(key.size())));
+    if (f != frames.end() && f->width() > 2) *f = f->scaledToWidth(f->width() / 3, Qt::SmoothTransformation);
+}
+
 void rv_install_images(QQmlApplicationEngine &engine) {
     engine.addImageProvider(QStringLiteral("rv"), new RvImages);
     qmlRegisterType<RvHdrWindow>("RawVibes.Hdr", 1, 0, "HdrWindow");

@@ -697,11 +697,10 @@ pub enum Job {
     /// Base of the LUT browser thumbnails; None = neutral grade and no looks.
     SetThumbBase(Option<ThumbBase>),
     Render(Grade, f32),
-    /// The filmstrip photos (already preview-sized); `generation` lets the
-    /// UI drop frames of an older strip.
-    SetRoll(u64, Vec<Arc<Photo>>),
+    /// The filmstrip photos on screen (already preview-sized), by id.
+    SetRoll(Vec<(u64, Arc<Photo>)>),
     /// Each frame's grade; the look LUT only on the frame of the open photo.
-    RenderRoll(Vec<Grade>, Option<usize>),
+    RenderRoll(Vec<(u64, Grade)>, Option<u64>),
     /// Colour transfer from `source` (decoded by `input`, otherwise ungraded)
     /// to a display-referred reference; `generation` lets the UI drop
     /// results it no longer wants. A small copy of the photo is plenty.
@@ -830,8 +829,7 @@ pub enum Done {
     /// `Job::ExportFrame`: the frame as exported (HDR gains with `hdr_stops` set).
     ExportFrame(Exported),
     RollFrame {
-        generation: u64,
-        index: usize,
+        id: u64,
         width: u32,
         height: u32,
         rgba: Vec<u8>,
@@ -924,6 +922,7 @@ impl Drop for Download {
 
 /// A filmstrip photo on the GPU and the grade its frame was last rendered with.
 struct RollFrame {
+    id: u64,
     photo: Arc<Photo>,
     gpu: GpuPhoto,
     /// With the look LUT or not.
@@ -982,7 +981,7 @@ struct Worker {
     /// Filmstrip photos on the GPU, with their generation; kept by identity
     /// so a new strip only uploads the photos it did not have. Each keeps
     /// the grade it was last rendered with, so only stale frames re-render.
-    roll: (u64, Vec<RollFrame>),
+    roll: Vec<RollFrame>,
     /// Last grade baked for the Lab, reused until the grade changes.
     grade_lut: std::cell::RefCell<Option<(Grade, Arc<Lut3d>)>>,
     #[cfg(feature = "ai")]
@@ -1337,7 +1336,7 @@ impl Worker {
         let Some((look, _)) = self.looking.take() else { return };
         // The filmstrip shows them too, and a network still missing is said again.
         let stale = |f: &mut RollFrame| f.last.take_if(|l| !concepts(&l.0.masks, true).is_empty());
-        self.roll.1.iter_mut().for_each(|f| drop(stale(f)));
+        self.roll.iter_mut().for_each(|f| drop(stale(f)));
         self.told.clear();
         // Of a photo closed since: in the cache, for when it is opened again.
         if !self.decoded.as_ref().is_some_and(|d| d.0.is(&look.decoded)) {
@@ -1640,7 +1639,7 @@ impl Worker {
                 self.look = (!stack.layers.is_empty())
                     .then(|| gpu.upload_lut(&lab::compose(&stack, PREVIEW_LOOK, &|g| self.bake_cached(gpu, g))));
                 // The filmstrip shows the looks too: every frame is stale.
-                self.roll.1.iter_mut().for_each(|f| f.last = None);
+                self.roll.iter_mut().for_each(|f| f.last = None);
             }
             Job::SetThumbBase(base) => {
                 self.base = base.map(|b| {
@@ -1662,32 +1661,28 @@ impl Worker {
                 let scopes = (grade.params.mask_show == 0).then(|| Scopes::compute(&rgba, ph.width, ph.height, split));
                 notify(Done::Graded { width: ph.width, height: ph.height, rgba, hdr, scopes });
             }
-            Job::SetRoll(generation, photos) => {
-                let (old_gen, mut old) = std::mem::take(&mut self.roll);
-                let roll = photos
-                    .into_iter()
-                    .map(|photo| match old.iter().position(|f| Arc::ptr_eq(&f.photo, &photo)) {
-                        // A new generation means new indices: its frames must all be sent again.
-                        Some(i) => {
-                            let f = old.swap_remove(i);
-                            RollFrame { last: f.last.filter(|_| generation == old_gen), ..f }
-                        }
-                        None => RollFrame { gpu: gpu.upload(&photo), photo, last: None },
-                    })
-                    .collect();
-                self.roll = (generation, roll);
+            Job::SetRoll(photos) => {
+                let mut old = std::mem::take(&mut self.roll);
+                let roll = photos.into_iter().map(|(id, photo)| {
+                    match old.iter().position(|f| f.id == id && Arc::ptr_eq(&f.photo, &photo)) {
+                        Some(i) => old.swap_remove(i),
+                        None => RollFrame { id, gpu: gpu.upload(&photo), photo, last: None },
+                    }
+                });
+                self.roll = roll.collect();
             }
             Job::RenderRoll(grades, active) => {
-                let shown = active.and_then(|i| Some(self.seen(gpu, &grades.get(i)?.masks, notify)));
-                let generation = self.roll.0;
-                for ((index, f), grade) in self.roll.1.iter_mut().enumerate().zip(grades) {
+                let of = |id| grades.iter().find(|g| g.0 == id).map(|g| &g.1);
+                let shown = active.and_then(of).map(|g| self.seen(gpu, &g.masks, notify));
+                for f in &mut self.roll {
+                    let Some(grade) = of(f.id).cloned() else { continue };
                     // shortcut: other photos' looks are not loaded, so their frames show the grade only.
-                    let look = self.look.as_ref().filter(|_| active == Some(index));
+                    let look = self.look.as_ref().filter(|_| active == Some(f.id));
                     let key = (grade, look.is_some());
                     if f.last.as_ref() != Some(&key) {
                         let ph = &f.gpu;
                         // The open photo's own, its rasters already made; the others' from what the strip has of them.
-                        let seen = shown.clone().filter(|_| active == Some(index));
+                        let seen = shown.clone().filter(|_| active == Some(f.id));
                         ph.seen.replace(seen.unwrap_or_else(|| {
                             // shortcut: concepts are not looked for in them, so their masks wait until they are opened.
                             let guide = need_guide(&key.0.masks).then(|| {
@@ -1700,7 +1695,7 @@ impl Worker {
                         }));
                         let rgba = gpu.render(ph, &key.0, look, 0.0);
                         ph.seen.take();
-                        notify(Done::RollFrame { generation, index, width: ph.width, height: ph.height, rgba });
+                        notify(Done::RollFrame { id: f.id, width: ph.width, height: ph.height, rgba });
                         f.last = Some(key);
                     }
                 }

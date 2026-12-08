@@ -8,9 +8,8 @@ import RawVibes
 Rectangle {
     id: fs
     readonly property var s: Store.s
-    readonly property var roll: s.roll || []
-    // The roll positions the filter shows: hidden photos get no card (and leave no gap).
-    readonly property var shown: roll.map((c, i) => c.shown !== false ? i : -1).filter(i => i >= 0)
+    readonly property var roll: Store.roll
+    readonly property var shown: Store.rollShown
     color: Theme.panel
     implicitHeight: 112
 
@@ -39,6 +38,12 @@ Rectangle {
             spacing: 8
             clip: true
             model: fs.shown.length
+            // A card and its gap.
+            readonly property real step: (height - 8) * 1.4 + spacing
+            Binding { target: Store; property: "stripSeen"; value: fs.visible ? Store.rollIds((list.contentX - list.originX) / list.step, list.width / list.step + 1) : "[]" }
+            // The open photo in sight.
+            readonly property int current: fs.shown.findIndex(i => fs.roll[i].active)
+            onCurrentChanged: Qt.callLater(() => { if (current >= 0) positionViewAtIndex(current, ListView.Contain) })
             boundsBehavior: Flickable.StopAtBounds
             ScrollBar.horizontal: ScrollBar { policy: ScrollBar.AsNeeded }
             delegate: Rectangle {

@@ -6,18 +6,19 @@ import RawVibes
 // Every filmstrip photo at once, each through its own grade: pick one to edit it.
 Rectangle {
     id: grid
-    readonly property var roll: Store.s.roll || []
-    // The roll positions the filter shows: hidden photos leave no empty cell.
-    readonly property var shown: roll.map((c, i) => c.shown !== false ? i : -1).filter(i => i >= 0)
+    readonly property var roll: Store.roll
+    readonly property var shown: Store.rollShown
     color: Theme.canvas
     GridView {
         id: g
         WheelScroll {}
         anchors { fill: parent; margins: 16 }
-        readonly property int cols: Math.max(2, Math.ceil(Math.sqrt(grid.shown.length * width / Math.max(1, height))))
+        readonly property int cols: Math.max(2, Math.min(Math.floor(width / 240), Math.ceil(Math.sqrt(grid.shown.length * width / Math.max(1, height)))))
         cellWidth: width / cols
         cellHeight: cellWidth * 0.72
         model: grid.shown.length
+        readonly property int rows: Math.ceil(height / cellHeight) + 1
+        Binding { target: Store; property: "gridSeen"; value: grid.visible ? Store.rollIds(Math.floor((g.contentY - g.originY) / g.cellHeight) * g.cols, g.rows * g.cols) : "[]" }
         clip: true
         delegate: Item {
             id: cell

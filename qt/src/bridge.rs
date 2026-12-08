@@ -13,6 +13,8 @@ pub mod qobject {
         fn rv_set_image(key: &str, pixels: Vec<u8>, width: u32, height: u32, half: bool);
         /// Forgets the frame under `key`.
         fn rv_drop(key: &str);
+        /// Makes the frame under `key` a third the size, out of sight.
+        fn rv_shrink(key: &str);
         fn rv_install_images(engine: Pin<&mut QQmlApplicationEngine>);
     }
 
@@ -24,6 +26,8 @@ pub mod qobject {
         #[qproperty(QString, constants)]
         /// The LUT browser's cards, as JSON: apart from `state`, which changes far more often.
         #[qproperty(QString, gallery)]
+        /// The filmstrip's cards, likewise.
+        #[qproperty(QString, roll)]
         /// The frames in the image provider: key → generation, as JSON (apart from `state`: a frame changes nothing else).
         #[qproperty(QString, frames)]
         /// The same for the frames each render replaces (photo, HDR, scopes, lab): see `app::is_live`.
@@ -60,13 +64,14 @@ use core::pin::Pin;
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::QString;
 
-pub use qobject::{rv_drop, rv_install_images, rv_set_image};
+pub use qobject::{rv_drop, rv_install_images, rv_set_image, rv_shrink};
 
 #[derive(Default)]
 pub struct BackendRust {
     state: QString,
     constants: QString,
     gallery: QString,
+    roll: QString,
     frames: QString,
     live: QString,
     app: Option<Box<App>>,
@@ -143,7 +148,7 @@ impl qobject::Backend {
     /// Publishes the state and frames, and shows the toasts and dialogs, the last messages left.
     fn flush(mut self: Pin<&mut Self>) {
         self.as_mut().rust_mut().flush_queued = false;
-        let Some(crate::app::Published { state, gallery, frames, live, toasts, dialogs }) =
+        let Some(crate::app::Published { state, gallery, roll, frames, live, toasts, dialogs }) =
             self.as_mut().with_app(App::publish)
         else {
             return;
@@ -153,6 +158,9 @@ impl qobject::Backend {
         }
         if let Some(gallery) = gallery {
             self.as_mut().set_gallery(QString::from(&gallery));
+        }
+        if let Some(roll) = roll {
+            self.as_mut().set_roll(QString::from(&roll));
         }
         if let Some(frames) = frames {
             self.as_mut().set_frames(QString::from(&frames));

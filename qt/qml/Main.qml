@@ -114,7 +114,7 @@ ApplicationWindow {
             Icon {
                 name: "media-playlist-repeat"
                 tip: Store.tr("Paste edits to every photo in the filmstrip, crops kept")
-                enabled: win.s.clipboard === true && (win.s.roll || []).length > 1
+                enabled: win.s.clipboard === true && Store.roll.length > 1
                 onClicked: Store.cmd("pasteEditsAll")
             }
             Item { Layout.fillWidth: true }
@@ -268,7 +268,7 @@ ApplicationWindow {
             Rectangle {
                 Layout.fillWidth: true
                 Layout.preferredHeight: 26
-                visible: (win.s.roll || []).length > 0
+                visible: Store.roll.length > 0
                 color: Theme.panel
                 Rectangle { width: parent.width; height: 1; color: Theme.line }
                 Icon {
@@ -282,7 +282,7 @@ ApplicationWindow {
             Filmstrip {
                 id: strip
                 Layout.fillWidth: true
-                visible: !layout.stripHidden && (win.s.roll || []).length > 0
+                visible: !layout.stripHidden && Store.roll.length > 0
             }
         }
         Rectangle {
@@ -366,7 +366,7 @@ ApplicationWindow {
         { keys: ["T"], shown: "T", label: Store.tr("Test chart"), act: () => Store.cmd("chart", { on: !win.s.chart }) },
         { keys: ["C"], shown: "C", label: Store.tr("Show clipping"), act: () => Store.cmd("overlay", { on: !win.s.overlay }) },
         { keys: ["K"], shown: "K", label: Store.tr("Skin tone line"), act: () => Store.cmd("skin", { on: !win.s.skin }) },
-        { keys: ["G"], shown: "G", label: Store.tr("Grid of all photos"), act: () => { if ((win.s.roll || []).length > 1) Store.cmd("grid", { on: !win.s.grid }) } },
+        { keys: ["G"], shown: "G", label: Store.tr("Grid of all photos"), act: () => { if (Store.roll.length > 1) Store.cmd("grid", { on: !win.s.grid }) } },
         { keys: ["R"], shown: "R", label: Store.tr("Edit crop"), act: () => Store.cmd("cropEdit", { on: !(win.s.crop && win.s.crop.editing) }) },
         // Escape and Enter belong to a focused field, list or open dialog first (Qt gives shortcuts these keys before them).
         { keys: ["Escape"], shown: "Esc", label: Store.tr("Cancel crop"), when: () => win.keysFree, act: () => Store.cmd("escape") },

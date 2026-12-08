@@ -42,7 +42,7 @@ Rectangle {
             readonly property real step: (height - 8) * 1.4 + spacing
             Binding { target: Store; property: "stripSeen"; value: fs.visible ? Store.rollIds((list.contentX - list.originX) / list.step, list.width / list.step + 1) : "" }
             // The open photo in sight.
-            readonly property int current: fs.shown.findIndex(i => fs.roll[i].active)
+            readonly property int current: fs.shown.findIndex(i => fs.roll[i]?.active)
             onCurrentChanged: Qt.callLater(() => { if (current >= 0) positionViewAtIndex(current, ListView.Contain) })
             boundsBehavior: Flickable.StopAtBounds
             ScrollBar.horizontal: ScrollBar { policy: ScrollBar.AsNeeded }

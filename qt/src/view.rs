@@ -7,6 +7,7 @@ use rawvibes_core::gpu::AiMasks;
 use rawvibes_core::grade::{BAND_HUE_RANGE, BAND_HUES};
 use rawvibes_core::grain::Film;
 use rawvibes_core::lab::{Blend, oklch_to_srgb};
+use rawvibes_core::library;
 use rawvibes_core::masks::{Concept, Grip, Kind, Mask, Mode, PartField, TINTS, Target};
 use rawvibes_core::meta::{self, Exif, Policy, RawMetadata};
 use rawvibes_core::profiles::Profile;
@@ -49,6 +50,8 @@ pub fn constants() -> Value {
         "formatNames": PhotoFormat::ALL.iter().map(|&f| format_label(f)).collect::<Vec<_>>(),
         "policies": policies,
         "policyNames": Policy::ALL.iter().map(|&p| policy_name(p)).collect::<Vec<_>>(),
+        "libraryKinds": library::Kind::ALL.map(|k| json!({ "key": k, "name": library_kind(k) })),
+        "librarySorts": library::Sort::ALL.map(|s| json!({ "key": s, "name": library_sort(s) })),
         "maskKinds": Kind::ALL.map(kind),
         "maskAi": Concept::ALL.map(|c| kind(Kind::Ai(c))),
         "maskAiMain": Concept::MAIN,
@@ -78,6 +81,67 @@ pub fn gallery(app: &App) -> Value {
         })
     });
     Value::Array(cards.collect())
+}
+
+fn library_kind(k: library::Kind) -> String {
+    match k {
+        library::Kind::All => gettext("RAW and JPEG"),
+        library::Kind::Raw => gettext("RAW only"),
+        library::Kind::Jpeg => gettext("JPEG only"),
+    }
+}
+
+fn library_sort(s: library::Sort) -> String {
+    match s {
+        library::Sort::Name => gettext("Name"),
+        library::Sort::Taken => gettext("Date taken"),
+        library::Sort::Modified => gettext("Date modified"),
+        library::Sort::Rating => gettext("Stars"),
+        library::Sort::Type => gettext("Type"),
+        library::Sort::Size => gettext("Size"),
+    }
+}
+
+/// The library but for its photos, which run to thousands.
+pub fn library(app: &App) -> Value {
+    let l = &app.library;
+    let folder = |d: &std::path::PathBuf| json!({ "name": library::name(d), "path": d });
+    let picked: Vec<usize> = l.picked().iter().enumerate().filter(|p| *p.1).map(|p| p.0).collect();
+    let chosen = l.chosen().len();
+    let last = l.dir.is_none().then(|| crate::settings::folder(crate::settings::LIBRARY_FOLDER)).flatten();
+    json!({
+        "dir": l.dir,
+        "crumbs": l.crumbs().iter().map(folder).collect::<Vec<_>>(),
+        "folders": l.folders.iter().map(folder).collect::<Vec<_>>(),
+        "order": l.order,
+        "picked": picked,
+        "selected": l.selected.len(),
+        "chosen": chosen,
+        "editLabel": match chosen {
+            0 => gettext("Edit"),
+            1 => gettext("Edit 1 photo"),
+            n => gettext!("Edit {} photos", n),
+        },
+        "count": match l.selected.len() {
+            0 => gettext!("{} photos", l.len()),
+            n => gettext!("{} photos, {} selected", l.len(), n),
+        },
+        "large": l.preview.and_then(|i| {
+            let e = l.photo(i)?;
+            let picked = l.selected.contains(&e.path);
+            Some(json!({ "at": i, "id": e.id, "name": e.name(), "rating": e.rating, "picked": picked }))
+        }),
+        "loading": l.loading,
+        "error": l.error,
+        "reveal": app.library_reveal,
+        "last": last.map(|d| json!({ "label": gettext!("Open “{}”", library::name(&d)), "path": d })),
+        "session": (app.session > 0).then(|| gettext!("Last session: {} photos", app.session)),
+    })
+}
+
+pub fn library_photos(app: &App) -> Value {
+    let photos = app.library.shown().map(|e| json!({ "id": e.id, "name": e.name(), "rating": e.rating }));
+    Value::Array(photos.collect())
 }
 
 /// The filmstrip's cards: apart from the state, as the LUT browser's.
@@ -113,6 +177,7 @@ pub fn state(app: &App) -> Value {
     let defaults = &app.prefs.author;
     json!({
         "tab": app.ui.tab,
+        "library": app.ui.library,
         "title": app.path.as_deref().map(crate::app::file_label).unwrap_or_else(|| "RawVibes".into()),
         "photoInfo": photo_info(camera),
         "canvas": app.ui.canvas,

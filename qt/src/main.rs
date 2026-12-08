@@ -7,6 +7,7 @@ mod app;
 mod bridge;
 mod hdr;
 mod i18n;
+mod instance;
 mod settings;
 mod timers;
 mod view;
@@ -35,6 +36,9 @@ fn main() {
     if std::env::var_os("QT_LOGGING_RULES").is_none() {
         // SAFETY: before Qt or any other thread starts.
         unsafe { std::env::set_var("QT_LOGGING_RULES", "qt.qpa.wayland.textinput=false") };
+    }
+    if cfg!(windows) && app::handed_over() {
+        return;
     }
     i18n::bind(&i18n::locale_dir());
     let mut app = QGuiApplication::new();

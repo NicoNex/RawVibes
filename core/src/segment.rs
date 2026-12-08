@@ -148,7 +148,7 @@ pub(crate) fn shipped(file: &str) -> Option<PathBuf> {
 }
 
 /// RawVibes' folder in the one `var` names, `home` in the user's without it.
-fn data_dir(var: &str, home: &str) -> Option<PathBuf> {
+pub(crate) fn data_dir(var: &str, home: &str) -> Option<PathBuf> {
     let set = |v: &str| std::env::var_os(v).filter(|d| !d.is_empty()).map(PathBuf::from);
     let dir = set(var).or_else(|| if cfg!(windows) { set("LOCALAPPDATA") } else { Some(set("HOME")?.join(home)) });
     Some(dir?.join("rawvibes"))

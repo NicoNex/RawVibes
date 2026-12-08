@@ -271,6 +271,12 @@ pub fn command(name: &str, a: &Value) -> Option<Msg> {
         "pasteEdits" => Msg::PasteEdits,
         "pasteEditsAll" => Msg::PasteEditsAll,
         // Dropped files, as Open would add them.
+        "library" => Msg::Library(LibraryMsg::Act(typed(a, "act")?)),
+        "librarySeen" => Msg::Library(LibraryMsg::Seen(u(a, "from"), u(a, "to"))),
+        "libraryShow" => Msg::Library(LibraryMsg::Show),
+        "libraryChoose" => Msg::Library(LibraryMsg::Choose),
+        "libraryEdit" => Msg::Library(LibraryMsg::Edit),
+        "librarySession" => Msg::Library(LibraryMsg::Session),
         "rollAdd" => Msg::RollAddPaths(paths(a), None),
         "dialogAnswer" => {
             let answer = DialogAnswer { paths: paths(a), name: s(a, "name"), cancelled: b(a, "cancelled") };

@@ -3,6 +3,7 @@
 
 pub mod command;
 mod flows;
+pub mod library;
 
 use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
@@ -32,6 +33,7 @@ use rawvibes_core::sidecar::{Label, LensChoice, LookRef, Meta, Off, Sidecar};
 use rawvibes_core::view::{Region, Zoom};
 
 pub use command::command;
+use library::LibraryMsg;
 
 use crate::bridge::Tx;
 use crate::gettext;
@@ -47,6 +49,24 @@ pub const ROLL_PX: u32 = 720;
 pub type Field = fn(&mut Params) -> &mut f32;
 /// One of the detail tools' amounts.
 pub type DetailField = fn(&mut Detail) -> &mut f32;
+
+/// The files and folders RawVibes was started with.
+fn given() -> Vec<PathBuf> {
+    let args = std::env::args_os().skip(1).filter(|a| !a.as_encoded_bytes().starts_with(b"--"));
+    args.map(PathBuf::from).collect()
+}
+
+/// Where other processes' files come in, if this is the first.
+static INSTANCE: std::sync::OnceLock<std::net::TcpListener> = std::sync::OnceLock::new();
+
+/// Whether the files this was started with went to the RawVibes already running.
+pub fn handed_over() -> bool {
+    match crate::instance::role(&given()) {
+        crate::instance::Role::First(l) => INSTANCE.set(l).is_err(),
+        crate::instance::Role::HandedOver => true,
+        crate::instance::Role::Alone => false,
+    }
+}
 
 /// What a LUT export writes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -332,6 +352,7 @@ pub enum Msg {
     LensDb(Option<Arc<lensdb::Db>>),
     Refine(bool),
     RollAddPaths(Vec<PathBuf>, Option<PathBuf>),
+    Library(LibraryMsg),
     MergeHdr,
     MergeHdrRun(Vec<PathBuf>),
     MergeHdrDone(Result<PathBuf, String>),
@@ -466,6 +487,8 @@ impl Prefs {
 /// What the GTK UI kept in its widgets: plain state QML draws from.
 #[derive(Default)]
 pub struct UiState {
+    /// The library shows, not the editor.
+    pub library: bool,
     pub tab: String,
     /// "empty", "loading" or "image".
     pub canvas: &'static str,
@@ -509,6 +532,9 @@ pub struct Published {
     pub state: Option<String>,
     /// The LUT browser's cards, when they changed: see `view::gallery`.
     pub gallery: Option<String>,
+    /// The library, and its photos, when they changed: see `view::library`.
+    pub library: Option<String>,
+    pub library_photos: Option<String>,
     /// The filmstrip's cards, when they changed: see `view::roll`.
     pub roll: Option<String>,
     pub frames: Option<String>,
@@ -636,6 +662,15 @@ pub struct App {
     published_gallery: String,
     /// What its cards show: the open photo, the filter, and each one's id and marks.
     published_roll: (Option<usize>, u32, Vec<(u64, u8, Label)>),
+    published_library: [String; 2],
+    pub library: rawvibes_core::library::Library,
+    thumbs: rawvibes_core::library::Thumbs,
+    /// The photos the library's grid has in sight.
+    library_seen: (usize, usize),
+    /// The photo its grid last had to bring in sight, and how many times one was.
+    pub library_reveal: (usize, u64),
+    /// How many photos the last session had.
+    pub session: usize,
     /// Each frame's key in the image provider and its generation, as `image://rv/<key>/<generation>`.
     frames: std::collections::BTreeMap<String, u64>,
     frame_count: u64,
@@ -684,6 +719,10 @@ impl PartialEq for BaseKey {
 
 impl App {
     pub fn new(tx: Tx) -> Self {
+        let t = tx.clone();
+        let thumbs = rawvibes_core::library::Thumbs::new(move |ask, thumb| {
+            t.send(Msg::Library(LibraryMsg::Thumb(ask, thumb)));
+        });
         let g = tx.clone();
         // The HDR rendition is converted for Qt's HDR surface here, on the GPU worker, not the GUI thread.
         let (jobs, gpu_thread) = gpu::spawn(move |mut d| {
@@ -789,6 +828,7 @@ impl App {
             clipboard: None,
             batch: None,
             ui: UiState {
+                library: true,
                 tab: "photo".into(),
                 canvas: "empty",
                 matching: "empty",
@@ -800,6 +840,14 @@ impl App {
             published: String::new(),
             published_gallery: String::new(),
             published_roll: Default::default(),
+            published_library: Default::default(),
+            library: rawvibes_core::library::Library::new(rawvibes_core::library::Order::from_json(
+                &settings::value(settings::LIBRARY_ORDER).unwrap_or_default(),
+            )),
+            thumbs,
+            library_seen: (0, 0),
+            library_reveal: (0, 0),
+            session: library::last_session().len(),
             frames: Default::default(),
             frame_count: 0,
             frames_dirty: false,
@@ -817,26 +865,15 @@ impl App {
             dirty: true,
             resync: false,
         };
-        // Pick up where the last session left: its filmstrip and open photo (files since moved are skipped).
-        let roll: Vec<PathBuf> = settings::value(settings::ROLL)
-            .unwrap_or_default()
-            .lines()
-            .map(PathBuf::from)
-            .filter(|p| p.is_file())
-            .collect();
-        if !roll.is_empty() {
-            let last = settings::value(settings::LAST_PHOTO).map(PathBuf::from);
-            app.queue.push_back(Msg::RollAddPaths(roll, last));
+        // Photos opened from a file manager go straight to the editor; with none, QML asks for a folder.
+        let (files, others): (Vec<PathBuf>, Vec<PathBuf>) = given().into_iter().partition(|p| p.is_file());
+        let opened = if files.is_empty() { others.into_iter().filter(|p| p.is_dir()).collect() } else { files };
+        if !opened.is_empty() {
+            app.queue.push_back(Msg::RollAddPaths(opened, None));
         }
-        // Files given on the command line (a file manager's "Open With"): added, the first opened.
-        let files: Vec<PathBuf> = std::env::args_os()
-            .skip(1)
-            .filter(|a| !a.as_encoded_bytes().starts_with(b"--"))
-            .map(PathBuf::from)
-            .filter(|p| p.is_file())
-            .collect();
-        if let Some(first) = files.first().cloned() {
-            app.queue.push_back(Msg::RollAddPaths(files, Some(first)));
+        if let Some(l) = INSTANCE.get().and_then(|l| l.try_clone().ok()) {
+            let s = app.tx.clone();
+            crate::instance::listen(l, move |files| s.send(Msg::RollAddPaths(files, None)));
         }
         if let Some(dir) = settings::folder(settings::LUT_FOLDER) {
             app.queue.push_back(Msg::Folder(dir));
@@ -881,6 +918,16 @@ impl App {
                 self.published_roll = key;
                 crate::view::roll(self).to_string()
             });
+        // Likewise, only while it shows.
+        let [library, library_photos] = match dirty && self.ui.library {
+            true => {
+                let now = [crate::view::library(self), crate::view::library_photos(self)].map(|v| v.to_string());
+                let old = std::mem::replace(&mut self.published_library, now.clone());
+                let mut changed = now.into_iter().zip(old).map(|(now, old)| (now != old).then_some(now));
+                [(); 2].map(|_| changed.next().flatten())
+            }
+            false => [None, None],
+        };
         let json = |live: bool| {
             let part: std::collections::HashMap<_, _> =
                 self.frames.iter().filter(|(k, _)| is_live(k) == live).collect();
@@ -891,6 +938,8 @@ impl App {
         Published {
             state,
             gallery,
+            library,
+            library_photos,
             roll,
             frames,
             live,
@@ -1022,7 +1071,8 @@ impl App {
         // A frame changes only the frames: no state to rebuild (a thumbnail pass sends hundreds).
         let frame_only = matches!(
             msg,
-            Msg::Gpu(Done::Graded { .. } | Done::Thumb { .. } | Done::RollFrame { .. } | Done::Lab { .. })
+            Msg::Library(LibraryMsg::Thumb(..) | LibraryMsg::Seen(..))
+                | Msg::Gpu(Done::Graded { .. } | Done::Thumb { .. } | Done::RollFrame { .. } | Done::Lab { .. })
         );
         self.dirty |= !frame_only && !matches!(msg, Msg::MaskPointer(MaskPointer::Hover { .. }));
         self.resync |= matches!(
@@ -1063,7 +1113,17 @@ impl App {
                     |a| Some(Msg::RollAddPaths(a.paths, None)),
                 );
             }
-            Msg::RollAddPaths(paths, open_at) => self.add_to_roll(paths, open_at),
+            Msg::Library(m) => self.on_library(m),
+            // A folder, dropped or opened from a file manager.
+            Msg::RollAddPaths(paths, _) if paths.iter().any(|p| p.is_dir()) => {
+                let dir = paths.into_iter().find(|p| p.is_dir()).expect("just seen");
+                self.ui.library = true;
+                self.on_library(LibraryMsg::Act(rawvibes_core::library::Act::Open(dir)));
+            }
+            Msg::RollAddPaths(paths, open_at) => {
+                self.ui.library = false;
+                self.add_to_roll(paths, open_at);
+            }
             Msg::MergeHdr => self.ask(
                 "openMany",
                 serde_json::json!({

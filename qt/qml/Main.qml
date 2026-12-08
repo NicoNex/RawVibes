@@ -82,10 +82,23 @@ ApplicationWindow {
         onTriggered: root.grabToImage(r => { r.saveToFile(win.shot); Backend.shutdown(); Qt.quit() })
     }
     Connections { target: Store; function onPrefsRequested() { prefs.open() } }
+    // From the Finder: see RvOpener.
+    function openFiles(paths) { Store.cmd("rollAdd", { paths: paths }) }
+    // Started with no photos (the Finder's come a moment later): asks for their folder.
+    Timer {
+        running: true
+        interval: 500
+        onTriggered: if (win.library && !Store.library.dir) Store.cmd("libraryChoose")
+    }
 
-    ColumnLayout {
+    readonly property bool library: win.s.library === true
+    Item {
     id: root
     anchors.fill: parent
+    Library { anchors.fill: parent; visible: win.library; win: win }
+    ColumnLayout {
+    anchors.fill: parent
+    visible: !win.library
     spacing: 0
     Rectangle {
         Layout.fillWidth: true
@@ -105,6 +118,7 @@ ApplicationWindow {
             // macOS: past the traffic lights by the gap between Open and Undo, the lights having no padding.
             anchors { fill: parent; leftMargin: win.lights ? win.lightsInset + group.width + 2 * bar.spacing + (open.width - open.size) / 2 : 8; rightMargin: win.lights ? win.lightsEdge : 8 }
             spacing: 2
+            Icon { name: "go-previous"; tip: Store.tr("Back to the photos (Ctrl+B)"); onClicked: Store.cmd("libraryShow") }
             Icon { id: open; name: "document-open"; tip: Store.tr("Open Photo (Ctrl+O)"); onClicked: Store.cmd("open") }
             Item { id: group; implicitWidth: 6 }
             Icon { name: "edit-undo"; tip: Store.tr("Undo (Ctrl+Z)"); enabled: win.s.undo === true; onClicked: Store.cmd("undo") }
@@ -201,18 +215,7 @@ ApplicationWindow {
                 checkable: true; checked: sidebar.visible
                 onClicked: sidebar.visible = !sidebar.visible
             }
-            Row {
-                visible: win.ownFrame
-                leftPadding: 8
-                spacing: 4
-                Icon { name: "window-minimize"; tip: Store.tr("Minimize"); onClicked: win.showMinimized() }
-                Icon {
-                    name: win.maximized ? "window-restore" : "window-maximize"
-                    tip: win.maximized ? Store.tr("Restore") : Store.tr("Maximize")
-                    onClicked: win.toggleMaximized()
-                }
-                Icon { name: "window-close"; tip: Store.tr("Close"); onClicked: win.close() }
-            }
+            WindowButtons { win: win }
             Menu {
                 id: mainMenu
                 Menu {
@@ -297,6 +300,7 @@ ApplicationWindow {
     }
 
     }
+    }
     // Without the system's frame: its edges and corners resize the window.
     component Grip: Item {
         id: grip
@@ -348,7 +352,8 @@ ApplicationWindow {
     }
 
     // Keyboard, as the GTK interface: one table for the shortcuts and the help that lists them.
-    // `shown` is how the help writes the keys (empty: not listed); `when` gates a shortcut.
+    // `shown` is how the help writes the keys (empty: not listed); `when` gates a shortcut; `lib` ones are the
+    // library's, `both` ones work in both, the others are the editor's.
     readonly property var shortcuts: [
         { keys: [StandardKey.Open], shown: "Ctrl+O", label: Store.tr("Open Photo"), act: () => Store.cmd("open") },
         { keys: ["Ctrl+Z"], shown: "Ctrl+Z", label: Store.tr("Undo"), act: () => Store.cmd("undo") },
@@ -359,7 +364,7 @@ ApplicationWindow {
         { keys: ["0"], shown: "0", label: Store.tr("No stars"), act: () => Store.cmd("rate", { n: 0, toggle: false }) },
         { keys: ["6", "7", "8", "9"], shown: "6–9", label: Store.tr("Colour label: red, yellow, green, blue"),
           act: (k) => Store.cmd("mark", { label: ["Red", "Yellow", "Green", "Blue"][Number(k) - 6] }) },
-        { keys: ["F11"], shown: "F11", label: Store.tr("Fullscreen"), act: () => win.toggleFull() },
+        { both: true, keys: ["F11"], shown: "F11", label: Store.tr("Fullscreen"), act: () => win.toggleFull() },
         { keys: ["Ctrl+E"], shown: "Ctrl+E", label: Store.tr("Export photo"), act: () => win.exportMain() },
         { keys: ["Ctrl+Shift+E"], shown: "Ctrl+Shift+E", label: Store.tr("Export LUT · 33³ .cube"), act: () => Store.cmd("exportLut", { format: "cube", size: 33, what: "grade" }) },
         { keys: ["\\"], shown: "\\", label: Store.tr("Before / after"), act: () => Store.cmd("compare", { on: !win.s.compare }) },
@@ -391,6 +396,15 @@ ApplicationWindow {
         { keys: ["Ctrl+F"], shown: "Ctrl+F", label: Store.tr("Search LUTs"), act: () => { Store.cmd("tab", { tab: "grade" }); Store.cmd("browse", { on: true }) } },
         { keys: ["F5"], shown: "F5", label: Store.tr("Reload LUTs"), act: () => Store.cmd("reload") },
         { keys: ["Ctrl+,"], shown: "Ctrl+,", label: Store.tr("Preferences"), act: () => prefs.open() },
+        { lib: true, keys: [StandardKey.Open], shown: "Ctrl+O", label: Store.tr("Open a folder"), act: () => Store.cmd("libraryChoose") },
+        { lib: true, keys: ["Alt+Up"], shown: "Alt+↑", label: Store.tr("Folder above"), act: () => Store.cmd("library", { act: "Up" }) },
+        { lib: true, keys: ["Left", "Right"], shown: "← →", label: Store.tr("Previous and next photo"), when: () => !!Store.library.large, act: (k) => Store.cmd("library", { act: { Step: k === "Left" ? -1 : 1 } }) },
+        { lib: true, keys: ["Space"], shown: Store.tr("Space"), label: Store.tr("Select or unselect the photo"), when: () => !!Store.library.large, act: () => Store.cmd("library", { act: "ToggleShown" }) },
+        { lib: true, keys: ["Escape", "Return", "Backspace"], shown: "Esc", label: Store.tr("Back to the grid"), when: () => !!Store.library.large && !win.overlayOpen, act: () => Store.cmd("library", { act: { Preview: null } }) },
+        { lib: true, keys: ["Ctrl+A"], shown: "Ctrl+A", label: Store.tr("Select all"), act: () => Store.cmd("library", { act: "All" }) },
+        { lib: true, keys: ["Ctrl+Return", "Ctrl+Enter"], shown: "Ctrl+Enter", label: Store.tr("Edit the selected photos"), act: () => Store.cmd("libraryEdit") },
+        { lib: true, keys: ["F5"], shown: "F5", label: Store.tr("Read the folder again"), act: () => Store.cmd("library", { act: "Reload" }) },
+        { keys: ["Ctrl+B"], shown: "Ctrl+B", label: Store.tr("Back to the photos"), act: () => Store.cmd("libraryShow") },
         { keys: ["Ctrl+?"], shown: "Ctrl+?", label: Store.tr("Keyboard Shortcuts"), act: () => keys.open() },
     ]
     // A menu, popup or dialog is open (a tooltip is not: keys still work under it).
@@ -412,7 +426,7 @@ ApplicationWindow {
                     Shortcut {
                         context: Qt.ApplicationShortcut
                         sequences: [shortcut.entry.keys[key.index]]
-                        enabled: !shortcut.entry.when || shortcut.entry.when()
+                        enabled: (shortcut.entry.both === true || (shortcut.entry.lib === true) === win.library) && (!shortcut.entry.when || shortcut.entry.when())
                         onActivated: shortcut.entry.act(String(shortcut.entry.keys[key.index]))
                     }
                 }

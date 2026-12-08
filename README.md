@@ -4,12 +4,13 @@
 
 # RawVibes
 
-### Free RAW photo editor for Linux, macOS and Windows that turns your edit into a camera LUT
+### Free RAW photo editor for Linux, macOS and Windows, with AI masks and camera LUT export
 
 RawVibes is a free, open-source RAW photo editor with a colorist's grading tools
 built in. Develop RAW files from Panasonic, Canon, Nikon, Sony, Fujifilm and most
 other cameras on the GPU, grade them with colour wheels, curves and your LUT
-library, and export the photo at full resolution, in SDR or in HDR with the
+library, mask the sky or the subject with AI that runs on your own computer, and
+export the photo at full resolution, in SDR or in HDR with the
 highlights your sensor caught. Then export the same grade as a 3D LUT, `.cube` or
 `.vlt`, and load it on your camera as a Real Time LUT. On an HDR screen you see the
 HDR rendition while you edit, on all three systems.
@@ -17,6 +18,7 @@ HDR rendition while you edit, on all three systems.
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue.svg)](LICENSE)
 [![Latest release](https://img.shields.io/github/v/release/NicoNex/RawVibes?include_prereleases&label=release)](https://github.com/NicoNex/RawVibes/releases/latest)
 ![Linux · macOS · Windows](https://img.shields.io/badge/platform-Linux%20·%20macOS%20·%20Windows-lightgrey)
+![AI masks, on your computer](https://img.shields.io/badge/AI%20masks-on%20your%20computer-e0a040)
 ![HDR preview](https://img.shields.io/badge/HDR-preview%20%2B%20export-f59e0b)
 ![Rust, 2024 edition](https://img.shields.io/badge/Rust-2024_edition-orange?logo=rust)
 ![GTK4 + libadwaita](https://img.shields.io/badge/GTK4-libadwaita-4a86cf?logo=gnome)
@@ -30,7 +32,7 @@ HDR rendition while you edit, on all three systems.
 [Shortcuts](#keyboard-shortcuts) ·
 [FAQ](#faq)
 
-<img src="docs/screenshots/grade.jpg" alt="RawVibes editing a Lumix S9 RAW of the Salento coast: before/after split with a warm LUT, histogram, and the LUT browser rendering every LUT on the photo" width="100%">
+<img src="docs/screenshots/qt-split.jpg" alt="RawVibes, a free RAW photo editor for Linux, macOS and Windows: before/after split on a Lumix S9 RAW of an Icelandic sunset, with the histogram, white balance and filmstrip" width="100%">
 
 </div>
 
@@ -54,9 +56,9 @@ with you.
 - **Published algorithms.** RCD demosaicing, inpaint-opposed highlight
   reconstruction, Richardson–Lucy capture sharpening, lensfun's lens models and the
   RawNIND neural denoiser: ports of the methods darktable and RawTherapee ship.
-- **Masks, AI ones too.** Gradients, an edge-following brush, tonal and colour ranges, or
-  what AI finds: the sky, the subject, people, skin, hair, vegetation… Each carries every
-  tool of the Grade tab.
+- **AI masks that stay on your computer.** One click selects the sky, the subject, people
+  or the background; gradients, an edge-following brush, tones and colours do the rest.
+  Each mask carries every tool of the Grade tab.
 - **HDR from the RAW you already shot.** A RAW holds stops of highlight that an
   SDR JPEG throws away. RawVibes keeps them for HDR screens: an Ultra HDR JPEG with
   an ISO 21496-1 gain map (the format Android, iOS and Chrome read), or JPEG XL,
@@ -86,11 +88,22 @@ in one opens with its edits in the other.
 
 On Linux, pick the one you like. On macOS and Windows, the Qt interface is the app.
 
-<img src="docs/screenshots/qt-photo.jpg" alt="The Qt interface of RawVibes on a Lumix S9 RAW of an Icelandic sunset over a glacier lagoon, with the HDR preview switched on in the Photo tab" width="100%">
+<img src="docs/screenshots/qt-photo.jpg" alt="The Qt interface of RawVibes developing a Lumix S9 RAW of a sunset over an Icelandic glacier lagoon" width="100%">
 
 ---
 
 ## Features
+
+### Browse a folder of RAW photos
+
+<img src="docs/screenshots/qt-library.jpg" alt="RawVibes browsing a folder of RW2 files: RAW thumbnails with star ratings, a subfolder, the RAW and JPEG filter, and six photos selected for editing" width="100%">
+
+RawVibes starts by asking for a folder and shows its photos, RAWs included, as
+thumbnails you can read. Show only the RAWs or only the JPEGs; sort by name, date,
+stars, type or size; go into subfolders. Click the photos to edit (`Shift` for a whole
+row of them), or double-click one to see it large and move through the folder with the
+arrow keys. *Edit* takes the selected ones to the editor, and `Ctrl+B` comes back for
+more. Photos opened from your file manager, one or several, go straight to the editor.
 
 ### Develop the RAW
 
@@ -166,8 +179,7 @@ geometry.
 - **Selective colour** for eight hue bands, and **hue curves** (hue vs hue, hue vs
   saturation, luminance vs saturation).
 - **Curves:** master and R/G/B, monotone (Fritsch–Carlson) so they never overshoot.
-- **Soft light** and a **creative vignette** with amount, midpoint, roundness and
-  feather.
+- **Soft light.**
 - **Reference match:** pick a photo whose colour you like and RawVibes fits the
   grade to it. On a RAW, *Camera JPEG* fits the grade to the JPEG the camera
   embedded, so you can start from the camera's own rendering.
@@ -176,11 +188,47 @@ geometry.
 Each section has an eye toggle to switch it off for this photo, and `\` splits the
 photo into before and after.
 
+### AI masks: select the sky, the subject or people
+
+<img src="docs/screenshots/qt-masks.jpg" alt="Masks tab of RawVibes (Qt interface): the sky of an Icelandic glacier lagoon selected by AI in one click and shown in red" width="100%">
+
+The Masks tab (`Alt+3`) edits a part of the photo. Click *Sky*, *Subject*, *Background* or
+*People* and AI finds it; *More* has faces, skin, hair, eyes, lips, clothes, vegetation,
+water, buildings, mountains, ground, animals, vehicles and snow. What AI finds is marked
+*AI* in the interface.
+
+| Mask | Selects |
+|---|---|
+| AI: sky, people and 14 more | What [SAM 3](https://github.com/facebookresearch/sam3) finds, refined along the photo's edges, with a step of its own for sky through branches |
+| AI: subject, background | What [BiRefNet](https://github.com/ZhengPeng7/BiRefNet) mattes, fine hair included |
+| Linear, radial | A gradient you drag on the photo |
+| Brush | What you paint; *Follow edges* (`A`) keeps it on the colour under its centre |
+| Tones, colour | A range of brightness, or the colours like the one you click |
+
+- **Combine them:** add, subtract or intersect shapes in one mask, invert any of them,
+  expand, contract and feather.
+- **Every grading tool in every mask:** wheels, curves, selective colour, plus clarity,
+  sharpness, dehaze, noise and grain of its own.
+- **Private:** the networks run on your GPU (NVIDIA, AMD or DirectML on Windows) or, more
+  slowly, on the CPU, as on macOS. No photo leaves the computer.
+
+<img src="docs/screenshots/masks.jpg" alt="Masks tab of RawVibes (GTK interface): a sheep selected as the subject by AI in one click, fleece edges included, and shown in red" width="100%">
+
+### Film grain
+
+Grain from a physical model of film (the Boolean model of
+[Newson et al., 2017](https://doi.org/10.1111/cgf.13159)), not noise laid over the photo: it
+follows the tones, and it is the same grain at any zoom. Start from a film (colour ISO 100
+to a pushed 3200, black & white, medium format, Super 16) and set amount, size, roughness
+and colour. It sits in the Photo tab with the **creative vignette**, so it never ends up in
+a LUT.
+
 ### Try every LUT on your photo
 
-Press `B` and every LUT in your folder is rendered on the photo you are editing
-(the screenshot at the top), with search (`Ctrl+F`) and a folder filter. Click a LUT to add it after the grade;
+Press `B` and every LUT in your folder is rendered on the photo you are editing, with search (`Ctrl+F`) and a folder filter. Click a LUT to add it after the grade;
 stack as many as you want, each with its own intensity.
+
+<img src="docs/screenshots/grade.jpg" alt="RawVibes editing a Lumix S9 RAW of the Salento coast: before/after split with a warm LUT, histogram, and the LUT browser rendering every LUT on the photo" width="100%">
 
 <img src="docs/screenshots/qt-grade.jpg" alt="The Qt interface of RawVibes rendering every LUT of the library on an Icelandic sunset, with the before/after split on the photo" width="100%">
 
@@ -196,19 +244,11 @@ stack as many as you want, each with its own intensity.
 
 <img src="docs/screenshots/chart.jpg" alt="RawVibes test chart with grey ramps, hue sweep and ColorChecker patches, a warm LUT applied on one half of a before/after split" width="100%">
 
-### Pick the photos
-
-RawVibes starts by asking for a folder and shows its photos, RAWs included, as
-thumbnails you can read. Show only the RAWs or only the JPEGs; sort by name, date,
-stars, type or size; go into subfolders. Click the photos to edit (`Shift` for a whole
-row of them), or double-click one to see it large and move through the folder with the
-arrow keys. *Edit* takes the selected ones to the editor, and `Ctrl+B` comes back for
-more. Photos opened from your file manager, one or several, go straight to the editor.
-
 ### Sort and sync a shoot
 
-- **Filmstrip** to move between photos, or a grid of all of them (`G`). Hide it
-  when you want the whole window for the photo.
+- **Filmstrip** of as many photos as you want, or a grid of them (`G`). Only the photos in
+  sight are read, so a long strip weighs no more than a short one. Hide it when you want
+  the whole window for the photo.
 - **Star ratings** (`1`–`5`, `0` clears) and **colour labels** (`6` red, `7`
   yellow, `8` green, `9` blue, or purple from the bar under the photo), saved in
   the photo's sidecar. The filmstrip filter shows only the photos with enough stars
@@ -222,7 +262,7 @@ more. Photos opened from your file manager, one or several, go straight to the e
 
 <img src="docs/screenshots/metadata.jpg" alt="Metadata tab of RawVibes: camera, lens and exposure read from the RAW, with editable title, caption, keywords, creator, copyright and location" width="100%">
 
-The Metadata tab (`Alt+3`) shows what the camera recorded (camera, lens, exposure,
+The Metadata tab (`Alt+4`) shows what the camera recorded (camera, lens, exposure,
 focal length, date, GPS) and lets you write a **title**, **caption**, **keywords**,
 **creator**, **copyright** and **location** for each photo.
 
@@ -280,7 +320,7 @@ as a 33³ `.cube`. The export menu has the other sizes and formats:
 | Identity HALD for external tools | HALD `.png` | 64³ |
 
 The LUT holds only what a LUT can reproduce. Noise reduction, sharpening, lens
-corrections and crop stay in the Photo tab.
+corrections, grain and crop stay in the Photo tab, and masks with their photo.
 
 ### LUT Lab: combine LUTs and convert them between log profiles
 
@@ -335,13 +375,14 @@ and the others as well as on V-Log.
 
 ## How it works
 
-1. **Open a photo:** drag it in, press `Ctrl+O`, or choose *Open With → RawVibes*
-   in your file manager.
+1. **Pick the photos:** choose a folder and select the ones to edit, or drag them in, or
+   choose *Open With → RawVibes* in your file manager.
 2. **Develop it** in the Photo tab: white balance, exposure, noise, detail, lens,
    crop.
 3. **Grade it** in the Grade tab: tone, colour, curves, LUTs from your library.
    Check the scopes and the before/after split.
-4. **Export** the photo with `Ctrl+E`, the look as a LUT with `Ctrl+Shift+E`, or
+4. **Mask** what needs its own edit in the Masks tab: the sky, the subject, a face.
+5. **Export** the photo with `Ctrl+E`, the look as a LUT with `Ctrl+Shift+E`, or
    both.
 
 ---
@@ -376,7 +417,7 @@ and the others as well as on V-Log.
   interfaces both sit on it, and another front end (a CLI, a plug-in) can too.
 
 ```
-core/    rawvibes-core: RAW development, colour science, profiles, lens corrections, metadata, LUT I/O, GPU engine (wgpu + WGSL), AI denoise
+core/    rawvibes-core: RAW development, colour science, profiles, lens corrections, metadata, LUT I/O, GPU engine (wgpu + WGSL), AI denoise and masks, film grain
 gtk/     rawvibes: GTK4 / libadwaita desktop app (Relm4)
 qt/      rawvibes-qt: Qt 6 / QML desktop app (cxx-qt), with the HDR swapchain preview
 models/  RawNIND denoise weights (fetched with `make models`), SAM 3's prompts
@@ -465,6 +506,7 @@ ONNX Runtime and DirectML into the installer.
 | Before / after split | `\` |
 | Browse LUTs on the photo / search them | `B` / `Ctrl+F` |
 | Edit crop | `R` |
+| Masks: show the overlay / brush follows edges / brush size | `O` / `A` / `[` `]` |
 | Zoom to fit / 100 % | `Ctrl+0` / `Ctrl+1` |
 | Show clipping | `C` |
 | Skin tone line | `K` |
@@ -496,7 +538,7 @@ Yes, with the Qt interface: download the Windows installer from the latest relea
 
 **Is RawVibes a free alternative to Lightroom on Linux?**
 For developing and grading single photos and shoots, yes: RAW development, lens
-corrections, colour grading, ratings, metadata and batch export. It has no photo
+corrections, AI masks, colour grading, ratings, metadata and batch export. It has no photo
 catalogue or cloud sync; your photos stay in your folders.
 
 **Which cameras does it support?**
@@ -528,7 +570,11 @@ Linux with either interface, on macOS and Windows with the Qt one.
 **Does the AI denoise send my photos anywhere?**
 No. The model ships with the app and runs on your GPU.
 
-**Do the AI masks?**
+**Is there a Linux photo editor with AI sky and subject masks?**
+RawVibes is one. It selects the sky, the subject, people, skin, hair, vegetation and more
+in one click, on Linux, Windows and macOS, free and without an account or a subscription.
+
+**Do the AI masks send my photos anywhere?**
 No. The app downloads the networks once, when a mask first needs them (471 MB for the
 subject, 1 GB for the sky, people and the rest), and runs them on your computer.
 

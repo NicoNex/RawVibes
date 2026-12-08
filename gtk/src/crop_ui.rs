@@ -10,7 +10,7 @@ use relm4::gtk::prelude::*;
 use relm4::{ComponentSender, gtk};
 
 use crate::widgets::Slider;
-use crate::{App, CANVAS_MARGIN, Msg, eye_section};
+use crate::{App, CANVAS_MARGIN, Msg, SHOWING, edit as edit_msg, eye_section};
 
 /// A drag in progress: the handle (`None`: drawing a new crop from the press), the crop
 /// at its start, the frame's logical pixels per normalised unit, and the press point.
@@ -41,8 +41,6 @@ pub struct CropUi {
     /// Straighten along a line dragged over the photo.
     pub level: gtk::ToggleButton,
     pub shown: Rc<RefCell<Shown>>,
-    /// The controls are being set to the photo's crop: nothing was chosen.
-    syncing: Rc<Cell<bool>>,
 }
 
 /// The frame's placement in the overlay: origin and logical pixels per
@@ -57,7 +55,6 @@ fn placement(w: f64, h: f64, frame: [f32; 2]) -> (f64, f64, f64, f64) {
 impl CropUi {
     pub fn new(sender: &ComponentSender<App>) -> Self {
         let shown = Rc::new(RefCell::new(Shown::default()));
-        let syncing = Rc::new(Cell::new(false));
 
         let edit = gtk::ToggleButton::builder()
             .label(gettext("Edit crop"))
@@ -80,12 +77,8 @@ impl CropUi {
         let ratio = gtk::DropDown::from_strings(&labels);
         ratio.set_hexpand(true);
         ratio.update_property(&[gtk::accessible::Property::Label(&gettext("Aspect ratio"))]);
-        let (s, sync) = (sender.clone(), syncing.clone());
-        ratio.connect_selected_notify(move |d| {
-            if !sync.get() {
-                s.input(Msg::CropRatio(d.selected() as usize));
-            }
-        });
+        let s = sender.clone();
+        ratio.connect_selected_notify(move |d| edit_msg(&s, Msg::CropRatio(d.selected() as usize)));
         let swap = gtk::Button::builder()
             .icon_name("object-flip-vertical-symbolic")
             .tooltip_text(gettext("Swap orientation"))
@@ -99,12 +92,8 @@ impl CropUi {
         ratio_row.append(&swap);
 
         let angle = Slider::new(&gettext("Straighten"), -45.0, 45.0, 0.0, 1, None);
-        let (s, sync) = (sender.clone(), syncing.clone());
-        angle.connect(move |v| {
-            if !sync.get() {
-                s.input(Msg::CropAngle(v as f32));
-            }
-        });
+        let s = sender.clone();
+        angle.connect(move |v| edit_msg(&s, Msg::CropAngle(v as f32)));
         let level = gtk::ToggleButton::builder()
             .icon_name("object-rotate-right-symbolic")
             .tooltip_text(gettext("Straighten along a line: drag over a horizon or an edge"))
@@ -242,15 +231,15 @@ impl CropUi {
         });
         overlay.add_controller(drag);
 
-        Self { section, overlay, edit, ratio, swap, angle, level, shown, syncing }
+        Self { section, overlay, edit, ratio, swap, angle, level, shown }
     }
 
     /// The controls as the photo's crop has them.
     pub fn show(&self, angle: f32, ratio: Ratio, row: u32) {
-        self.syncing.set(true);
+        let showing = SHOWING.replace(true);
         self.ratio.set_selected(row);
         self.angle.adj.set_value(angle as f64);
-        self.syncing.set(false);
+        SHOWING.set(showing);
         self.show_swap(ratio);
     }
 

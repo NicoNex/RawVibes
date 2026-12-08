@@ -39,6 +39,8 @@ use crate::i18n::gettext;
 use crate::settings;
 use crate::timers::Timers;
 
+/// Filmstrip photos kept decoded, at least: scrolling back a little reads nothing again.
+const ROLL_KEPT: usize = 24;
 /// The long side of the filmstrip photos' small copies.
 pub const ROLL_PX: u32 = 720;
 
@@ -577,6 +579,8 @@ pub struct App {
     opening: bool,
     /// The photos the filmstrip, then the grid, have on screen, and the one of them being read.
     roll_seen: Vec<u64>,
+    /// Those, then the ones last on screen: what there are copies of.
+    roll_kept: Vec<u64>,
     roll_loading: Option<PathBuf>,
     roll_sent: Option<Vec<(u64, Grade)>>,
     match_file: bool,
@@ -630,7 +634,8 @@ pub struct App {
     /// The state as QML last got it: an unchanged one is not sent again.
     published: String,
     published_gallery: String,
-    published_roll: String,
+    /// What its cards show: the open photo, the filter, and each one's id and marks.
+    published_roll: (Option<usize>, u32, Vec<(u64, u8, Label)>),
     /// Each frame's key in the image provider and its generation, as `image://rv/<key>/<generation>`.
     frames: std::collections::BTreeMap<String, u64>,
     frame_count: u64,
@@ -741,6 +746,7 @@ impl App {
             active: None,
             opening: false,
             roll_seen: Vec::new(),
+            roll_kept: Vec::new(),
             roll_loading: None,
             roll_sent: None,
             ai_masks: None,
@@ -793,7 +799,7 @@ impl App {
             next_roll_id: 0,
             published: String::new(),
             published_gallery: String::new(),
-            published_roll: String::new(),
+            published_roll: Default::default(),
             frames: Default::default(),
             frame_count: 0,
             frames_dirty: false,
@@ -867,9 +873,14 @@ impl App {
             .filter(|g| *g != self.published_gallery)
             .inspect(|g| self.published_gallery.clone_from(g));
         let roll = dirty
-            .then(|| crate::view::roll(self).to_string())
-            .filter(|r| *r != self.published_roll)
-            .inspect(|r| self.published_roll.clone_from(r));
+            .then(|| {
+                (self.active, self.ui.roll_filter, self.roll.iter().map(|it| (it.id, it.rating, it.label)).collect())
+            })
+            .filter(|key| *key != self.published_roll)
+            .map(|key| {
+                self.published_roll = key;
+                crate::view::roll(self).to_string()
+            });
         let json = |live: bool| {
             let part: std::collections::HashMap<_, _> =
                 self.frames.iter().filter(|(k, _)| is_live(k) == live).collect();
@@ -1085,18 +1096,19 @@ impl App {
             Msg::MergeHdrDone(Err(e)) => self.toast(&gettext!("HDR merge failed: {}", e)),
             Msg::RollLoaded(path, r) => {
                 self.roll_loading.take_if(|p| *p == path);
-                let i = self.roll.iter().position(|it| it.path == path);
-                match r {
-                    Ok((small, profile, photo)) => {
-                        if let Some(i) = i {
-                            (self.roll[i].small, self.roll[i].encoded) = (Some(small), Some((profile, photo)));
-                            self.upload_roll();
-                            if profile != self.profile {
-                                self.reencode_roll();
-                            }
+                match (r, self.roll.iter().position(|it| it.path == path)) {
+                    (Ok((small, profile, photo)), Some(i)) => {
+                        let it = &mut self.roll[i];
+                        (it.small, it.encoded) = (Some(small), Some((profile, photo)));
+                        self.upload_roll();
+                        // Decoded while the profile changed: show it in the new one.
+                        if profile != self.profile {
+                            self.reencode_roll();
                         }
                     }
-                    Err(e) => {
+                    (Ok(_), None) => {}
+                    (Err(e), i) => {
+                        // An unreadable photo leaves the strip instead of staying a black card.
                         if let Some(i) = i {
                             self.drop_from_roll(i);
                         }
@@ -1119,6 +1131,9 @@ impl App {
                 self.refresh_gallery();
             }
             Msg::RollSeen(ids) => {
+                self.roll_kept.retain(|id| !ids.contains(id));
+                self.roll_kept.splice(0..0, ids.iter().copied());
+                self.roll_kept.truncate(ids.len().max(ROLL_KEPT));
                 self.roll_seen = ids;
                 self.feed_roll();
             }
@@ -1138,6 +1153,7 @@ impl App {
                     self.load_gen += 1;
                     self.cancel_match();
                     (self.decoded, self.photo, self.path) = (None, None, None);
+                    self.opening = false;
                     (self.history, self.undo_at) = (Vec::new(), 0);
                     (self.meta, self.source_meta) = (Meta::default(), None);
                     self.show_source();

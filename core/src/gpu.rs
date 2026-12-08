@@ -978,8 +978,8 @@ struct Worker {
     // ponytail: each pass re-reads the files (no lattice cache, keeps memory flat
     // for big libraries); cache by path + mtime if passes get slow.
     gallery: Option<(u64, Arc<Vec<PathBuf>>, usize)>,
-    /// Filmstrip photos on the GPU, with their generation; kept by identity
-    /// so a new strip only uploads the photos it did not have. Each keeps
+    /// Filmstrip photos on the GPU, by id: a new strip only uploads the
+    /// photos it did not have. Each keeps
     /// the grade it was last rendered with, so only stale frames re-render.
     roll: Vec<RollFrame>,
     /// Last grade baked for the Lab, reused until the grade changes.
@@ -1750,8 +1750,8 @@ impl Worker {
     }
 }
 
-/// Has glibc return large buffers to the system once freed: scattered over an arena per thread, photos'
-/// and networks' left gigabytes behind.
+/// Has glibc return large buffers to the system once freed: by default it comes to keep them, and photos'
+/// and networks' added up to gigabytes.
 fn give_memory_back() {
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
     {
@@ -1759,12 +1759,8 @@ fn give_memory_back() {
             fn mallopt(param: i32, value: i32) -> i32;
         }
         const M_MMAP_THRESHOLD: i32 = -3;
-        const M_ARENA_MAX: i32 = -8;
         // SAFETY: only sets allocator parameters, which glibc locks.
-        unsafe {
-            mallopt(M_MMAP_THRESHOLD, 1 << 20);
-            mallopt(M_ARENA_MAX, 2);
-        }
+        unsafe { mallopt(M_MMAP_THRESHOLD, 1 << 20) };
     }
 }
 

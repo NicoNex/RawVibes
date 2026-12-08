@@ -10,15 +10,15 @@ QtObject {
     // The filmstrip's cards, and the positions of those the filter shows: hidden photos get no card.
     readonly property var roll: JSON.parse(Backend.roll || "[]")
     readonly property var rollShown: roll.map((c, i) => c.shown !== false ? i : -1).filter(i => i >= 0)
-    // The photos the filmstrip and the grid have on screen, as JSON: only those are read.
-    property string stripSeen: "[]"
-    property string gridSeen: "[]"
-    readonly property string rollSeen: JSON.stringify(JSON.parse(stripSeen).concat(JSON.parse(gridSeen)))
-    onRollSeenChanged: cmd("rollSeen", { ids: JSON.parse(rollSeen) })
-    // The ids of `n` shown cards from the `first` on, as JSON.
+    // The photos the filmstrip and the grid have on screen, by id, comma-separated: only those are read.
+    property string stripSeen
+    property string gridSeen
+    readonly property string rollSeen: [stripSeen, gridSeen].filter(Boolean).join()
+    onRollSeenChanged: cmd("rollSeen", { ids: rollSeen ? rollSeen.split(",").map(Number) : [] })
+    // The ids of `n` shown cards from the `first` on.
     function rollIds(first, n) {
         const from = Math.max(0, Math.floor(first))
-        return JSON.stringify(rollShown.slice(from, from + Math.ceil(n)).map(i => roll[i].id))
+        return rollShown.slice(from, from + Math.ceil(n)).map(i => roll[i].id).join()
     }
     // What never changes while RawVibes runs (names, colours, choices): parsed once.
     readonly property var c: JSON.parse(Backend.constants || "{}")

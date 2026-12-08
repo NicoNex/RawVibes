@@ -86,7 +86,7 @@ impl App {
             grade.params.frame(&visible, &crop, size);
         }
         let req = Some((grade, self.split_value()));
-        if self.has_source() && !self.opening && self.sent != req {
+        if self.has_source() && (self.show_chart || !self.opening) && self.sent != req {
             self.sent = req;
             let (grade, split) = self.sent.clone().expect("set above");
             self.send(Job::Render(grade, split));
@@ -555,12 +555,12 @@ impl App {
         }
     }
 
-    /// Reads the next photo the filmstrip has on screen, one at a time, and lets go of those it no longer
-    /// has: however many photos, only the ones in sight weigh.
+    /// Reads the next photo the filmstrip has on screen, one at a time, and lets go of those it had
+    /// long ago: however many photos, only the ones in sight weigh.
     pub(super) fn feed_roll(&mut self) {
         let mut gone = Vec::new();
         for (i, it) in self.roll.iter_mut().enumerate() {
-            if it.small.is_some() && Some(i) != self.active && !self.roll_seen.contains(&it.id) {
+            if it.small.is_some() && Some(i) != self.active && !self.roll_kept.contains(&it.id) {
                 (it.small, it.encoded) = (None, None);
                 gone.push(it.id);
             }
@@ -658,12 +658,15 @@ impl App {
             self.toast(&gettext!("{} files skipped: not JPEG, TIFF, PNG or camera RAW", others.len()));
         }
         let before = self.roll.len();
+        let mut at: HashMap<PathBuf, usize> =
+            self.roll.iter().enumerate().map(|(i, it)| (it.path.clone(), i)).collect();
         let mut show = None;
         for p in photos {
-            match self.roll.iter().position(|it| it.path == p) {
+            match at.get(&p).copied() {
                 Some(i) => show = show.or(Some(i)),
                 None => {
                     show = show.or(Some(self.roll.len()));
+                    at.insert(p.clone(), self.roll.len());
                     // shortcut: sidecars read on the main thread, small JSON; move to the loader if it shows.
                     let sc = Sidecar::load(&p).ok().flatten().unwrap_or_default();
                     self.roll.push(RollItem {

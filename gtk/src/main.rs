@@ -31,6 +31,7 @@ mod icon_names {
 }
 
 use std::cell::Cell;
+use std::collections::HashMap;
 use std::ffi::{CStr, CString};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -458,6 +459,8 @@ const DEVELOP_SETTLE: std::time::Duration = std::time::Duration::from_millis(150
 /// Pointer rest on a LUT card before it is previewed.
 const HOVER_REST: std::time::Duration = std::time::Duration::from_millis(120);
 
+/// Filmstrip photos kept decoded, at least: scrolling back a little reads nothing again.
+const ROLL_KEPT: usize = 24;
 /// Quiet time after the last grade change before the filmstrip re-renders.
 const ROLL_SETTLE: std::time::Duration = std::time::Duration::from_millis(150);
 
@@ -602,6 +605,8 @@ struct App {
     next_roll_id: u64,
     /// The photos the filmstrip has on screen, and the one of them being read.
     roll_seen: Vec<u64>,
+    /// Those, then the ones last on screen: what there are copies of.
+    roll_kept: Vec<u64>,
     roll_loading: Option<PathBuf>,
     /// Grade the filmstrip was last rendered with (None: render on the next
     /// change), and the latest debounce tick.
@@ -770,7 +775,7 @@ impl App {
             grade.params.frame(&visible, &crop, size);
         }
         let req = Some((grade, self.split_value()));
-        if self.has_source() && !self.opening && self.sent != req {
+        if self.has_source() && (self.show_chart || !self.opening) && self.sent != req {
             self.sent = req;
             let (grade, split) = self.sent.clone().expect("set above");
             self.send(Job::Render(grade, split));
@@ -1291,12 +1296,12 @@ impl App {
         }
     }
 
-    /// Reads the next photo the filmstrip has on screen, one at a time, and lets go of those it no longer
-    /// has: however many photos, only the ones in sight weigh.
+    /// Reads the next photo the filmstrip has on screen, one at a time, and lets go of those it had
+    /// long ago: however many photos, only the ones in sight weigh.
     fn feed_roll(&mut self) {
         let mut gone = Vec::new();
         for (i, it) in self.roll.iter_mut().enumerate() {
-            if it.small.is_some() && Some(i) != self.active && !self.roll_seen.contains(&it.id) {
+            if it.small.is_some() && Some(i) != self.active && !self.roll_kept.contains(&it.id) {
                 (it.small, it.encoded) = (None, None);
                 gone.push(it.id);
             }
@@ -1401,12 +1406,15 @@ impl App {
             self.toast(&gettext!("{} files skipped: not JPEG, TIFF, PNG or camera RAW", others.len()));
         }
         let before = self.roll.len();
+        let mut at: HashMap<PathBuf, usize> =
+            self.roll.iter().enumerate().map(|(i, it)| (it.path.clone(), i)).collect();
         let mut show = None;
         for p in photos {
-            match self.roll.iter().position(|it| it.path == p) {
+            match at.get(&p).copied() {
                 Some(i) => show = show.or(Some(i)),
                 None => {
                     show = show.or(Some(self.roll.len()));
+                    at.insert(p.clone(), self.roll.len());
                     // shortcut: sidecars read on the main thread, small JSON; move to the loader if it shows.
                     let sc = Sidecar::load(&p).ok().flatten().unwrap_or_default();
                     self.roll.push(RollItem {
@@ -4585,6 +4593,7 @@ impl SimpleComponent for App {
             opening: false,
             next_roll_id: 0,
             roll_seen: Vec::new(),
+            roll_kept: Vec::new(),
             roll_loading: None,
             roll_sent: None,
             roll_tick: 0,
@@ -4730,19 +4739,18 @@ impl SimpleComponent for App {
             Msg::MergeHdrDone(Err(e)) => self.toast(&gettext!("HDR merge failed: {}", e)),
             Msg::RollLoaded(path, r) => {
                 self.roll_loading.take_if(|p| *p == path);
-                let i = self.roll.iter().position(|it| it.path == path);
-                match r {
-                    Ok((small, profile, photo)) => {
-                        if let Some(i) = i {
-                            (self.roll[i].small, self.roll[i].encoded) = (Some(small), Some((profile, photo)));
-                            self.upload_roll();
-                            // Decoded while the profile changed: show it in the new one.
-                            if profile != self.profile {
-                                self.reencode_roll();
-                            }
+                match (r, self.roll.iter().position(|it| it.path == path)) {
+                    (Ok((small, profile, photo)), Some(i)) => {
+                        let it = &mut self.roll[i];
+                        (it.small, it.encoded) = (Some(small), Some((profile, photo)));
+                        self.upload_roll();
+                        // Decoded while the profile changed: show it in the new one.
+                        if profile != self.profile {
+                            self.reencode_roll();
                         }
                     }
-                    Err(e) => {
+                    (Ok(_), None) => {}
+                    (Err(e), i) => {
                         // An unreadable photo leaves the strip instead of staying a black card.
                         if let Some(i) = i {
                             self.drop_from_roll(i);
@@ -4767,6 +4775,9 @@ impl SimpleComponent for App {
             }
             Msg::RollTick(_) => {}
             Msg::RollSeen(ids) => {
+                self.roll_kept.retain(|id| !ids.contains(id));
+                self.roll_kept.splice(0..0, ids.iter().copied());
+                self.roll_kept.truncate(ids.len().max(ROLL_KEPT));
                 self.roll_seen = ids;
                 self.feed_roll();
             }
@@ -4785,6 +4796,7 @@ impl SimpleComponent for App {
                     self.load_gen += 1;
                     self.cancel_match();
                     (self.decoded, self.photo, self.path) = (None, None, None);
+                    self.opening = false;
                     self.ui.window.set_title(Some("RawVibes"));
                     self.ui.title.set_title("RawVibes");
                     (self.history, self.undo_at) = (Vec::new(), 0);

@@ -198,14 +198,16 @@ impl Filmstrip {
             }
         });
         for (w, adj) in views {
-            let r = [(); 5].map(|_| report.clone());
-            let [a, b, c, d, e] = r;
-            adj.connect_changed(move |_| a());
-            adj.connect_value_changed(move |_| b());
-            w.connect_map(move |_| c());
-            w.connect_unmap(move |_| d());
-            shown.connect_items_changed(move |_, _, _, _| e());
+            let r = report.clone();
+            adj.connect_changed(move |_| r());
+            let r = report.clone();
+            adj.connect_value_changed(move |_| r());
+            let r = report.clone();
+            w.connect_map(move |_| r());
+            let r = report.clone();
+            w.connect_unmap(move |_| r());
         }
+        shown.connect_items_changed(move |_, _, _, _| report());
         Self { root, grid_root, list, grid, filter, cards: Vec::new(), shown }
     }
 

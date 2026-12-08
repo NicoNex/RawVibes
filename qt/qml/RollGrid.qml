@@ -18,7 +18,7 @@ Rectangle {
         cellHeight: cellWidth * 0.72
         model: grid.shown.length
         readonly property int rows: Math.ceil(height / cellHeight) + 1
-        Binding { target: Store; property: "gridSeen"; value: grid.visible ? Store.rollIds(Math.floor((g.contentY - g.originY) / g.cellHeight) * g.cols, g.rows * g.cols) : "[]" }
+        Binding { target: Store; property: "gridSeen"; value: grid.visible ? Store.rollIds(Math.floor((g.contentY - g.originY) / g.cellHeight) * g.cols, g.rows * g.cols) : "" }
         clip: true
         delegate: Item {
             id: cell

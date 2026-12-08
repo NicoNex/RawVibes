@@ -137,7 +137,6 @@ ApplicationWindow {
                 Label { id: photoTitle; Layout.alignment: Qt.AlignHCenter; text: win.s.hasPhoto ? win.s.title : "RawVibes"; color: Theme.text; font.weight: Font.DemiBold; elide: Text.ElideMiddle; Layout.maximumWidth: 360 }
                 Label { Layout.alignment: Qt.AlignHCenter; visible: (win.s.photoInfo || "") !== ""; text: win.s.photoInfo || ""; color: Theme.dim; font.pixelSize: Theme.small; elide: Text.ElideRight; Layout.maximumWidth: photoTitle.Layout.maximumWidth }
             }
-            Marks { visible: win.s.hasPhoto === true }
             Item { Layout.fillWidth: true }
             Icon {
                 name: "camera-photo"
@@ -267,13 +266,17 @@ ApplicationWindow {
                 RollGrid {}
                 LabCanvas {}
             }
-            // Under the photo, as in GTK: the filmstrip's collapse toggle.
+            // Under the photo, as in GTK: its stars and label, and the filmstrip's collapse toggle.
             Rectangle {
                 Layout.fillWidth: true
-                Layout.preferredHeight: 26
+                Layout.preferredHeight: Theme.control + 4
                 visible: Store.roll.length > 0
                 color: Theme.panel
                 Rectangle { width: parent.width; height: 1; color: Theme.line }
+                Marks {
+                    anchors { left: parent.left; leftMargin: 8; verticalCenter: parent.verticalCenter }
+                    visible: win.s.hasPhoto === true
+                }
                 Icon {
                     anchors { right: parent.right; rightMargin: 8; verticalCenter: parent.verticalCenter }
                     implicitWidth: 24; implicitHeight: 24; size: 14

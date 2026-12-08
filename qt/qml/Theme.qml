@@ -13,7 +13,7 @@ QtObject {
     readonly property color faint: "#6a6a6a"
     readonly property color accent: "#e0a040"
     readonly property color accentInk: "#1c1c1c"
-    // Colour labels, as the filmstrip and the header mark a photo (None has no colour).
+    // Colour labels, as the filmstrip and the bar over it mark a photo (None has no colour).
     readonly property var labels: ({ Red: "#e5534b", Yellow: "#e0c040", Green: "#57c46a", Blue: "#5b8def", Purple: "#b06ce0" })
     // White balance tracks: cool to warm, green to magenta.
     readonly property var temperatureTrack: ["#4f86e8", "#e8e8e8", "#f2b84b"]

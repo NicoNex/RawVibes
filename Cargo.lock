@@ -2300,6 +2300,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "objc2-core-ml"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "201b055e6acfa0f9f15568255d3f03ce2b54bc86d1814442dc69138e36813e18"
+dependencies = [
+ "objc2",
+ "objc2-foundation",
+]
+
+[[package]]
 name = "objc2-core-services"
 version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2411,6 +2421,9 @@ name = "ort-sys"
 version = "2.0.0-rc.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8d22b0417f1838db5a3ac0b3f98dfe39f6fb73624aa0a27c6bbb5040b9c7db2b"
+dependencies = [
+ "glob",
+]
 
 [[package]]
 name = "pango"
@@ -2703,6 +2716,9 @@ dependencies = [
  "jpegxl-sys",
  "libavif-sys",
  "libloading 0.9.1",
+ "objc2",
+ "objc2-core-ml",
+ "objc2-foundation",
  "ort",
  "png",
  "pollster",

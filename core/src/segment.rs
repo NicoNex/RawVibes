@@ -14,6 +14,7 @@ use std::time::Duration;
 
 use ort::environment::Environment;
 use ort::session::Session;
+use ort::session::builder::AutoDevicePolicy;
 use ort::value::{DynValue, Tensor};
 use rayon::prelude::*;
 use sha2::{Digest, Sha256};
@@ -258,7 +259,11 @@ impl Net {
         let path = file.path().ok_or("no folder for the models")?;
         // The GPU's, whichever there is; each refuses where it cannot run.
         let cuda = ort::ep::CUDA::default().with_arena_extend_strategy(ort::ep::ArenaExtendStrategy::SameAsRequested);
-        let gpus = [cuda.build(), ort::ep::MIGraphX::default().build(), ort::ep::DirectML::default().build()];
+        let mut gpus = vec![cuda.build(), ort::ep::MIGraphX::default().build(), ort::ep::DirectML::default().build()];
+        // Metal; elsewhere it may be no GPU but a program that plays one.
+        if cfg!(target_os = "macos") {
+            gpus.push(ort::ep::WebGPU::default().build());
+        }
         for ep in gpus.into_iter().filter(|_| gpu) {
             let open = || -> ort::Result<Session> {
                 Session::builder(runtime)?.with_execution_providers([ep.error_on_failure()])?.commit_from_file(&path)
@@ -267,7 +272,8 @@ impl Net {
                 return Ok(Self { session, file, gpu: true });
             }
         }
-        let open = || Session::builder(runtime)?.commit_from_file(&path);
+        // Left to itself ort takes CoreML on macOS: minutes to load SAM 3, then it fails.
+        let open = || Session::builder(runtime)?.with_auto_device(AutoDevicePolicy::PreferCPU)?.commit_from_file(&path);
         Ok(Self { session: open().map_err(|e: ort::Error| e.to_string())?, file, gpu: false })
     }
 
@@ -458,7 +464,8 @@ const SEES: usize = 1008;
 const DRAWS: usize = 288;
 
 struct Sam {
-    encoder: Net,
+    /// Loaded where the Neural Engine does not do its work.
+    encoder: Option<Net>,
     decoder: Net,
     prompts: Vec<f32>,
     /// The photo as last looked at whole: one look serves several concepts.
@@ -468,8 +475,9 @@ struct Sam {
 impl Sam {
     fn load() -> Result<Self, String> {
         Ok(Self {
-            encoder: Net::load(&SAM3[0], true)?,
-            decoder: Net::load(&SAM3[1], true)?,
+            encoder: None,
+            // A Mac's CPU is as fast at it as its GPU.
+            decoder: Net::load(&SAM3[1], !cfg!(target_os = "macos"))?,
             prompts: prompts()?,
             whole: None,
         })
@@ -477,8 +485,21 @@ impl Sam {
 
     /// The photo's `region`, as the decoder takes it.
     fn see(&mut self, photo: &Pyramid, region: &Region) -> Result<Vec<DynValue>, String> {
-        let image = tensor([1, 3, SEES, SEES], planes(photo, region, SEES, |_, v| v * 2.0 - 1.0))?;
-        let seen = self.encoder.run(&[("image", &image)], &["fpn_0", "fpn_1", "fpn_2", "pos_2"])?;
+        let image = planes(photo, region, SEES, |_, v| v * 2.0 - 1.0);
+        #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+        match crate::coreml::encode(&SAM3[0].path().ok_or("no folder for the models")?, &image) {
+            Ok(seen) => {
+                let sides = [DRAWS, DRAWS / 2, DRAWS / 4, DRAWS / 4];
+                return seen.into_iter().zip(sides).map(|(v, side)| tensor([1, 256, side, side], v)).collect();
+            }
+            Err(e) => eprintln!("SAM 3 without the Neural Engine: {e}"),
+        }
+        let image = tensor([1, 3, SEES, SEES], image)?;
+        let encoder = match &mut self.encoder {
+            Some(e) => e,
+            none => none.insert(Net::load(&SAM3[0], true)?),
+        };
+        let seen = encoder.run(&[("image", &image)], &["fpn_0", "fpn_1", "fpn_2", "pos_2"])?;
         if seen.len() == 4 { Ok(seen) } else { Err("SAM 3 gave no features".into()) }
     }
 
@@ -536,12 +557,15 @@ impl Sam {
             // And the sky the network took with them.
             // Not the pale walls behind them.
             trees = spread(&spread(&trees, f32::max), f32::max);
-            let walls = self.find(&seen, &["building"], 0.4)?;
-            trees.iter_mut().zip(spread(&walls, f32::max)).for_each(|(t, w)| *t *= 1.0 - w);
+            if trees.iter().any(|t| *t > 0.05) {
+                let walls = self.find(&seen, &["building"], 0.4)?;
+                trees.iter_mut().zip(spread(&walls, f32::max)).for_each(|(t, w)| *t *= 1.0 - w);
+            }
         }
         self.whole = Some(seen);
-        // On a CPU a look takes many seconds: only the first.
-        let closer = if self.encoder.gpu { self.closer(photo, &coarse, words)? } else { Vec::new() };
+        // On a CPU or a Mac a look takes seconds: only the first.
+        let fast = !cfg!(target_os = "macos") && self.encoder.as_ref().is_some_and(|e| e.gpu);
+        let closer = if fast { self.closer(photo, &coarse, words)? } else { Vec::new() };
         let px = raster(photo, |u, v| {
             let (mut sum, mut weight) = (0.0, 0.0);
             for t in &closer {
@@ -738,6 +762,27 @@ mod tests {
         for c in Concept::ALL {
             assert!(words(c).iter().all(|w| WORDS.contains(w)));
             assert_eq!(words(c).is_empty(), Model::of(c) == Model::BiRefNet);
+        }
+    }
+
+    /// With the model downloaded: the Neural Engine sees what the ONNX Runtime does.
+    #[test]
+    #[ignore]
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    fn neural_engine_matches_onnx() {
+        let at = |i: usize| ((i % SEES) as f32 / 40.0).sin() * ((i / SEES) as f32 / 90.0).cos();
+        let image: Vec<f32> = (0..3 * SEES * SEES).map(at).collect();
+        let ours = crate::coreml::encode(&SAM3[0].path().unwrap(), &image).unwrap();
+        let image = tensor([1, 3, SEES, SEES], image).unwrap();
+        let outputs = ["fpn_0", "fpn_1", "fpn_2", "pos_2"];
+        let theirs = Net::load(&SAM3[0], false).unwrap().run(&[("image", &image)], &outputs).unwrap();
+        assert_eq!(theirs.len(), ours.len());
+        for (a, b) in ours.iter().zip(&theirs) {
+            let b = floats(b).unwrap();
+            assert_eq!(a.len(), b.len());
+            let dot = |x: &[f32], y: &[f32]| x.iter().zip(y).map(|(x, y)| (x * y) as f64).sum::<f64>();
+            let like = dot(a, b) / (dot(a, a) * dot(b, b)).sqrt();
+            assert!(like > 0.999, "{like}");
         }
     }
 

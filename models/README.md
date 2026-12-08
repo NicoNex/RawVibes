@@ -34,3 +34,7 @@ on Windows), and checks its SHA-256. ONNX Runtime (MIT) runs them.
 `sam3/prompts.bin` is what SAM 3's text encoder makes of the words the masks look for (`WORDS` in
 `core/src/segment.rs`): three tokens of 256 little-endian `f32` each. As a derivative of SAM 3 it is under the
 SAM License in `sam3/LICENSE`, not under RawVibes' GPL; the app reads it as data.
+
+`sam3/coreml/` is SAM 3's image encoder for Apple's Neural Engine, less its weights: `tools/convert_sam3_coreml.py`
+makes it, and the app (`core/src/coreml.rs`) takes the weights from the ONNX export it downloads, into
+`sam3-coreml` next to it (880 MB). It too is under the SAM License.

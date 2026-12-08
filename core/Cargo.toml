@@ -17,7 +17,7 @@ jpegxl-rs = { version = "0.17", default-features = false }
 jpegxl-sys = "0.14"
 libavif-sys = { version = "0.18", default-features = false, features = ["codec-aom"] }
 # AI masks: the ONNX Runtime of the system or next to the app, opened on first use: none to link or download.
-ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "load-dynamic", "api-24", "cuda", "migraphx", "directml"] }
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "load-dynamic", "api-24", "cuda", "migraphx", "directml", "webgpu"] }
 png = "0.18"
 pollster = "1.0.1"
 rawler = "0.8"
@@ -31,3 +31,9 @@ wgpu = { version = "30.0.1", default-features = false, features = ["std", "parki
 
 [target.'cfg(target_os = "linux")'.dependencies]
 libloading = "0.9"
+
+# AI masks on the Neural Engine.
+[target.'cfg(all(target_os = "macos", target_arch = "aarch64"))'.dependencies]
+objc2 = "0.6"
+objc2-core-ml = { version = "0.3", default-features = false, features = ["std", "MLDictionaryFeatureProvider", "MLFeatureProvider", "MLFeatureValue", "MLModel", "MLModelConfiguration", "MLMultiArray"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSDictionary", "NSError", "NSString", "NSURL", "NSValue"] }

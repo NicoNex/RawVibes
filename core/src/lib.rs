@@ -7,6 +7,8 @@ pub mod ai;
 mod audit;
 pub mod ca;
 pub mod chart;
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+mod coreml;
 pub mod crop;
 pub mod develop;
 pub mod export;

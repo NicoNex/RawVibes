@@ -27,6 +27,8 @@ MODELS     := $(foreach v,bayer linear,models/rawnind/$(v).bin models/rawnind/$(
 DTMODEL    := target/models/rawdenoise-nind.dtmodel
 # What SAM 3 makes of the AI masks' words, under its own licence.
 SAM3       := models/sam3/prompts.bin models/sam3/LICENSE
+# And its image encoder for Apple's Neural Engine (tools/convert_sam3_coreml.py), in the macOS bundles.
+SAM3_MAC   := $(wildcard models/sam3/coreml/*)
 # ONNX Runtime (MIT), which runs the AI masks' networks, for the macOS and Windows bundles: Linux has it as a
 # package. On Windows the DirectML build, for any GPU, with the DirectML it needs.
 ORT        := target/onnxruntime
@@ -197,7 +199,7 @@ dmg: release models target/RawVibes.icns $(ORT)/$(ORT_MAC)
 	install -m755 target/release/$(BIN) $(APP)/Contents/MacOS/$(BIN)-bin
 	install -m755 packaging/macos/launcher $(APP)/Contents/MacOS/$(BIN)
 	$(call plist,RawVibes,$(APP_ID),$(BIN)) > $(APP)/Contents/Info.plist
-	$(call share_data,$(APP)/Contents)
+	$(call share_data,$(APP)/Contents,$(SAM3_MAC))
 	install -m644 $(BREW)/share/glib-2.0/schemas/gschemas.compiled $(APP)/Contents/share/glib-2.0/schemas/
 	cp -RL $(BREW)/share/icons $(APP)/Contents/share/
 	install -d $(APP)/Contents/share/icons/hicolor/scalable/actions
@@ -236,7 +238,7 @@ dmg-qt: qt models target/RawVibes.icns $(ORT)/$(ORT_MAC)
 	install -m755 target/release/$(BIN)-qt $(QTAPP)/Contents/MacOS/$(BIN)-qt
 	$(call plist,RawVibes Qt,$(APP_ID).Qt,$(BIN)-qt) > $(QTAPP)/Contents/Info.plist
 	cp target/RawVibes.icns $(QTAPP)/Contents/Resources/
-	$(call share_data,$(QTAPP)/Contents)
+	$(call share_data,$(QTAPP)/Contents,$(SAM3_MAC))
 	macdeployqt $(QTAPP) -qmldir=qt/qml
 	$(call ort_mac,$(QTAPP))
 	codesign --force --deep -s - $(QTAPP)
@@ -276,9 +278,9 @@ setup-qt: qt $(ORT)/$(ORT_WIN) $(ORT)/$(DML)
 plist = sed -e 's/@VERSION@/$(VERSION)/g' -e 's/@NAME@/$(1)/g' -e 's/@ID@/$(2)/g' -e 's/@EXEC@/$(3)/g' packaging/macos/Info.plist
 
 # What both interfaces read, into a bundle's share/ under $(1): the AI models (when fetched),
-# the translations and the lens database.
+# the translations, the lens database and the files $(2).
 define share_data
-	for f in $(MODELS) $(SAM3) models/README.md; do [ -f $$f ] || continue; install -d $(1)/share/$(BIN)/$$(dirname $$f) && \
+	for f in $(MODELS) $(SAM3) $(2) models/README.md; do [ -f $$f ] || continue; install -d $(1)/share/$(BIN)/$$(dirname $$f) && \
 	  install -m644 $$f $(1)/share/$(BIN)/$$f; done
 	for l in $(LINGUAS); do install -d $(1)/share/locale/$$l/LC_MESSAGES && \
 	  install -m644 target/locale/$$l/LC_MESSAGES/$(BIN).mo $(1)/share/locale/$$l/LC_MESSAGES/; done

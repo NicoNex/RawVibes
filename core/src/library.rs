@@ -1,7 +1,7 @@
 //! The photos of a folder, to pick the ones to edit: what is in it, filter and order, selection, thumbnails.
 
 use std::cmp::Ordering;
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::io::{Read, Seek};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::develop::Develop;
+use crate::meta::{self, RawMetadata, Shot};
 use crate::photo::{Decoded, Photo, box_downscale, is_photo, is_raw};
 use crate::profiles::Profile;
 use crate::sidecar;
@@ -282,6 +283,8 @@ pub struct Library {
     /// Those picked before the rectangle being dragged.
     before: Option<Vec<PathBuf>>,
     hovered: Option<usize>,
+    /// How the photos seen large were shot, by id.
+    shots: HashMap<String, String>,
 }
 
 impl Library {
@@ -433,6 +436,18 @@ impl Library {
         }
     }
 
+    /// A thumbnail arrived: a large one says how its photo was shot.
+    pub fn seen(&mut self, ask: &Ask, thumb: &Thumb) {
+        if ask.big {
+            self.shots.insert(ask.id.clone(), thumb.shot.clone());
+        }
+    }
+
+    /// How a photo was shot, once seen large.
+    pub fn shot(&self, e: &Entry) -> &str {
+        self.shots.get(&e.id).map_or("", String::as_str)
+    }
+
     /// Where the photo to bring in sight is, once it is there.
     pub fn reveal(&mut self) -> Option<usize> {
         let i = self.shown().position(|e| Some(&e.path) == self.reveal.as_ref())?;
@@ -502,6 +517,8 @@ pub struct Thumb {
     pub width: u32,
     pub height: u32,
     pub rgba: Vec<u8>,
+    /// How the photo was shot ([`Shot::line`]), with a large one.
+    pub shot: String,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -614,12 +631,15 @@ fn thumb(path: &Path, id: &str, big: bool) -> Result<Thumb, String> {
         return Ok(rgba(img));
     }
     let max = if big { LARGE } else { SMALL };
-    let img = DynamicImage::ImageRgb8(shrunk(picture(path)?.into_rgb8(), max));
+    let (img, meta) = picture(path)?;
+    let img = DynamicImage::ImageRgb8(shrunk(img.into_rgb8(), max));
     if let Some(f) = file {
         // A thumbnail not kept is only read again.
         let _ = keep(&img, &f);
     }
-    Ok(rgba(img))
+    // A JPEG's is another read of the file: only for the one that shows it.
+    let meta = if big { meta.or_else(|| meta::read(path)) } else { None };
+    Ok(Thumb { shot: meta.map(|m| Shot::of(&m).line()).unwrap_or_default(), ..rgba(img) })
 }
 
 /// `img` fitting `max`, at once: `image`'s own takes as long as decoding the JPEG.
@@ -639,7 +659,7 @@ fn bytes(p: &Photo) -> RgbImage {
 
 fn rgba(img: DynamicImage) -> Thumb {
     let img = img.into_rgba8();
-    Thumb { width: img.width(), height: img.height(), rgba: img.into_raw() }
+    Thumb { width: img.width(), height: img.height(), rgba: img.into_raw(), shot: String::new() }
 }
 
 fn keep(img: &DynamicImage, file: &Path) -> Result<(), image::ImageError> {
@@ -651,15 +671,15 @@ fn keep(img: &DynamicImage, file: &Path) -> Result<(), image::ImageError> {
     Ok(std::fs::rename(part, file)?)
 }
 
-/// The photo as its camera shows it.
-fn picture(path: &Path) -> Result<DynamicImage, String> {
+/// The photo as its camera shows it, with a RAW's metadata.
+fn picture(path: &Path) -> Result<(DynamicImage, Option<RawMetadata>), String> {
     if !is_raw(path) {
         let reader = ImageReader::open(path).and_then(|r| r.with_guessed_format()).map_err(|e| e.to_string())?;
         let mut decoder = reader.into_decoder().map_err(|e| e.to_string())?;
         let turn = decoder.orientation().unwrap_or(Orientation::NoTransforms);
         let mut img = DynamicImage::from_decoder(decoder).map_err(|e| e.to_string())?;
         img.apply_orientation(turn);
-        return Ok(img);
+        return Ok((img, None));
     }
     let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
     let head = |n: u64| {
@@ -673,22 +693,22 @@ fn picture(path: &Path) -> Result<DynamicImage, String> {
     }
     // No JPEG in it: developed.
     let photo = Decoded::load_max(path, Some(SMALL))?.encode(Profile::Standard, &Develop::default());
-    Ok(DynamicImage::ImageRgb8(bytes(&photo)))
+    Ok((DynamicImage::ImageRgb8(bytes(&photo)), None))
 }
 
-/// The JPEG in a RAW, upright; `None` also when `src` ends before it.
-fn preview(src: &RawSource) -> Option<DynamicImage> {
+/// The JPEG in a RAW, upright, and its metadata; `None` also when `src` ends before it.
+fn preview(src: &RawSource) -> Option<(DynamicImage, Option<RawMetadata>)> {
     // rawler may index past the end of half a file.
     let read = || {
         let params = Default::default();
         let decoder = rawler::get_decoder(src).ok()?;
         let img = decoder.preview_image(src, &params).ok()??;
-        let turn = decoder.raw_metadata(src, &params).ok().and_then(|m| m.exif.orientation).unwrap_or(1);
-        Some((img, turn))
+        Some((img, decoder.raw_metadata(src, &params).ok()))
     };
-    let (mut img, turn) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(read)).ok()??;
+    let (mut img, meta) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(read)).ok()??;
+    let turn = meta.as_ref().and_then(|m| m.exif.orientation).unwrap_or(1);
     img.apply_orientation(Orientation::from_exif(turn as u8).unwrap_or(Orientation::NoTransforms));
-    Some(img)
+    Some((img, meta))
 }
 
 /// Deletes the oldest thumbnails of a cache grown too large.
@@ -867,7 +887,7 @@ mod tests {
     fn thumbnail_of_sample_raw() {
         let Ok(path) = std::env::var("RAWVIBES_RAW") else { return eprintln!("no sample, skipped") };
         let start = std::time::Instant::now();
-        let img = picture(Path::new(&path)).unwrap();
+        let (img, _) = picture(Path::new(&path)).unwrap();
         eprintln!("{}×{} in {:?}, taken {:?}", img.width(), img.height(), start.elapsed(), taken(Path::new(&path)));
         assert!(img.width().max(img.height()) >= SMALL);
     }

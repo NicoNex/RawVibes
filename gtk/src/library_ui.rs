@@ -102,6 +102,8 @@ pub struct LibraryUi {
     framed: gtk::Overlay,
     stars: Vec<gtk::Button>,
     large_name: gtk::Label,
+    /// How it was shot.
+    shot: gtk::Label,
     pick: gtk::ToggleButton,
     step: [gtk::Button; 2],
     /// The controls are being set: nothing was chosen.
@@ -250,7 +252,7 @@ impl LibraryUi {
             .margin_top(16)
             .margin_start(16)
             .margin_end(16)
-            .margin_bottom(84) // the bar below
+            .margin_bottom(108) // the bar below, and the line above it
             .build();
         let photo = gtk::Overlay::builder().child(&fitted).css_classes(["canvas"]).build();
         let step = [
@@ -278,8 +280,6 @@ impl LibraryUi {
         let bar = gtk::Box::builder()
             .spacing(12)
             .halign(gtk::Align::Center)
-            .valign(gtk::Align::End)
-            .margin_bottom(16)
             .css_classes(["osd", "toolbar", "library-bar"])
             .build();
         bar.append(&back);
@@ -287,7 +287,18 @@ impl LibraryUi {
         let (row, stars) = star_row(sender, |n| Msg::Library(LibraryMsg::Rate(None, n, true)));
         bar.append(&row);
         bar.append(&pick);
-        photo.add_overlay(&bar);
+        let shot = gtk::Label::builder()
+            .css_classes(["caption", "library-shot"])
+            .ellipsize(gtk::pango::EllipsizeMode::End)
+            .build();
+        let under = vbox(10);
+        under.set_valign(gtk::Align::End);
+        under.set_margin_start(16);
+        under.set_margin_end(16);
+        under.set_margin_bottom(16);
+        under.append(&shot);
+        under.append(&bar);
+        photo.add_overlay(&under);
 
         let fade = gtk::StackTransitionType::Crossfade;
         let pages = gtk::Stack::builder().transition_type(fade).transition_duration(120).build();
@@ -448,6 +459,7 @@ impl LibraryUi {
             framed,
             stars,
             large_name,
+            shot,
             pick,
             step,
             syncing,
@@ -480,6 +492,7 @@ impl LibraryUi {
             }
             show_stars(&self.stars, e.rating);
             self.large_name.set_label(&format!("{}   {} / {}", e.name(), i + 1, l.len()));
+            self.shot.set_label(l.shot(e));
             let picked = l.selected.contains(&e.path);
             set_class(&self.framed, "picked", picked && shown.is_some());
             set_class(&self.pick, "suggested-action", picked);

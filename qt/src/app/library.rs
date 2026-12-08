@@ -47,6 +47,10 @@ impl App {
                     self.drop_image(&key(&id, big));
                 }
                 if let Some(t) = thumb {
+                    self.library.seen(&ask, &t);
+                    // Its line under the photo shown large.
+                    let large = self.library.preview.and_then(|i| self.library.photo(i));
+                    self.dirty |= ask.big && large.is_some_and(|e| e.id == ask.id);
                     self.show_image(key(&ask.id, ask.big), t.rgba, t.width, t.height, false);
                 }
                 return;

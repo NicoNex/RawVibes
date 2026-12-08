@@ -253,7 +253,7 @@ Rectangle {
                 visible: lib.large !== null
                 Image {
                     id: photo
-                    anchors { fill: parent; margins: 24; bottomMargin: 72 }
+                    anchors { fill: parent; margins: 24; bottomMargin: 92 }
                     source: lib.large === null ? "" : Store.img("large/" + lib.large.id) || Store.img("small/" + lib.large.id)
                     fillMode: Image.PreserveAspectFit
                     cache: false
@@ -275,7 +275,15 @@ Rectangle {
                 }
                 Icon { anchors { left: parent.left; verticalCenter: parent.verticalCenter; margins: 16 } name: "go-previous"; tip: Store.tr("Previous photo (Left)"); enabled: !!lib.large && lib.large.at > 0; onClicked: lib.act({ Step: -1 }) }
                 Icon { anchors { right: parent.right; verticalCenter: parent.verticalCenter; margins: 16 } name: "go-next"; tip: Store.tr("Next photo (Right)"); enabled: !!lib.large && lib.large.at + 1 < lib.photos.length; onClicked: lib.act({ Step: 1 }) }
+                // How it was shot.
+                Label {
+                    anchors { left: parent.left; right: parent.right; bottom: largeBar.top; margins: 16; bottomMargin: 10 }
+                    text: lib.large ? lib.large.shot : ""
+                    horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight
+                    color: Theme.dim; font.pixelSize: Theme.caption
+                }
                 RowLayout {
+                    id: largeBar
                     anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 18 }
                     spacing: 16
                     Btn {

@@ -147,6 +147,71 @@ pub fn xmp(m: &Meta) -> Option<String> {
     ))
 }
 
+/// How a photo was shot, in words; empty where the camera recorded nothing.
+#[derive(Default)]
+pub struct Shot {
+    /// Camera and lens.
+    pub gear: String,
+    pub exposure: String,
+    pub focal: String,
+    pub taken: String,
+}
+
+impl Shot {
+    pub fn of(src: &RawMetadata) -> Self {
+        let e = &src.exif;
+        let focal = e.focal_length.filter(|r| r.n != 0 && r.d != 0).map(|r| format!("{} mm", trim(r.as_f32())));
+        Self {
+            gear: dotted([camera_name(src), lens_name(src).unwrap_or_default()]),
+            exposure: exposure_line(e),
+            focal: focal.unwrap_or_default(),
+            taken: e.date_time_original.as_deref().map(taken_line).unwrap_or_default(),
+        }
+    }
+
+    /// All of it, what matters most first.
+    pub fn line(self) -> String {
+        dotted([self.exposure, self.focal, self.taken, self.gear])
+    }
+}
+
+fn dotted<const N: usize>(parts: [String; N]) -> String {
+    parts.into_iter().filter(|p| !p.is_empty()).collect::<Vec<_>>().join(" · ")
+}
+
+/// `2.80` as `2.8`, `8.0` as `8`.
+fn trim(v: f32) -> String {
+    let s = format!("{v:.1}");
+    s.strip_suffix(".0").unwrap_or(&s).to_string()
+}
+
+/// `2023:07:14 18:02:11` as `2023-07-14 18:02`.
+fn taken_line(d: &str) -> String {
+    let (date, time) = d.split_once(' ').unwrap_or((d, ""));
+    format!("{} {}", date.replace(':', "-"), time.get(..5).unwrap_or(time)).trim().to_string()
+}
+
+/// `1/250 s · f/2.8 · ISO 400 · +0.3 EV`, whatever of it the camera recorded.
+fn exposure_line(e: &Exif) -> String {
+    let mut parts = Vec::new();
+    if let Some(t) = e.exposure_time.filter(|t| t.n != 0 && t.d != 0) {
+        let secs = t.as_f32();
+        // As cameras do: 0.8 s is no 1/1.
+        parts.push(if secs < 0.3 { format!("1/{} s", (1.0 / secs).round()) } else { format!("{} s", trim(secs)) });
+    }
+    // A manual lens reports f/0: no aperture is better than a wrong one.
+    if let Some(f) = e.fnumber.filter(|f| f.n != 0 && f.d != 0) {
+        parts.push(format!("f/{}", trim(f.as_f32())));
+    }
+    if let Some(iso) = e.iso_speed_ratings.map(u32::from).or(e.iso_speed) {
+        parts.push(format!("ISO {iso}"));
+    }
+    if let Some(b) = e.exposure_bias.filter(|b| b.d != 0 && b.n != 0) {
+        parts.push(format!("{:+.1} EV", b.n as f64 / b.d as f64));
+    }
+    parts.join(" · ")
+}
+
 /// The year the photo was taken, from its `DateTimeOriginal` (`YYYY:MM:DD hh:mm:ss`).
 /// The camera as `make model`, the make once.
 pub fn camera_name(src: &RawMetadata) -> String {
@@ -281,6 +346,45 @@ fn write_exif(md: &RawMetadata, title: &str, size: Option<(u32, u32)>) -> rawler
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn exposure_reads_like_a_camera() {
+        let e = Exif {
+            exposure_time: Some(Rational::new(1, 250)),
+            fnumber: Some(Rational::new(28, 10)),
+            iso_speed_ratings: Some(400),
+            exposure_bias: Some(SRational::new(3, 10)),
+            ..Default::default()
+        };
+        assert_eq!(exposure_line(&e), "1/250 s · f/2.8 · ISO 400 · +0.3 EV");
+        let long =
+            Exif { exposure_time: Some(Rational::new(2, 1)), fnumber: Some(Rational::new(8, 1)), ..Default::default() };
+        assert_eq!(exposure_line(&long), "2 s · f/8");
+        let half = Exif { exposure_time: Some(Rational::new(8, 10)), ..Default::default() };
+        assert_eq!(exposure_line(&half), "0.8 s");
+        assert_eq!(exposure_line(&Exif::default()), "");
+        let manual = Exif {
+            exposure_time: Some(Rational::new(1, 30)),
+            fnumber: Some(Rational::new(0, 1)),
+            ..Default::default()
+        };
+        let src = RawMetadata {
+            make: "Panasonic".into(),
+            model: "DC-S9".into(),
+            exif: Exif {
+                focal_length: Some(Rational::new(58, 1)),
+                date_time_original: Some("2026:06:07 18:02:11".into()),
+                ..e
+            },
+            ..Default::default()
+        };
+        assert_eq!(
+            Shot::of(&src).line(),
+            "1/250 s · f/2.8 · ISO 400 · +0.3 EV · 58 mm · 2026-06-07 18:02 · Panasonic DC-S9"
+        );
+        assert_eq!(Shot::default().line(), "");
+        assert_eq!(exposure_line(&manual), "1/30 s");
+    }
 
     pub(super) fn fixture() -> RawMetadata {
         let gps = rawler::exif::ExifGPS {

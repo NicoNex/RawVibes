@@ -1478,6 +1478,7 @@ impl App {
                 if let Some((id, big)) = self.thumbs.keep(&ask) {
                     self.ui.library.drop_thumb(&id, big);
                 }
+                thumb.iter().for_each(|t| self.library.seen(&ask, t));
                 self.ui.library.set_thumb(&ask, thumb);
                 // Only the photo shown large has more to show.
                 if self.library.preview.is_none() {
@@ -2769,6 +2770,7 @@ scale.track-film-sat trough highlight, scale.track-film-density trough highlight
 .library-photo.picked { box-shadow: 0 0 0 4px var(--accent-bg-color); }
 .library-photo .library-check { margin: 14px; padding: 9px; }
 .canvas .library-photo picture { margin: 0; }
+.library-shot { color: alpha(white, 0.65); font-feature-settings: "tnum"; }
 .library-bar { padding: 6px; border-radius: 12px; }
 /* An OSD's own accent is grey. */
 .canvas { --picked-bg: var(--accent-bg-color); --picked-fg: var(--accent-fg-color); }

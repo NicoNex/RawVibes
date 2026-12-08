@@ -9,7 +9,7 @@ use rawvibes_core::grain::Film;
 use rawvibes_core::lab::{Blend, oklch_to_srgb};
 use rawvibes_core::library;
 use rawvibes_core::masks::{Concept, Grip, Kind, Mask, Mode, PartField, TINTS, Target};
-use rawvibes_core::meta::{self, Exif, Policy, RawMetadata};
+use rawvibes_core::meta::{self, Policy, RawMetadata};
 use rawvibes_core::profiles::Profile;
 use rawvibes_core::sidecar::{Label, Meta};
 use serde_json::{Value, json};
@@ -129,7 +129,7 @@ pub fn library(app: &App) -> Value {
         "large": l.preview.and_then(|i| {
             let e = l.photo(i)?;
             let picked = l.selected.contains(&e.path);
-            Some(json!({ "at": i, "id": e.id, "name": e.name(), "rating": e.rating, "picked": picked }))
+            Some(json!({ "at": i, "id": e.id, "name": e.name(), "rating": e.rating, "picked": picked, "shot": l.shot(e) }))
         }),
         "loading": l.loading,
         "error": l.error,
@@ -732,61 +732,14 @@ fn meta_view(m: &Meta, defaults: &Meta) -> Value {
 
 /// The camera's facts of the open photo: headline, exposure, focal length, date, location; dashes when none.
 fn camera_card(src: Option<&RawMetadata>) -> Value {
-    let e = src.map(|s| &s.exif);
-    let camera = src.map(meta::camera_name);
-    let lens = e
-        .and_then(|e| e.lens_model.clone())
-        .or_else(|| src.and_then(|s| s.lens.as_ref()).map(|l| format!("{} {}", l.lens_make, l.lens_model)));
-    let headline = [camera, lens].into_iter().flatten().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ");
-    let focal = e.and_then(|e| e.focal_length).filter(|r| r.d != 0).map(|r| format!("{} mm", trim(r.as_f32())));
-    let taken = e.and_then(|e| e.date_time_original.as_deref()).map(taken_line);
-    let location = e.map(|e| {
-        if e.gps.as_ref().is_some_and(|g| g.gps_latitude.is_some()) { gettext("Recorded") } else { gettext("None") }
+    let location = src.map(|s| {
+        if s.exif.gps.as_ref().is_some_and(|g| g.gps_latitude.is_some()) {
+            gettext("Recorded")
+        } else {
+            gettext("None")
+        }
     });
-    let dash = |v: Option<String>| v.filter(|v| !v.is_empty()).unwrap_or_else(|| "—".into());
-    json!([dash(Some(headline)), dash(e.map(exposure_line)), dash(focal), dash(taken), dash(location)])
-}
-
-/// `2.80` as `2.8`, `8.0` as `8`.
-fn trim(v: f32) -> String {
-    let s = format!("{v:.1}");
-    s.strip_suffix(".0").unwrap_or(&s).to_string()
-}
-
-/// `2023:07:14 18:02:11` as `2023-07-14 18:02`.
-fn taken_line(d: &str) -> String {
-    let (date, time) = d.split_once(' ').unwrap_or((d, ""));
-    format!("{} {}", date.replace(':', "-"), time.get(..5).unwrap_or(time)).trim().to_string()
-}
-
-/// `1/250 s · f/2.8 · ISO 400 · +0.3 EV`, whatever of it the camera recorded.
-fn exposure_line(e: &Exif) -> String {
-    let mut parts = Vec::new();
-    if let Some(t) = e.exposure_time.filter(|t| t.n != 0 && t.d != 0) {
-        let secs = t.as_f32();
-        parts.push(if secs < 1.0 { format!("1/{} s", (1.0 / secs).round()) } else { format!("{} s", trim(secs)) });
-    }
-    // A manual lens reports f/0: no aperture is better than a wrong one.
-    if let Some(f) = e.fnumber.filter(|f| f.n != 0 && f.d != 0) {
-        parts.push(format!("f/{}", trim(f.as_f32())));
-    }
-    if let Some(iso) = e.iso_speed_ratings.map(u32::from).or(e.iso_speed) {
-        parts.push(format!("ISO {iso}"));
-    }
-    if let Some(b) = e.exposure_bias.filter(|b| b.d != 0 && b.n != 0) {
-        parts.push(format!("{:+.1} EV", b.n as f64 / b.d as f64));
-    }
-    parts.join(" · ")
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn taken_and_trim() {
-        assert_eq!(taken_line("2023:07:14 18:02:11"), "2023-07-14 18:02");
-        assert_eq!(trim(2.8), "2.8");
-        assert_eq!(trim(8.0), "8");
-    }
+    let s = src.map(meta::Shot::of).unwrap_or_default();
+    let all = [s.gear, s.exposure, s.focal, s.taken, location.unwrap_or_default()];
+    json!(all.map(|v| if v.is_empty() { "—".into() } else { v }))
 }

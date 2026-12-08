@@ -1750,11 +1750,30 @@ impl Worker {
     }
 }
 
+/// Has glibc return large buffers to the system once freed: scattered over an arena per thread, photos'
+/// and networks' left gigabytes behind.
+fn give_memory_back() {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    {
+        unsafe extern "C" {
+            fn mallopt(param: i32, value: i32) -> i32;
+        }
+        const M_MMAP_THRESHOLD: i32 = -3;
+        const M_ARENA_MAX: i32 = -8;
+        // SAFETY: only sets allocator parameters, which glibc locks.
+        unsafe {
+            mallopt(M_MMAP_THRESHOLD, 1 << 20);
+            mallopt(M_ARENA_MAX, 2);
+        }
+    }
+}
+
 /// Spawns the render thread. Previews and gallery passes are coalesced to
 /// the latest request so slider drags never queue up stale frames.
 /// The worker ends when the sender is dropped; join it before the process
 /// exits, so the Vulkan device is torn down before the driver unloads.
 pub fn spawn(notify: impl Fn(Done) + Send + 'static) -> (mpsc::Sender<Job>, std::thread::JoinHandle<()>) {
+    give_memory_back();
     let (tx, rx) = mpsc::channel::<Job>();
     let handle = std::thread::Builder::new()
         .name("gpu".into())

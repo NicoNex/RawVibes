@@ -1743,7 +1743,7 @@ mod tests {
         let (w, h) = Guide::size((3000, 2000));
         let pixels = (0..w * h)
             .map(|i| {
-                let noise = (i * 7919 % 13) as f32 * 0.004;
+                let noise = (i % 13 * 7919 % 13) as f32 * 0.004;
                 if i / w < h / 2 { [0.5 + noise, 0.7, 0.9, 1.0] } else { [0.3, 0.3 + noise, 0.2, 1.0] }
             })
             .collect();

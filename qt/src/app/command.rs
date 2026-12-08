@@ -276,6 +276,7 @@ pub fn command(name: &str, a: &Value) -> Option<Msg> {
         "libraryShow" => Msg::Library(LibraryMsg::Show),
         "libraryChoose" => Msg::Library(LibraryMsg::Choose),
         "libraryEdit" => Msg::Library(LibraryMsg::Edit),
+        "libraryResume" => Msg::Library(LibraryMsg::Resume),
         "librarySession" => Msg::Library(LibraryMsg::Session),
         "rollAdd" => Msg::RollAddPaths(paths(a), None),
         "dialogAnswer" => {

@@ -865,7 +865,7 @@ impl App {
             dirty: true,
             resync: false,
         };
-        // Photos opened from a file manager go straight to the editor; with none, QML asks for a folder.
+        // Photos opened from a file manager go straight to the editor; with none, QML resumes (`LibraryMsg::Resume`).
         let (files, others): (Vec<PathBuf>, Vec<PathBuf>) = given().into_iter().partition(|p| p.is_file());
         let opened = if files.is_empty() { others.into_iter().filter(|p| p.is_dir()).collect() } else { files };
         if !opened.is_empty() {
@@ -1237,6 +1237,10 @@ impl App {
             Msg::WriteSidecar => self.save_now(),
             Msg::Close => {
                 self.save_now();
+                // Not from the start screen, where there is no folder yet.
+                if !self.ui.library || self.library.dir.is_some() {
+                    self.saved_setting(settings::set_flag(settings::IN_LIBRARY, self.ui.library));
+                }
                 if let Some(cancel) = &self.exporting {
                     cancel.store(true, Ordering::Relaxed);
                 }

@@ -24,6 +24,9 @@ pub const LAST_PHOTO: &str = "last-photo";
 pub const LIBRARY_FOLDER: &str = "library-folder";
 pub const LIBRARY_ORDER: &str = "library-order";
 
+/// "1": RawVibes closed in the library, not in the editor.
+pub const IN_LIBRARY: &str = "in-library";
+
 /// "1": RAWs without edits open as in camera.
 pub const AS_IN_CAMERA: &str = "as-in-camera";
 

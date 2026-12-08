@@ -130,7 +130,7 @@ Rectangle {
             GridView {
                 id: grid
                 anchors { fill: parent; leftMargin: 8; rightMargin: 8 }
-                visible: lib.large === null
+                visible: lib.started && lib.large === null  // even empty, it would take the clicks meant for what is under it
                 focus: visible
                 clip: true
                 WheelScroll { flick: grid }

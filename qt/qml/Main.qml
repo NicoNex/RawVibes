@@ -84,11 +84,11 @@ ApplicationWindow {
     Connections { target: Store; function onPrefsRequested() { prefs.open() } }
     // From the Finder: see RvOpener.
     function openFiles(paths) { Store.cmd("rollAdd", { paths: paths }) }
-    // Started with no photos (the Finder's come a moment later): asks for their folder.
+    // Started with no photos (the Finder's come a moment later): back to where it was closed.
     Timer {
         running: true
         interval: 500
-        onTriggered: if (win.library && !Store.library.dir) Store.cmd("libraryChoose")
+        onTriggered: if (win.library && !Store.library.dir) Store.cmd("libraryResume")
     }
 
     readonly property bool library: win.s.library === true

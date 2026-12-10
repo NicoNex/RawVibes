@@ -58,7 +58,8 @@ struct Inspector: View {
                 .scrollDismissesKeyboard(.interactively)
             }
         }
-        .animation(.smooth(duration: 0.25), value: tab)
+        // No animation on a tab change: the pages swap at once, only the tab bar's pill slides.
+        .transaction(value: tab) { $0.animation = nil }
     }
 }
 

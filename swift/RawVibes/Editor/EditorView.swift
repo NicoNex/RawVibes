@@ -9,6 +9,8 @@ struct EditorView: View {
     @FocusState private var canvasFocus: Bool
 
     private var s: Doc { engine.s }
+    /// The floating tools' width, and their distance from the window's edges.
+    private static let panel: CGFloat = 380, gap: CGFloat = 10
 
     var body: some View {
         NavigationStack {
@@ -31,6 +33,23 @@ struct EditorView: View {
                 }
             }
             .animation(.snappy, value: showStrip)
+            // Room for the floating tools, which sit over the window beside the photo.
+            .padding(.trailing, inspector ? Self.panel + 2 * Self.gap : 0)
+            .overlay(alignment: .trailing) {
+                if inspector {
+                    Inspector()
+                        .frame(width: Self.panel)
+                        .frame(maxHeight: .infinity)
+                        // A material, not glass: glass turns the text by what lies behind, too unsteady for a page of tools.
+                        .background(.regularMaterial)
+                        .clipShape(.rect(cornerRadius: 22))
+                        .overlay { RoundedRectangle(cornerRadius: 22).strokeBorder(.white.opacity(0.08)) }
+                        .shadow(color: .black.opacity(0.25), radius: 18, y: 6)
+                        .padding(Self.gap)
+                        .transition(.move(edge: .trailing).combined(with: .opacity))
+                }
+            }
+            .animation(.smooth(duration: 0.3), value: inspector)
             .ignoresSafeArea(.container, edges: .bottom)
             .navigationTitle(s["hasPhoto"].bool ? s["title"].string ?? "RawVibes" : "RawVibes")
             .navigationSubtitle(s["photoInfo"].string ?? "")
@@ -38,10 +57,6 @@ struct EditorView: View {
             .navigationBarTitleDisplayMode(.inline)
             #endif
             .toolbar { toolbar }
-            .inspector(isPresented: $inspector) {
-                Inspector()
-                    .inspectorColumnWidth(min: 330, ideal: 390, max: 560)
-            }
             .focusable()
             .focused($canvasFocus)
             .focusEffectDisabled()

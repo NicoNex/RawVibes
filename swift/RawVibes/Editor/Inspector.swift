@@ -86,7 +86,8 @@ struct Scopes: View {
                     .buttonStyle(.borderless)
             }
             ZStack {
-                Color.black.opacity(0.35)
+                // Opaque: the tools scroll under it.
+                Color(white: 0.09)
                 FrameImage(frame: engine.frame(["hist", "wave", "vec"][kind]), contentMode: kind == 2 ? .fit : .fill)
                 if kind == 2 && engine.s["skin"].bool {
                     // The skin tone line: 123° from +Cb, between red and yellow.

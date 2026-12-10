@@ -3,6 +3,7 @@ import SwiftUI
 /// The photos being edited together (`Filmstrip.qml`): tap one to edit it; the filter shows only some.
 struct Filmstrip: View {
     @Environment(Engine.self) private var engine
+    @Environment(\.trailingInset) private var inset
 
     var body: some View {
         let shown = engine.rollShown
@@ -51,7 +52,8 @@ struct Filmstrip: View {
                 .onChange(of: active) { if let active { withAnimation(.smooth) { proxy.scrollTo(active, anchor: .center) } } }
             }
         }
-        .padding(.horizontal, 12)
+        .padding(.leading, 12)
+        .padding(.trailing, 12 + inset)
         .frame(height: 100)
         .background(.bar)
     }
@@ -94,6 +96,7 @@ struct RollCard: View {
 /// Every filmstrip photo at once, each through its own grade (`RollGrid.qml`): pick one to edit it.
 struct RollGrid: View {
     @Environment(Engine.self) private var engine
+    @Environment(\.trailingInset) private var inset
 
     var body: some View {
         ScrollView {
@@ -110,6 +113,7 @@ struct RollGrid: View {
                 }
             }
             .padding(16)
+            .padding(.trailing, inset)
         }
     }
 }

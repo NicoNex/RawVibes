@@ -33,8 +33,8 @@ struct EditorView: View {
                 }
             }
             .animation(.snappy, value: showStrip)
-            // Room for the floating tools, which sit over the window beside the photo.
-            .padding(.trailing, inspector ? Self.panel + 2 * Self.gap : 0)
+            // The floating tools sit over the photo's background; what is under them moves aside.
+            .environment(\.trailingInset, inspector ? Self.panel + 2 * Self.gap : 0)
             .overlay(alignment: .trailing) {
                 if inspector {
                     Inspector()
@@ -196,6 +196,7 @@ private struct Marks: View {
 /// Under the photo: its stars and colour label, then the zoom; out of the photo's way.
 private struct StatusBar: View {
     @Environment(Engine.self) private var engine
+    @Environment(\.trailingInset) private var inset
 
     var body: some View {
         HStack {
@@ -203,9 +204,15 @@ private struct StatusBar: View {
             Spacer()
             if engine.s["canvas"].string == "image" && !engine.s["chart"].bool { ZoomBar() }
         }
-        .padding(.horizontal, 14)
+        .padding(.leading, 14)
+        .padding(.trailing, 14 + inset)
         .frame(height: 38)
         .background(.bar)
         .overlay(alignment: .top) { Divider() }
     }
+}
+
+extension EnvironmentValues {
+    /// How much of the editor's right side the floating tools cover.
+    @Entry var trailingInset: CGFloat = 0
 }

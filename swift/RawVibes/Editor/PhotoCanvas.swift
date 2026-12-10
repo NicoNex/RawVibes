@@ -19,11 +19,12 @@ struct PhotoCanvas: View {
     @State private var level: (CGPoint, CGPoint)?
     @State private var lastTap: (Date, CGPoint)?
 
+    @Environment(\.trailingInset) private var inset
     private var s: Doc { engine.s }
 
     var body: some View {
         GeometryReader { g in
-            let area = CGRect(x: margin, y: margin, width: max(1, g.size.width - 2 * margin), height: max(1, g.size.height - 2 * margin))
+            let area = CGRect(x: margin, y: margin, width: max(1, g.size.width - 2 * margin - inset), height: max(1, g.size.height - 2 * margin))
             let photo = engine.frame("photo")
             let shown = Self.fit(photo.image, in: area)
             ZStack {

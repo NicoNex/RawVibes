@@ -43,6 +43,8 @@ struct Inspector: View {
                     }
                     .padding(14)
                 }
+                // One scroll per tab and photo: a tab opens at its top, not where the last one was left.
+                .id("\(tab)/\(engine.s["title"].string ?? "")")
                 .scrollDismissesKeyboard(.interactively)
             }
         }
@@ -56,8 +58,8 @@ struct Scopes: View {
     @Binding var pinned: Bool
     @AppStorage("scopesKind") private var kind = 0
     @AppStorage("scopesHeight") private var height = 110.0
-    /// The height when the grip was taken: the drag's translation is from there.
-    @State private var gripFrom: Double?
+    /// The height while the grip is held: saved once, when let go.
+    @State private var dragged: Double?
 
     var body: some View {
         VStack(spacing: 6) {
@@ -89,18 +91,18 @@ struct Scopes: View {
                     }
                 }
             }
-            .frame(height: height)
+            .frame(height: dragged ?? height)
             .clipShape(.rect(cornerRadius: 12))
             // A grip to set the height.
             Capsule().fill(.tertiary).frame(width: 36, height: 4).frame(maxWidth: .infinity, minHeight: 14)
                 .contentShape(.rect)
-                .gesture(DragGesture()
-                    .onChanged { v in
-                        let from = gripFrom ?? height
-                        gripFrom = from
-                        height = min(320, max(50, from + v.translation.height))
-                    }
-                    .onEnded { _ in gripFrom = nil })
+                // In the window's space: the grip moves with the height, so its own space would shake.
+                .gesture(DragGesture(coordinateSpace: .global)
+                    .onChanged { v in dragged = min(320, max(50, height + v.translation.height)) }
+                    .onEnded { _ in
+                        if let dragged { height = dragged }
+                        dragged = nil
+                    })
                 .accessibilityHidden(true)
         }
     }

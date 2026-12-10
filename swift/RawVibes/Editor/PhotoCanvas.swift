@@ -70,6 +70,10 @@ struct PhotoCanvas: View {
         }
         #endif
         .clipped()
+        #if os(iOS)
+        // Under the bar at the top too: iPadOS's toolbar is glass over the content, not a band of its own.
+        .background(background.ignoresSafeArea())
+        #endif
     }
 
     private var background: Color {
@@ -207,7 +211,8 @@ struct PhotoCanvas: View {
                 guard r > 0, abs(r - 1) > 0.001 else { return }
                 var a = px(v.startLocation)
                 a["cmd"] = "scroll"
-                a["dy"] = 2 * log2(r)
+                // The editor's scale is photo pixels per screen pixel: spreading the fingers makes it smaller.
+                a["dy"] = -2 * log2(r)
                 engine.cmd("zoom", a)
             }
             .onEnded { _ in
@@ -450,7 +455,7 @@ private struct ScrollCatcher: NSViewRepresentable {
             if e.hasPreciseScrollingDeltas {
                 Engine.shared.cmd("zoom", ["cmd": "pan", "dx": e.scrollingDeltaX * scale, "dy": e.scrollingDeltaY * scale, "button": 2])
             } else if e.deltaY != 0 {
-                Engine.shared.cmd("zoom", ["cmd": "scroll", "dy": e.deltaY, "x": (p.x - area.minX) * scale, "y": (p.y - area.minY) * scale])
+                Engine.shared.cmd("zoom", ["cmd": "scroll", "dy": -e.deltaY, "x": (p.x - area.minX) * scale, "y": (p.y - area.minY) * scale])
             }
         }
     }

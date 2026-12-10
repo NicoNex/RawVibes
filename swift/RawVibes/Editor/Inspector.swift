@@ -5,6 +5,7 @@ import SwiftUI
 struct Inspector: View {
     @Environment(Engine.self) private var engine
     @AppStorage("scopesPinned") private var pinned = true
+    @State private var headerHeight: CGFloat = 0
 
     private static let tabs: [(key: String, name: String, icon: String)] = [
         ("photo", "Photo", "camera.aperture"), ("grade", "Grade", "paintpalette"), ("masks", "Masks", "circle.dashed.rectangle"),
@@ -14,52 +15,56 @@ struct Inspector: View {
     var body: some View {
         let tab = engine.s["tab"].string ?? "photo"
         let browsing = engine.s["browsing"].bool && tab == "grade"
+        let header = pinned && tab != "lab"
         let bar = TabBar(tabs: Self.tabs, current: tab) { engine.cmd("tab", ["tab": $0]) }
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
-        Group {
+        VStack(spacing: 0) {
             if browsing {
-                VStack(spacing: 0) {
-                    bar
-                    LutBrowser().padding(14)
-                }
+                bar
+                LutBrowser().padding(14)
             } else {
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 10) {
-                        if !pinned && tab != "lab" { Scopes(pinned: $pinned) }
-                        switch tab {
-                        case "grade": GradePage()
-                        case "masks": MasksPage()
-                        case "meta": MetaPage()
-                        case "lab": LabPage()
-                        default: PhotoPage()
+                ZStack(alignment: .top) {
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: 10) {
+                            if !pinned && tab != "lab" { Scopes(pinned: $pinned) }
+                            switch tab {
+                            case "grade": GradePage()
+                            case "masks": MasksPage()
+                            case "meta": MetaPage()
+                            case "lab": LabPage()
+                            default: PhotoPage()
+                            }
+                            if tab == "photo" || tab == "grade" {
+                                Button(tr("Reset all"), role: .destructive) { engine.cmd("resetAll") }
+                                    .buttonStyle(.borderless)
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 14)
+                            }
                         }
-                        if tab == "photo" || tab == "grade" {
-                            Button(tr("Reset all"), role: .destructive) { engine.cmd("resetAll") }
-                                .buttonStyle(.borderless)
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 14)
-                        }
+                        .padding(14)
                     }
-                    .padding(14)
-                }
-                // The tabs and the pinned scopes over the top of the scroll: the tools pass under them, grip and all.
-                .safeAreaInset(edge: .top, spacing: 0) {
+                    // One scroll per tab, photo and pin: each opens at its top.
+                    .id("\(tab)/\(engine.s["title"].string ?? "")/\(pinned)")
+                    .scrollDismissesKeyboard(.interactively)
+                    // No animation on a tab change: the pages swap at once.
+                    .transaction(value: tab) { $0.animation = nil }
+                    // The tools pass under the tabs (and the pinned scopes). An empty bar their height has the system back
+                    // them all with one hard edge effect; they lie over it, as on the Mac a bar's own controls took no clicks.
+                    .safeAreaBar(edge: .top, spacing: 0) {
+                        Color.black.opacity(0.001).frame(height: headerHeight)
+                    }
+                    .scrollEdgeEffectStyle(.hard, for: .top)
+                    // Beside the scroll, not its overlay: an overlay went with the scroll's id, and the tabs, remade on
+                    // every change, lost their drop's slide.
                     VStack(spacing: 0) {
                         bar
-                        if pinned && tab != "lab" {
-                            Scopes(pinned: $pinned).padding(.horizontal, 14).padding(.top, 8)
-                        }
+                        if header { Scopes(pinned: $pinned).padding(.horizontal, 14) }
                     }
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { headerHeight = $0 }
                 }
-                .scrollEdgeEffectStyle(.soft, for: .top)
-                // One scroll per tab and photo: a tab opens at its top, not where the last one was left.
-                .id("\(tab)/\(engine.s["title"].string ?? "")")
-                .scrollDismissesKeyboard(.interactively)
             }
         }
-        // No animation on a tab change: the pages swap at once, only the tab bar's pill slides.
-        .transaction(value: tab) { $0.animation = nil }
     }
 }
 
@@ -76,20 +81,13 @@ struct Scopes: View {
         VStack(spacing: 6) {
             HStack {
                 Segments(names: [tr("Histogram"), tr("Waveform"), tr("Vectorscope")], index: kind) { kind = $0 }
-                    // Nearly opaque: the tools scroll under it.
-                    .background(.thickMaterial, in: .rect(cornerRadius: 9))
-                if kind == 2 {
-                    Button(tr("Skin tone line"), systemImage: "person.crop.circle") { engine.cmd("skin", ["on": !engine.s["skin"].bool]) }
-                        .labelStyle(.iconOnly)
-                        .symbolVariant(engine.s["skin"].bool ? .fill : .none)
-                        .buttonStyle(.borderless)
-                }
                 Button(tr("Keep scopes in view while scrolling"), systemImage: pinned ? "pin.fill" : "pin") { pinned.toggle() }
                     .labelStyle(.iconOnly)
                     .buttonStyle(.borderless)
+                    .frame(width: hitSide(28), height: hitSide(28))
+                    .contentShape(.rect)
             }
             ZStack {
-                // Opaque: the tools scroll under it.
                 Color(white: 0.09)
                 FrameImage(frame: engine.frame(["hist", "wave", "vec"][kind]), contentMode: kind == 2 ? .fit : .fill)
                 if kind == 2 && engine.s["skin"].bool {
@@ -107,6 +105,21 @@ struct Scopes: View {
             }
             .frame(height: dragged ?? height)
             .clipShape(.rect(cornerRadius: 12))
+            // Only shown: filled, the scope's image overflows its frame, and took the clicks meant for the selector and pin above.
+            .allowsHitTesting(false)
+            // The vectorscope's skin tone line, in its corner: beside the selector it made the row too wide.
+            .overlay(alignment: .topTrailing) {
+                if kind == 2 {
+                    Button(tr("Skin tone line"), systemImage: "person.crop.circle") { engine.cmd("skin", ["on": !engine.s["skin"].bool]) }
+                        .labelStyle(.iconOnly)
+                        .symbolVariant(engine.s["skin"].bool ? .fill : .none)
+                        .buttonStyle(.borderless)
+                        .foregroundStyle(.white.opacity(0.85))
+                        .frame(width: hitSide(28), height: hitSide(28))
+                        .contentShape(.rect)
+                        .padding(2)
+                }
+            }
             // A grip to set the height.
             Capsule().fill(.tertiary).frame(width: 36, height: 4).frame(maxWidth: .infinity, minHeight: 14)
                 .contentShape(.rect)
@@ -122,12 +135,13 @@ struct Scopes: View {
     }
 }
 
-/// The inspector's tabs: an icon over its name, the current one lit by a pill that slides to the next.
+/// The inspector's tabs: an icon over its name, the current one lit by a drop of tinted glass that
+/// travels to the next.
 private struct TabBar: View {
     let tabs: [(key: String, name: String, icon: String)]
     let current: String
     let pick: (String) -> Void
-    @Namespace private var pill
+    @Environment(\.accessibilityReduceMotion) private var still
 
     var body: some View {
         HStack(spacing: 2) {
@@ -141,14 +155,8 @@ private struct TabBar: View {
                             .frame(height: 22)
                         Text(tr(t.name)).font(.caption2.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
                     }
-                    // Plain colours, not the vibrant .secondary: on glass that turned the names dark.
-                    .foregroundStyle(on ? Color.white : Color.primary.opacity(0.7))
+                    .foregroundStyle(on ? AnyShapeStyle(.white) : AnyShapeStyle(.secondary))
                     .frame(maxWidth: .infinity, minHeight: 48)
-                    .background {
-                        if on {
-                            Capsule().fill(Color.accentColor.gradient).matchedGeometryEffect(id: "pill", in: pill)
-                        }
-                    }
                     .contentShape(.capsule)
                 }
                 .buttonStyle(.plain)
@@ -156,9 +164,21 @@ private struct TabBar: View {
                 .accessibilityAddTraits(on ? .isSelected : [])
             }
         }
+        // Plain fills, not glass: the bar sits on the panel's glass, and glass cannot sample glass.
         .padding(4)
-        .glassEffect(.regular, in: .capsule)
-        .animation(.snappy(duration: 0.3), value: current)
+        .background {
+            GeometryReader { g in
+                let i = CGFloat(tabs.firstIndex { $0.key == current } ?? 0)
+                let w = (g.size.width - 8 - 2 * CGFloat(tabs.count - 1)) / CGFloat(max(1, tabs.count))
+                ZStack(alignment: .topLeading) {
+                    Capsule().fill(.fill.tertiary)
+                    Capsule().fill(.tint)
+                        .frame(width: w, height: g.size.height - 8)
+                        .offset(x: 4 + i * (w + 2), y: 4)
+                }
+            }
+        }
+        .animation(still ? nil : .bouncy(duration: 0.4), value: current)
     }
 }
 
@@ -180,9 +200,6 @@ struct PhotoPage: View {
         }
         let d = { (label: String, key: String) in detail(label, key, nil, nil, 0) }
         let d0 = { (label: String, key: String) in detail(label, key, 0, nil, 0) }
-        let param = { (label: String, key: String, from: Double) in
-            ValueSlider(label: label, value: s["params"][key].double ?? 0, range: from...100) { engine.cmd("set", ["key": key, "v": $0]) }
-        }
 
         ToolSection(tr("Input profile")) {
             ChoiceMenu(title: tr("Input profile"), names: engine.c["profileNames"].strings, index: s["profileIndex"].int ?? 0) {
@@ -197,7 +214,8 @@ struct PhotoPage: View {
             ValueSlider(label: tr("Headroom"), value: s["headroom"].double ?? 2, range: 1...3, neutral: 2, decimals: 1) { engine.cmd("headroom", ["v": $0]) }
             Caption(tr("Stops above SDR white the highlights of a RAW or log photo reach in the HDR exports (JPEG HDR, JPEG XL, AVIF, PNG HDR). The SDR photo, the grade and the LUT stay as they are."))
         }
-        PhaseLabel(text: tr("Not in the exported LUT"))
+        // As the Grade tab's note on top: one heading per step, the LUT note in small print over them.
+        Caption(tr("Not in the exported LUT")).padding(.leading, 4).padding(.top, 10)
         PhaseLabel(text: tr("Light and colour"))
         ToolSection(tr("White balance"), eye: "d:WhiteBalance", available: raw) {
             HStack {
@@ -258,14 +276,14 @@ struct PhotoPage: View {
             }
             HStack(alignment: .bottom) {
                 ValueSlider(label: tr("Straighten"), value: s["crop"]["angle"].double ?? 0, range: -45...45, decimals: 1, unit: "°") { engine.cmd("cropAngle", ["v": $0]) }
-                Button(tr("Straighten along a line: drag over a horizon or an edge"), systemImage: "level") { engine.cmd("level", ["on": !s["crop"]["levelling"].bool]) }
+                Button(tr("Straighten along a line: drag over a horizon or an edge"), systemImage: "line.diagonal") { engine.cmd("level", ["on": !s["crop"]["levelling"].bool]) }
                     .labelStyle(.iconOnly).buttonStyle(.bordered)
                     .tint(s["crop"]["levelling"].bool ? .accentColor : nil)
             }
             HStack {
                 let editing = s["crop"]["editing"].bool
                 Button(editing ? tr("Done") : tr("Edit crop"), systemImage: "crop") { engine.cmd("cropEdit", ["on": !editing]) }
-                    .buttonStyle(editing ? AnyButtonStyle(.glassProminent) : AnyButtonStyle(.glass))
+                    .buttonStyle(editing ? AnyButtonStyle(.borderedProminent) : AnyButtonStyle(.bordered))
                     .frame(maxWidth: .infinity)
                 Button(tr("Reset")) { engine.cmd("cropReset") }.buttonStyle(.borderless)
             }
@@ -299,19 +317,19 @@ struct PhotoPage: View {
         }
         PhaseLabel(text: tr("Effects"))
         ToolSection(tr("Vignette"), eye: "g:Vignette", open: false) {
-            param(tr("Amount"), "vignette", -100)
-            param(tr("Midpoint"), "vignette_mid", -100)
-            param(tr("Roundness"), "vignette_round", -100)
-            param(tr("Feather"), "vignette_feather", -100)
+            ParamSlider(tr("Amount"), "vignette")
+            ParamSlider(tr("Midpoint"), "vignette_mid")
+            ParamSlider(tr("Roundness"), "vignette_round")
+            ParamSlider(tr("Feather"), "vignette_feather")
         }
         ToolSection(tr("Film grain"), eye: "g:Grain", open: false) {
             ChoiceMenu(title: tr("Film"), names: engine.c["films"].strings, index: s["film"].int ?? 0) { engine.cmd("film", ["i": $0]) }
-            param(tr("Amount"), "grain", 0)
-            param(tr("Size"), "grain_size", -100)
-            param(tr("Roughness"), "grain_roughness", -100)
-            param(tr("Colour"), "grain_color", 0)
-            param(tr("In the shadows"), "grain_shadows", -100)
-            param(tr("In the highlights"), "grain_highlights", -100)
+            ParamSlider(tr("Amount"), "grain", range: 0...100)
+            ParamSlider(tr("Size"), "grain_size")
+            ParamSlider(tr("Roughness"), "grain_roughness")
+            ParamSlider(tr("Colour"), "grain_color", range: 0...100)
+            ParamSlider(tr("In the shadows"), "grain_shadows")
+            ParamSlider(tr("In the highlights"), "grain_highlights")
         }
     }
 }
@@ -369,7 +387,7 @@ struct LensProfile: View {
     }
 }
 
-/// A button style chosen at run time (prominent while a mode is on).
+/// A button style chosen at run time (prominent while a mode is on): `.tint` alone leaves `.bordered` looking the same.
 struct AnyButtonStyle: PrimitiveButtonStyle {
     private let make: (Configuration) -> AnyView
     init<S: PrimitiveButtonStyle>(_ style: S) { make = { c in AnyView(Button(role: c.role, action: c.trigger) { c.label }.buttonStyle(style)) } }

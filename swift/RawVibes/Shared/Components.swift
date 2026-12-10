@@ -16,6 +16,15 @@ struct FrameImage: View {
     }
 }
 
+/// A control's least side: `pointer` on the Mac, a fingertip (44) on iPad.
+func hitSide(_ pointer: CGFloat) -> CGFloat {
+    #if os(iOS)
+    max(pointer, 44)
+    #else
+    pointer
+    #endif
+}
+
 /// Five stars; tapping the lit last one clears them (the editor's `toggle`).
 struct Stars: View {
     let rating: Int
@@ -34,7 +43,7 @@ struct Stars: View {
                         .font(.system(size: size))
                         .foregroundStyle(n <= rating ? AnyShapeStyle(.yellow) : AnyShapeStyle(.secondary))
                         .contentTransition(.symbolEffect(.replace))
-                        .frame(minWidth: hit, minHeight: hit + 6)
+                        .frame(minWidth: hit, minHeight: max(hit, min(hit + 6, 34)))
                         .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
@@ -48,13 +57,12 @@ struct Stars: View {
 /// The selection tick of a photo: a circle, filled when picked.
 struct PickCircle: View {
     let picked: Bool
-    var size: CGFloat = 26
     let toggle: () -> Void
 
     var body: some View {
         Button(action: toggle) {
             Image(systemName: picked ? "checkmark.circle.fill" : "circle")
-                .font(.system(size: size, weight: .medium))
+                .font(.system(size: 26, weight: .medium))
                 .symbolRenderingMode(.palette)
                 .foregroundStyle(picked ? .white : .white.opacity(0.9), picked ? Color.accentColor : .black.opacity(0.25))
                 .shadow(color: .black.opacity(0.35), radius: 3, y: 1)
@@ -71,6 +79,7 @@ struct PickCircle: View {
 /// The editor's messages, at the bottom: glass capsules that go by themselves.
 struct ToastStack: View {
     @Environment(Engine.self) private var engine
+    @Environment(\.accessibilityReduceMotion) private var still
 
     var body: some View {
         GlassEffectContainer(spacing: 8) {
@@ -87,7 +96,9 @@ struct ToastStack: View {
                     .padding(.vertical, 10)
                     .glassEffect(.regular, in: .capsule)
                     .onTapGesture { engine.dismiss(t) }
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    // Glass materializes rather than fades.
+                    .glassEffectTransition(.materialize)
+                    .transition(still ? .identity : .move(edge: .bottom))
                 }
             }
         }

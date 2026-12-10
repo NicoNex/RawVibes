@@ -7,6 +7,15 @@ nonisolated extension Color {
         self.init(red: Double(v >> 16 & 0xff) / 255, green: Double(v >> 8 & 0xff) / 255, blue: Double(v & 0xff) / 255)
     }
 
+    /// The preview's background (Preferences): behind the photo, and the bars under it.
+    static func preview(_ name: String?) -> Color {
+        switch name {
+        case "black": .black
+        case "white": .white
+        default: Color(white: 0.11)
+        }
+    }
+
     static let temperatureTrack = ["#4f86e8", "#e8e8e8", "#f2b84b"].map(Color.init(hex:))
     static let tintTrack = ["#4cbf5a", "#e8e8e8", "#d85bd0"].map(Color.init(hex:))
 }
@@ -60,7 +69,7 @@ struct ValueSlider: View {
                     // A small arrow in a target a pointer or a finger can hit.
                     Image(systemName: "arrow.uturn.backward")
                         .font(.caption)
-                        .frame(width: 24, height: 24)
+                        .frame(width: hitSide(24), height: 24)
                         .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
@@ -310,3 +319,17 @@ struct SidewaysPan: UIGestureRecognizerRepresentable {
     }
 }
 #endif
+
+/// Two quick, still taps in one place, read off a drag that starts at the touch: on iPadOS a double-tap
+/// gesture beside such a drag never fires.
+struct DoubleTap {
+    private var last: (time: Date, at: CGPoint)?
+
+    /// Whether the drag `v`, just ended, completes a double tap.
+    mutating func ended(_ v: DragGesture.Value) -> Bool {
+        let still = hypot(v.translation.width, v.translation.height) < 6
+        let near = last.map { v.time.timeIntervalSince($0.time) < 0.35 && hypot($0.at.x - v.location.x, $0.at.y - v.location.y) < 24 } ?? false
+        last = still && !near ? (v.time, v.location) : nil
+        return still && near
+    }
+}

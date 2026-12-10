@@ -24,15 +24,17 @@ struct PhotoCanvas: View {
 
     var body: some View {
         GeometryReader { g in
+            // The editor fits, zooms and pans in the area clear of the floating tools; zoomed in, it
+            // draws the photo on under them too (`photoPast`, the share of its width there).
             let area = CGRect(x: margin, y: margin, width: max(1, g.size.width - 2 * margin - inset), height: max(1, g.size.height - 2 * margin))
             let photo = engine.frame("photo")
-            let shown = Self.fit(photo.image, in: area)
+            let shown = Self.fit(photo.image, in: area, past: s["photoPast"].double ?? 0)
             ZStack {
                 background
                 if s["canvas"].string == "image" {
                     FrameImage(frame: photo)
-                        .frame(width: area.width, height: area.height)
-                        .position(x: area.midX, y: area.midY)
+                        .frame(width: shown.width, height: shown.height)
+                        .position(x: shown.midX, y: shown.midY)
                     if showsHdr, let hdr = engine.frame("hdr").image {
                         HdrLayer(image: hdr)
                             .allowsHitTesting(false)
@@ -77,25 +79,21 @@ struct PhotoCanvas: View {
         #endif
     }
 
-    private var background: Color {
-        switch s["prefs"]["background"].string {
-        case "black": .black
-        case "white": .white
-        default: Color(white: 0.11)
-        }
-    }
+    private var background: Color { Color.preview(s["prefs"]["background"].string) }
 
     /// The HDR rendition over the SDR photo: only while nothing else is drawn on it.
     private var showsHdr: Bool {
         s["hdrPreview"].bool && !s["crop"]["editing"].bool && !s["compare"].bool && s["tab"].string != "masks"
     }
 
-    /// Where an image of `image`'s aspect is drawn, fitted in `area`.
-    static func fit(_ image: CGImage?, in area: CGRect) -> CGRect {
-        guard let image, image.width > 0, image.height > 0 else { return area }
-        let f = min(area.width / CGFloat(image.width), area.height / CGFloat(image.height))
-        let (w, h) = (CGFloat(image.width) * f, CGFloat(image.height) * f)
-        return CGRect(x: area.midX - w / 2, y: area.midY - h / 2, width: w, height: h)
+    /// Where an image of `image`'s aspect is drawn, fitted in `area`; or, when the share `past` of
+    /// its width runs on past the area's right edge, with the rest filling the area's width.
+    static func fit(_ image: CGImage?, in area: CGRect, past: Double = 0) -> CGRect {
+        guard let image, image.width > 0, image.height > 0, past < 1 else { return area }
+        let (iw, ih) = (CGFloat(image.width), CGFloat(image.height))
+        let f = past > 0 ? area.width / (1 - past) / iw : min(area.width / iw, area.height / ih)
+        let (w, h) = (iw * f, ih * f)
+        return CGRect(x: past > 0 ? area.minX : area.midX - w / 2, y: area.midY - h / 2, width: w, height: h)
     }
 
     /// A point of the view in the picture area's device pixels.
@@ -104,7 +102,9 @@ struct PhotoCanvas: View {
     }
 
     private func report(_ size: CGSize) {
-        engine.cmd("canvasSize", ["w": max(1, size.width * scale), "h": max(1, size.height * scale)])
+        // Room past the right edge only where the tools float: elsewhere the margin stays even.
+        let past = inset > 0 ? (inset + margin) * scale : 0
+        engine.cmd("canvasSize", ["w": max(1, size.width * scale), "h": max(1, size.height * scale), "past": past])
     }
 
     /// Whether this screen shows HDR (EDR): the editor then renders an extended-range frame, SDR white at 1.
@@ -138,14 +138,14 @@ struct PhotoCanvas: View {
                 case .level:
                     level = (v.startLocation, p)
                 case .split:
-                    engine.cmd("split", ["x": min(1, max(0, (p.x - shown.minX) / shown.width))])
+                    split(at: p, shown)
                 case .mask:
                     pointer = p
                     var a = px(p)
                     a["snap"] = Self.held("shift")
                     engine.cmd("maskMove", a)
                     // As the Qt canvas: a pan too, which the editor drops while a shape is being dragged.
-                    engine.cmd("zoom", ["cmd": "pan", "dx": (p.x - last.x) * scale, "dy": (p.y - last.y) * scale, "button": 1])
+                    fallthrough
                 case .pan, nil:
                     engine.cmd("zoom", ["cmd": "pan", "dx": (p.x - last.x) * scale, "dy": (p.y - last.y) * scale, "button": 1])
                 }
@@ -184,7 +184,7 @@ struct PhotoCanvas: View {
             engine.cmd("maskPress", a)
         } else if s["compare"].bool {
             mode = .split
-            engine.cmd("split", ["x": min(1, max(0, (p.x - shown.minX) / shown.width))])
+            split(at: p, shown)
         } else {
             mode = .pan
         }
@@ -222,11 +222,17 @@ struct PhotoCanvas: View {
             }
     }
 
+    /// The before/after line to `p`.
+    private func split(at p: CGPoint, _ shown: CGRect) {
+        engine.cmd("split", ["x": min(1, max(0, (p.x - shown.minX) / shown.width))])
+    }
+
     private func hover(_ phase: HoverPhase) {
         switch phase {
         case .active(let p):
+            guard tools else { return }
             pointer = p
-            guard tools, mode == nil else { return }
+            guard mode == nil else { return }
             var a = px(p)
             a["tol"] = 12 * scale
             engine.cmd("maskHover", a)
@@ -276,6 +282,10 @@ private struct Overlay: View {
             #endif
             if !masks.isNull, show { drawMasks(ctx) }
         }
+        #if os(iOS)
+        // Redrawn on every touch move, iPadOS shows the canvas blank for a frame now and then: one flattened layer does not.
+        .drawingGroup()
+        #endif
         .allowsHitTesting(false)
     }
 
@@ -376,7 +386,7 @@ private struct EmptyCanvas: View {
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: 460)
                 Button(tr("Open Photo…"), systemImage: "folder") { engine.cmd("open") }
-                    .buttonStyle(.glassProminent)
+                    .buttonStyle(.borderedProminent)
                     .controlSize(.large)
             }
             .padding(30)
@@ -408,7 +418,7 @@ struct ZoomBar: View {
         Button(title, systemImage: icon) { engine.cmd("zoom", ["cmd": cmd]) }
             .labelStyle(.iconOnly)
             .buttonStyle(.borderless)
-            .frame(width: 30, height: 28)
+            .frame(width: hitSide(30), height: hitSide(28))
     }
 }
 

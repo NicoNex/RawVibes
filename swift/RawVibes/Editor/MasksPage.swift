@@ -182,7 +182,7 @@ private struct AiStatus: View {
             }
             if ai["missing"].bool {
                 Button(tr("Download")) { engine.cmd("maskModel", ["get": true]) }
-                    .buttonStyle(.glassProminent)
+                    .buttonStyle(.borderedProminent)
                     .frame(maxWidth: .infinity)
             }
         }
@@ -266,7 +266,7 @@ private struct MaskShapes: View {
             }
             if f["kind"].string == "Color" {
                 Button(tr("Pick another colour"), systemImage: "eyedropper") { edit(["Arm": ["Color", "Replace"]]) }
-                    .buttonStyle(f["armedPick"].bool ? AnyButtonStyle(.glassProminent) : AnyButtonStyle(.glass))
+                    .buttonStyle(f["armedPick"].bool ? AnyButtonStyle(.borderedProminent) : AnyButtonStyle(.bordered))
                     .frame(maxWidth: .infinity)
             }
             if f["kind"].string == "Brush" {

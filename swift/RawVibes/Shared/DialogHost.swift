@@ -115,9 +115,9 @@ private struct ShareFile: View {
             Text(url.lastPathComponent).font(.headline).lineLimit(2).multilineTextAlignment(.center)
             Text(tr("Saved in RawVibes › Exports, in the Files app.")).font(.callout).foregroundStyle(.secondary)
             HStack {
-                Button(tr("Done")) { dismiss() }.buttonStyle(.glass)
+                Button(tr("Done")) { dismiss() }.buttonStyle(.bordered)
                 ShareLink(item: url) { Label(tr("Share"), systemImage: "square.and.arrow.up") }
-                    .buttonStyle(.glassProminent)
+                    .buttonStyle(.borderedProminent)
             }
         }
         .padding(28)

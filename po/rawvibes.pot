@@ -1700,6 +1700,9 @@ msgstr ""
 msgid "Show panel"
 msgstr ""
 
+msgid "Hide panel"
+msgstr ""
+
 #: gtk/src/main.rs:4456 qt/qml/Main.qml:352
 msgid ""
 "RAW development, colour grading and 3D .cube LUT creation, GPU accelerated "
@@ -2804,4 +2807,22 @@ msgstr ""
 
 #: qt/qml/WindowButtons.qml:14
 msgid "Maximize"
+msgstr ""
+
+msgid "Done"
+msgstr ""
+
+msgid "Appearance"
+msgstr ""
+
+msgid "System"
+msgstr ""
+
+msgid "Light"
+msgstr ""
+
+msgid "Dark"
+msgstr ""
+
+msgid "Theme"
 msgstr ""

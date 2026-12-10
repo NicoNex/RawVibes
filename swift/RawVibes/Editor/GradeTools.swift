@@ -90,7 +90,7 @@ struct GradeTools: View {
 }
 
 /// A grade parameter's slider (`set`): it reads its own value, so a tick redraws the sliders, not the whole page.
-private struct ParamSlider: View {
+struct ParamSlider: View {
     @Environment(Engine.self) private var engine
     let label: String
     let key: String
@@ -155,6 +155,7 @@ struct ColorWheel: View {
     let y: Double
     let moved: (Double, Double) -> Void
     @State private var dragging: CGPoint?
+    @State private var tap = DoubleTap()
 
     var body: some View {
         GeometryReader { g in
@@ -187,9 +188,11 @@ struct ColorWheel: View {
                         dragging = p
                         moved(p.x, p.y)
                     }
-                    .onEnded { _ in dragging = nil }
+                    .onEnded { v in
+                        dragging = nil
+                        if tap.ended(v) { moved(0, 0) }
+                    }
             )
-            .simultaneousGesture(TapGesture(count: 2).onEnded { moved(0, 0) })
         }
         .aspectRatio(1, contentMode: .fit)
         .accessibilityLabel(name)
@@ -197,7 +200,7 @@ struct ColorWheel: View {
     }
 }
 
-/// Curves of channels `first`...`last` (`CurveEditor.qml`): tap to add a point, drag it, double tap to remove
+/// Curves of channels `first`...`last` (`CurveEditor.qml`): tap the curve to add a point, drag it, double tap to remove
 /// it. Endpoints only move up and down; on the periodic hue curves both ends move together.
 struct CurveEditor: View {
     @Environment(Engine.self) private var engine
@@ -210,6 +213,7 @@ struct CurveEditor: View {
     @State private var pts: [[Double]]?
     @State private var dragged: Int?
     @State private var origin = CGPoint.zero
+    @State private var tap = DoubleTap()
 
     private let pad: CGFloat = 10
     private static let rgb = ["#ebebeb", "#f0544f", "#5cd16b", "#5c8ffa"].map(Color.init(hex:))
@@ -237,16 +241,17 @@ struct CurveEditor: View {
                 // Read here, not in the Canvas closure, where observation does not see them.
                 let (curves, samples, strip) = (engine.s["curves"], engine.s["samples"], engine.hueStrip)
                 Canvas { ctx, _ in draw(ctx, curves, samples, strip, sx: sx, sy: sy, iw: iw, ih: ih) }
-                    .contentShape(.rect)
+                    // Only the curve and its points take a touch: elsewhere a finger scrolls the panel.
+                    .contentShape(reach(curves, samples, sx: sx, sy: sy))
                     .gesture(
                         DragGesture(minimumDistance: 0)
                             .onChanged { v in drag(v, curves, sx: sx, sy: sy, iw: iw, ih: ih) }
-                            .onEnded { _ in
+                            .onEnded { v in
                                 dragged = nil
                                 pts = nil
+                                if tap.ended(v) { remove(at: v.location, curves, sx: sx, sy: sy) }
                             }
                     )
-                    .simultaneousGesture(SpatialTapGesture(count: 2).onEnded { v in remove(at: v.location, curves, sx: sx, sy: sy) })
             }
             .frame(height: 240)
             .background(Color.black.opacity(0.3), in: .rect(cornerRadius: 12))
@@ -275,14 +280,7 @@ struct CurveEditor: View {
         for c in (first...last).filter({ $0 != ch }) + [ch] {
             let on = c == ch
             if !on && (c >= 4 || points(c, curves) == neutral(c)) { continue }
-            var line = Path()
-            if on, let pts {
-                line.addLines(pts.map { CGPoint(x: sx($0[0]), y: sy($0[1])) })
-            } else {
-                let smp = samples[c].doubles
-                line.addLines(smp.enumerated().map { CGPoint(x: sx(Double($0.offset) / Double(max(1, smp.count - 1))), y: sy($0.element)) })
-            }
-            ctx.stroke(line, with: .color(colour(c).opacity(on ? 1 : 0.35)), lineWidth: on ? 2 : 1.25)
+            ctx.stroke(line(c, samples, sx: sx, sy: sy), with: .color(colour(c).opacity(on ? 1 : 0.35)), lineWidth: on ? 2 : 1.25)
             if on {
                 for p in pts ?? points(c, curves) {
                     let r = CGRect(x: sx(p[0]) - 6, y: sy(p[1]) - 6, width: 12, height: 12)
@@ -291,6 +289,26 @@ struct CurveEditor: View {
                 }
             }
         }
+    }
+
+    /// Channel `c` as the core samples it, or the points while one is dragged.
+    private func line(_ c: Int, _ samples: JSON, sx: (Double) -> CGFloat, sy: (Double) -> CGFloat) -> Path {
+        var line = Path()
+        if c == ch, let pts {
+            line.addLines(pts.map { CGPoint(x: sx($0[0]), y: sy($0[1])) })
+        } else {
+            let smp = samples[c].doubles
+            line.addLines(smp.enumerated().map { CGPoint(x: sx(Double($0.offset) / Double(max(1, smp.count - 1))), y: sy($0.element)) })
+        }
+        return line
+    }
+
+    /// Where a touch grabs the active curve: a finger's width around its line and points.
+    private func reach(_ curves: JSON, _ samples: JSON, sx: (Double) -> CGFloat, sy: (Double) -> CGFloat) -> Path {
+        var dots = Path()
+        for q in pts ?? points(ch, curves) { dots.addEllipse(in: CGRect(x: sx(q[0]) - 22, y: sy(q[1]) - 22, width: 44, height: 44)) }
+        // A union: merely added, a point's circle winds against the stroke and leaves a hole where the point is.
+        return line(ch, samples, sx: sx, sy: sy).strokedPath(StrokeStyle(lineWidth: 32, lineCap: .round, lineJoin: .round)).union(dots)
     }
 
     /// The point near `p` among `from..<to`: a finger's reach.
@@ -305,7 +323,10 @@ struct CurveEditor: View {
             if let i = hit(p, v.startLocation, 0..<p.count, sx: sx, sy: sy) {
                 dragged = i
             } else {
-                let cx = min(1, max(0, (v.startLocation.x - pad) / iw)), cy = min(1, max(0, 1 - (v.startLocation.y - pad) / ih))
+                // The new point sits on the curve where it was grabbed, so the line does not jump to the finger.
+                let smp = engine.s["samples"][ch].doubles
+                let cx = min(1, max(0, (v.startLocation.x - pad) / iw))
+                let cy = smp.isEmpty ? min(1, max(0, 1 - (v.startLocation.y - pad) / ih)) : smp[Int((cx * Double(smp.count - 1)).rounded())]
                 let i = max(1, p.firstIndex { $0[0] > cx } ?? p.count - 1)
                 // A minimum gap, so neighbours never collapse onto one x.
                 guard cx - p[i - 1][0] >= 0.01, p[i][0] - cx >= 0.01 else { return }
@@ -399,10 +420,10 @@ extension Looks {
     @ViewBuilder fileprivate var addButtons: some View {
         HStack {
             Button(tr("Browse LUTs"), systemImage: "square.grid.3x3") { engine.cmd("browse", ["on": !engine.s["browsing"].bool]) }
-                .buttonStyle(.glass)
+                .buttonStyle(.bordered)
             Button(tr("Add a LUT from a file"), systemImage: "doc.badge.plus") { engine.cmd("layerAdd", ["which": "look", "kind": "file"]) }
                 .labelStyle(.iconOnly)
-                .buttonStyle(.glass)
+                .buttonStyle(.bordered)
         }
         .frame(maxWidth: .infinity)
         Caption(tr("Applied after the grade, top to bottom, and included in the exported LUT."))
@@ -509,7 +530,7 @@ struct MatchPanel: View {
         default:
             Caption(tr("Make this photo look like a reference: a film still, a photo you love. Tones and colours are matched; refine the rest with the other tools."))
             HStack {
-                Button(tr("Choose Reference…")) { engine.cmd("matchChoose") }.buttonStyle(.glass)
+                Button(tr("Choose Reference…")) { engine.cmd("matchChoose") }.buttonStyle(.bordered)
                 if s["raw"].bool {
                     Button(tr("Camera JPEG")) { engine.cmd("matchCamera") }.buttonStyle(.borderless)
                 }

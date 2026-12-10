@@ -684,6 +684,8 @@ pub enum Job {
         details: Vec<LocalDetail>,
         profile: Profile,
         view: bool,
+        /// A view's share of its width past the canvas's right edge (`Zoom::view_past`).
+        past: f32,
     },
     /// Mean camera RGB around a point of the loaded RAW (white-balance picker).
     SampleRaw {
@@ -710,8 +712,9 @@ pub enum Job {
         reference: Arc<Photo>,
         input: Grade,
     },
-    /// A zoomed view to render instead of the photo; the thumbnails keep the photo.
-    SetView(Arc<Photo>),
+    /// A zoomed view to render instead of the photo, and the share of its width past the
+    /// canvas's right edge (`Zoom::view_past`); the thumbnails keep the photo.
+    SetView(Arc<Photo>, f32),
     /// Thumbnails of the LUT files, read one at a time; `generation` lets
     /// the UI drop stale results.
     Gallery(u64, Arc<Vec<PathBuf>>),
@@ -809,6 +812,8 @@ pub enum Done {
         hdr: Option<Vec<u8>>,
         /// None while a mask covers the photo.
         scopes: Option<Scopes>,
+        /// The share of its width past the canvas's right edge (a zoomed view's, `Zoom::view_past`).
+        past: f32,
     },
     Lab {
         width: u32,
@@ -961,8 +966,9 @@ struct Worker {
     raw_small: Option<Arc<Photo>>,
     /// `raw_fit` is the photo shown, not `fit`.
     show_raw: bool,
-    /// A zoomed view, rendered instead of the whole photo while there is one.
+    /// A zoomed view, rendered instead of the whole photo while there is one, and its share past the canvas.
     view: Option<GpuPhoto>,
+    view_past: f32,
     /// The masks' own develops of the whole RAW, and of the view.
     alt_slots: [Vec<Option<GpuPhoto>>; 2],
     /// Scratch slot of the small CPU copy of the developed RAW.
@@ -1574,6 +1580,7 @@ impl Worker {
                 // Always back to the whole photo; same pixels (e.g. only the input
                 // profile changed, or a zoom-out): keep the upload.
                 self.view = None;
+                self.view_past = 0.0;
                 self.alt_slots[1].clear();
                 let same = |s: &Option<Arc<Photo>>| s.as_ref().is_some_and(|s| Arc::ptr_eq(s, &p));
                 // The thumbnails follow what is shown, the test chart included.
@@ -1590,7 +1597,7 @@ impl Worker {
                 let loaded = self.load_raw(gpu, generation, data);
                 notify(Done::RawLoaded(generation, path, loaded));
             }
-            Job::DevelopRaw { generation, region, width, height, develop, details, profile, view } => {
+            Job::DevelopRaw { generation, region, width, height, develop, details, profile, view, past } => {
                 self.detail = develop.detail;
                 self.sync_ca(gpu, develop.detail.ca_correct);
                 #[cfg(feature = "ai")]
@@ -1610,6 +1617,7 @@ impl Worker {
                     alts.clear();
                 }
                 if view {
+                    self.view_past = past;
                     return notify(Done::Developed { generation, view, profile, photo: None, cost: 0.0 });
                 }
                 // The full frame stays on the GPU: reading it back costs ~30 ms per 2048 px
@@ -1630,9 +1638,10 @@ impl Worker {
                     notify(Done::Sampled(gpu.sample(raw, at, radius, &detail)));
                 }
             }
-            Job::SetView(p) => {
+            Job::SetView(p, past) => {
                 self.alt_slots = Default::default(); // not a RAW
                 gpu.upload_into(&mut self.view, &p);
+                self.view_past = past;
             }
             Job::SetLook(stack) => {
                 // ponytail: preview composite, like the Lab; exports compose at EXPORT_LOOK.
@@ -1659,7 +1668,7 @@ impl Worker {
                     (gpu.render(ph, &grade, self.look.as_ref(), split), None)
                 };
                 let scopes = (grade.params.mask_show == 0).then(|| Scopes::compute(&rgba, ph.width, ph.height, split));
-                notify(Done::Graded { width: ph.width, height: ph.height, rgba, hdr, scopes });
+                notify(Done::Graded { width: ph.width, height: ph.height, rgba, hdr, scopes, past: self.view_past });
             }
             Job::SetRoll(photos) => {
                 let mut old = std::mem::take(&mut self.roll);
@@ -1894,6 +1903,7 @@ mod tests {
                 details: Vec::new(),
                 profile: Profile::Standard,
                 view: false,
+                past: 0.0,
             };
             worker.handle(&gpu, job, &notify);
             match done.borrow_mut().pop() {
@@ -1945,6 +1955,7 @@ mod tests {
             develop,
             profile: Profile::Standard,
             view: false,
+            past: 0.0,
         };
         worker.handle(&gpu, Job::LoadRaw(1, PathBuf::new(), photo(0.2)), &notify);
         worker.handle(&gpu, job(1), &notify);
@@ -1996,6 +2007,7 @@ mod tests {
                 details: Vec::new(),
                 profile: Profile::Standard,
                 view: false,
+                past: 0.0,
             };
             worker.handle(&gpu, job, &notify);
         };
@@ -2259,6 +2271,7 @@ mod tests {
             details: Vec::new(),
             profile: Profile::Standard,
             view,
+            past: 0.0,
         };
         worker.handle(&gpu, job(false), &notify);
         let small = done.borrow().iter().find_map(|d| match d {

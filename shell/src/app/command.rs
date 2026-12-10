@@ -251,7 +251,7 @@ pub fn command(name: &str, a: &Value) -> Option<Msg> {
         "maskRelease" => {
             Msg::MaskPointer(MaskPointer::Release { at: [f(a, "x") as f32, f(a, "y") as f32], tol: f(a, "tol") as f32 })
         }
-        "canvasSize" => Msg::CanvasSize([f(a, "w") as f32, f(a, "h") as f32]),
+        "canvasSize" => Msg::CanvasSize([f(a, "w") as f32, f(a, "h") as f32], f(a, "past") as f32),
         "zoom" => Msg::Zoom(match s(a, "cmd").as_str() {
             "fit" => ZoomCmd::Fit,
             "actual" => ZoomCmd::Actual,

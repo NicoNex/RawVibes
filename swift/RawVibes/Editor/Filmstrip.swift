@@ -30,7 +30,7 @@ struct Filmstrip: View {
             .labelStyle(.iconOnly)
             .buttonStyle(.borderless)
             .imageScale(.large)
-            .frame(width: 28)
+            .frame(width: 28, alignment: .leading)
             ScrollViewReader { proxy in
                 ScrollView(.horizontal) {
                     LazyHStack(spacing: 8) {
@@ -52,10 +52,9 @@ struct Filmstrip: View {
                 .onChange(of: active) { if let active { withAnimation(.smooth) { proxy.scrollTo(active, anchor: .center) } } }
             }
         }
-        .padding(.leading, 12)
-        .padding(.trailing, 12 + inset)
+        .padding(.leading, 14)
+        .padding(.trailing, 14 + inset)
         .frame(height: 100)
-        .background(.bar)
     }
 }
 
@@ -69,15 +68,23 @@ struct RollCard: View {
         VStack(spacing: 3) {
             FrameImage(frame: Engine.shared.frame("roll/\(card["id"].key)"))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                // The stars over the photo's corner: under it they left the name too little room.
+                .overlay(alignment: .bottomTrailing) {
+                    if let n = card["rating"].int, n > 0 {
+                        Text(String(repeating: "★", count: n))
+                            .font(.system(size: compact ? 8 : 11))
+                            .foregroundStyle(.yellow)
+                            .padding(.horizontal, 3).padding(.vertical, 1)
+                            .background(.black.opacity(0.55), in: .capsule)
+                            .padding(3)
+                    }
+                }
             HStack(spacing: 4) {
                 if let label = Engine.shared.labelColours[card["label"].key] {
                     Circle().fill(label).frame(width: 6, height: 6)
                 }
                 Text(card["name"].string ?? "").lineLimit(1).truncationMode(.middle)
                 Spacer(minLength: 0)
-                if let n = card["rating"].int, n > 0 {
-                    Text(String(repeating: "★", count: n)).foregroundStyle(.yellow)
-                }
             }
             .font(compact ? .system(size: 9) : .caption)
             .foregroundStyle(active ? .primary : .secondary)

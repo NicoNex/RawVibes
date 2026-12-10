@@ -1845,6 +1845,7 @@ impl App {
                 develop,
                 profile,
                 view: false,
+                past: 0.0,
             });
         }
         let s = sender.input_sender().clone();
@@ -6173,7 +6174,7 @@ impl SimpleComponent for App {
                 // Only onto the photo it was cut from, in the profile the shader decodes.
                 let shown = self.photo.as_ref().map(|p| p.1);
                 if generation == self.view_gen && self.view_zoom().is_some() && shown == Some(profile) {
-                    self.send(Job::SetView(photo));
+                    self.send(Job::SetView(photo, 0.0));
                     self.sent = None;
                     self.render();
                 }
@@ -6270,6 +6271,7 @@ impl App {
                 details,
                 profile,
                 view: true,
+                past: 0.0,
             });
         }
         // shortcut: one thread per request; a scroll burst resamples views nobody sees. Pool them if it shows.
@@ -6343,7 +6345,7 @@ impl App {
                 self.batch_stop(sender);
                 self.toast(&gettext!("GPU error: {}", e))
             }
-            Done::Graded { width, height, rgba, hdr, scopes } => {
+            Done::Graded { width, height, rgba, hdr, scopes, .. } => {
                 let shown = match hdr {
                     Some(hdr) => hdr_texture(width, height, hdr),
                     None => texture(width, height, rgba).upcast(),

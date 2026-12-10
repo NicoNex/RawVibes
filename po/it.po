@@ -1753,6 +1753,9 @@ msgstr "Schermo intero (F11)"
 msgid "Show panel"
 msgstr "Mostra pannello"
 
+msgid "Hide panel"
+msgstr "Nascondi pannello"
+
 #: gtk/src/main.rs:4456 qt/qml/Main.qml:352
 msgid ""
 "RAW development, colour grading and 3D .cube LUT creation, GPU accelerated "
@@ -2894,3 +2897,21 @@ msgstr "Massimizza"
 #, rust-format
 #~ msgid "The filmstrip holds up to {} photos"
 #~ msgstr "La pellicola contiene al massimo {} foto"
+
+msgid "Done"
+msgstr "Fine"
+
+msgid "Appearance"
+msgstr "Aspetto"
+
+msgid "System"
+msgstr "Sistema"
+
+msgid "Light"
+msgstr "Chiaro"
+
+msgid "Dark"
+msgstr "Scuro"
+
+msgid "Theme"
+msgstr "Tema"

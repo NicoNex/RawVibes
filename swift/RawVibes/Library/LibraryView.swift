@@ -116,22 +116,19 @@ private struct Welcome: View {
             Text(tr("Which folder?")).font(.largeTitle.bold())
             Text(tr("Choose a folder, then the photos in it to edit."))
                 .foregroundStyle(.secondary)
-            GlassEffectContainer(spacing: 12) {
-                VStack(spacing: 12) {
-                    Button(tr("Open Folder…"), systemImage: "folder") { engine.cmd("libraryChoose") }
-                        .buttonStyle(.glassProminent)
-                        .controlSize(.large)
-                    if let last = lib["last"]["label"].string {
-                        Button(last, systemImage: "clock.arrow.circlepath") { act(["Open": lib["last"]["path"].string ?? ""]) }
-                            .buttonStyle(.glass)
-                    }
-                    if let session = lib["session"].string {
-                        Button(session, systemImage: "photo.on.rectangle") { engine.cmd("librarySession") }
-                            .buttonStyle(.glass)
-                    }
-                    ImportFromPhotos(prominent: true)
+            VStack(spacing: 12) {
+                Button(tr("Open Folder…"), systemImage: "folder") { engine.cmd("libraryChoose") }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.large)
+                if let last = lib["last"]["label"].string {
+                    Button(last, systemImage: "clock.arrow.circlepath") { act(["Open": lib["last"]["path"].string ?? ""]) }
                 }
+                if let session = lib["session"].string {
+                    Button(session, systemImage: "photo.on.rectangle") { engine.cmd("librarySession") }
+                }
+                ImportFromPhotos(prominent: true)
             }
+            .buttonStyle(.bordered)
         }
         .padding(40)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -418,11 +415,12 @@ struct ImportFromPhotos: View {
     @State private var importing = false
 
     var body: some View {
+        // The label's closure is Sendable: it gets values, not the view's state.
+        let (title, busy) = (tr("Import from Photos"), importing)
         PhotosPicker(selection: $items, matching: .images, preferredItemEncoding: .current) {
-            Label(tr("Import from Photos"), systemImage: importing ? "arrow.down.circle" : "photo.badge.plus")
-                .symbolEffect(.pulse, isActive: importing)
+            Label(title, systemImage: busy ? "arrow.down.circle" : "photo.badge.plus")
+                .symbolEffect(.pulse, isActive: busy)
         }
-        .buttonStyle(.glass)
         .controlSize(prominent ? .large : .regular)
         .onChange(of: items) {
             guard !items.isEmpty else { return }

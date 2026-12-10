@@ -120,7 +120,6 @@ struct ExportSheet: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(busy ? tr("Stop") : tr("Export…")) { engine.cmd("exportGo") }
-                        .buttonStyle(.glassProminent)
                 }
             }
             .animation(.smooth, value: busy)

@@ -86,6 +86,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 struct Root: View {
     @Environment(Engine.self) private var engine
     @State private var resumed = false
+    @AppStorage("appearance") private var appearance = "system"
+
+    /// Light, dark or the system's: set on the app (Mac) or its windows (iPad), which `preferredColorScheme(nil)`
+    /// does not reliably hand back to the system.
+    private func applyAppearance() {
+        #if os(macOS)
+        NSApp.appearance = appearance == "system" ? nil : NSAppearance(named: appearance == "dark" ? .darkAqua : .aqua)
+        #else
+        let style: UIUserInterfaceStyle = appearance == "system" ? .unspecified : appearance == "dark" ? .dark : .light
+        for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
+            scene.windows.forEach { $0.overrideUserInterfaceStyle = style }
+        }
+        #endif
+    }
 
     var body: some View {
         ZStack {
@@ -100,6 +114,7 @@ struct Root: View {
         .animation(.smooth(duration: 0.35), value: engine.s["library"].bool)
         .overlay(alignment: .bottom) { ToastStack() }
         .modifier(DialogHost())
+        .onChange(of: appearance, initial: true) { applyAppearance() }
         .task {
             // Started with no photos: back to where it was closed (Qt does the same after 500 ms, for the Finder's).
             try? await Task.sleep(for: .milliseconds(400))

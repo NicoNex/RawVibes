@@ -257,6 +257,8 @@ pub enum Msg {
     SidecarLooks(u64, Vec<(LookRef, Result<Arc<Lut3d>, String>)>),
     CanvasClick([f32; 2]),
     DevelopSettled,
+    /// A pan or zoom has rested: the view at full quality.
+    ViewSettled,
     AiReady,
     Quality(u32),
     RawRead(u64, PathBuf, Result<Arc<RawData>, String>),
@@ -369,8 +371,10 @@ pub enum Msg {
     Grid(bool),
     Gpu(Done),
     Zoom(ZoomCmd),
-    CanvasSize([f32; 2]),
-    ViewReady(u64, Profile, Arc<Photo>),
+    /// The canvas, and how far past its right edge (canvas pixels) the photo may still show:
+    /// under something floating over that side.
+    CanvasSize([f32; 2], f32),
+    ViewReady(u64, Profile, Arc<Photo>, f32),
     CropEdit(bool),
     CropCancel,
     CropRatio(usize),
@@ -494,6 +498,8 @@ pub struct UiState {
     pub tab: String,
     /// "empty", "loading" or "image".
     pub canvas: &'static str,
+    /// The share of the photo's width shown past the canvas's right edge (`Zoom::view_past`).
+    pub photo_past: f32,
     pub picker: bool,
     pub skin: bool,
     pub grid: bool,
@@ -649,11 +655,15 @@ pub struct App {
     details_sent: Vec<masks::LocalDetail>,
     pub zoom: Option<Zoom>,
     canvas: [f32; 2],
+    /// `Msg::CanvasSize`'s room past the canvas.
+    past_room: f32,
     view_gen: u64,
     encoding: bool,
     pub develop: Develop,
     pub quality: PreviewQuality,
     drafting: bool,
+    /// The zoomed view drafted while it pans or zooms (`Msg::ViewSettled` refines it).
+    view_drafting: bool,
     frame_cost: f32,
     auto_draft: f32,
     pub refine: bool,
@@ -825,11 +835,13 @@ impl App {
             details_sent: Vec::new(),
             zoom: None,
             canvas: [1.0, 1.0],
+            past_room: 0.0,
             view_gen: 0,
             encoding: false,
             develop: Develop::default(),
             quality: PreviewQuality::stored(),
             drafting: false,
+            view_drafting: false,
             frame_cost: 0.0,
             auto_draft: 0.75,
             refine: settings::flag(settings::REFINE_IDLE, true),
@@ -1084,6 +1096,7 @@ impl App {
     fn is_stale(&self, msg: &Msg) -> bool {
         match msg {
             Msg::DevelopSettled => !(self.drafting && self.refine),
+            Msg::ViewSettled => !(self.view_drafting && self.refine),
             Msg::ExportEstimateRun(g, ..) | Msg::ExportEstimate(g, _) => *g != self.export_gen,
             Msg::Loaded(g, ..) | Msg::SourceMeta(g, ..) => *g != self.load_gen,
             Msg::SidecarLooks(g, _) => *g != self.looks_gen,
@@ -1388,6 +1401,10 @@ impl App {
                 self.encode_photo();
                 self.request_view();
             }
+            Msg::ViewSettled => {
+                self.view_drafting = false;
+                self.request_view();
+            }
             Msg::AiReady => {
                 self.encode_photo();
                 self.request_view();
@@ -1395,6 +1412,7 @@ impl App {
             Msg::Refine(on) => {
                 self.refine = on;
                 self.saved_setting(settings::set_flag(settings::REFINE_IDLE, on));
+                self.view_drafting &= !on;
                 if on && std::mem::take(&mut self.drafting) {
                     self.encode_photo();
                     self.request_view();
@@ -2129,9 +2147,10 @@ impl App {
                 _ => self.send(Job::StopModel),
             },
             Msg::MaskPointer(e) => self.mask_pointer(e),
-            Msg::CanvasSize(area) => {
-                if area != self.canvas && area[0] >= 1.0 && area[1] >= 1.0 {
-                    self.canvas = area;
+            Msg::CanvasSize(area, room) => {
+                let room = room.max(0.0);
+                if (area, room) != (self.canvas, self.past_room) && area[0] >= 1.0 && area[1] >= 1.0 {
+                    (self.canvas, self.past_room) = (area, room);
                     self.request_view();
                 }
             }
@@ -2216,10 +2235,10 @@ impl App {
                 self.restore_crop(Crop::default(), Ratio::Free, 0);
                 self.crop_changed();
             }
-            Msg::ViewReady(generation, profile, photo) => {
+            Msg::ViewReady(generation, profile, photo, past) => {
                 let shown = self.photo.as_ref().map(|p| p.1);
                 if generation == self.view_gen && self.view_zoom().is_some() && shown == Some(profile) {
-                    self.send(Job::SetView(photo));
+                    self.send(Job::SetView(photo, past));
                     self.sent = None;
                     self.render();
                 }

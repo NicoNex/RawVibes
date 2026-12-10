@@ -20,13 +20,13 @@ struct LabPage: View {
             } label: {
                 Label(tr("Add layer"), systemImage: "plus")
             }
-            .buttonStyle(.glass)
+            .buttonStyle(.bordered)
         }
         .padding(.top, 6)
         if layers.isEmpty {
             VStack(spacing: 8) {
                 Caption(tr("No layers."))
-                Button(tr("Add a LUT…")) { add("file") }.buttonStyle(.glassProminent)
+                Button(tr("Add a LUT…")) { add("file") }.buttonStyle(.borderedProminent)
             }
             .frame(maxWidth: .infinity)
         }
@@ -114,7 +114,7 @@ struct LutBrowser: View {
                 } description: {
                     Text(tr("Choose a folder with .cube files"))
                 } actions: {
-                    Button(tr("Choose LUT folder")) { engine.cmd("chooseFolder") }.buttonStyle(.glassProminent)
+                    Button(tr("Choose LUT folder")) { engine.cmd("chooseFolder") }.buttonStyle(.borderedProminent)
                 }
             } else {
                 ScrollView {

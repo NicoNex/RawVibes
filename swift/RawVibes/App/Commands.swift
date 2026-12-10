@@ -38,10 +38,10 @@ struct EditorCommands: Commands {
                 .disabled(!inEditor)
         }
         CommandGroup(replacing: .undoRedo) {
-            Button(tr("Undo")) { textField("undo:") ? () : cmd("undo") }
+            Button(tr("Undo")) { if !textField("undo:") { cmd("undo") } }
                 .keyboardShortcut("z")
                 .disabled(!s["undo"].bool)
-            Button(tr("Redo")) { textField("redo:") ? () : cmd("redo") }
+            Button(tr("Redo")) { if !textField("redo:") { cmd("redo") } }
                 .keyboardShortcut("z", modifiers: [.command, .shift])
                 .disabled(!s["redo"].bool)
         }
@@ -63,16 +63,19 @@ struct EditorCommands: Commands {
                 .disabled(!inEditor)
         }
         CommandMenu(tr("Photo")) {
-            Button(tr("Zoom to fit")) { cmd("zoom", ["cmd": "fit"]) }.keyboardShortcut("0")
-            Button(tr("Actual size")) { cmd("zoom", ["cmd": "actual"]) }.keyboardShortcut("1")
-            Button(tr("Zoom in")) { cmd("zoom", ["cmd": "in"]) }.keyboardShortcut("+")
-            Button(tr("Zoom out")) { cmd("zoom", ["cmd": "out"]) }.keyboardShortcut("-")
-            Divider()
-            Button(tr("Photo view")) { cmd("tab", ["tab": "photo"]) }.keyboardShortcut("1", modifiers: .option)
-            Button(tr("Grade view")) { cmd("tab", ["tab": "grade"]) }.keyboardShortcut("2", modifiers: .option)
-            Button(tr("Masks view")) { cmd("tab", ["tab": "masks"]) }.keyboardShortcut("3", modifiers: .option)
-            Button(tr("Metadata view")) { cmd("tab", ["tab": "meta"]) }.keyboardShortcut("4", modifiers: .option)
-            Button(tr("LUT Lab view")) { cmd("tab", ["tab": "lab"]) }.keyboardShortcut("5", modifiers: .option)
+            Group {
+                Button(tr("Zoom to fit")) { cmd("zoom", ["cmd": "fit"]) }.keyboardShortcut("0")
+                Button(tr("Actual size")) { cmd("zoom", ["cmd": "actual"]) }.keyboardShortcut("1")
+                Button(tr("Zoom in")) { cmd("zoom", ["cmd": "in"]) }.keyboardShortcut("+")
+                Button(tr("Zoom out")) { cmd("zoom", ["cmd": "out"]) }.keyboardShortcut("-")
+                Divider()
+                Button(tr("Photo view")) { cmd("tab", ["tab": "photo"]) }.keyboardShortcut("1", modifiers: .option)
+                Button(tr("Grade view")) { cmd("tab", ["tab": "grade"]) }.keyboardShortcut("2", modifiers: .option)
+                Button(tr("Masks view")) { cmd("tab", ["tab": "masks"]) }.keyboardShortcut("3", modifiers: .option)
+                Button(tr("Metadata view")) { cmd("tab", ["tab": "meta"]) }.keyboardShortcut("4", modifiers: .option)
+                Button(tr("LUT Lab view")) { cmd("tab", ["tab": "lab"]) }.keyboardShortcut("5", modifiers: .option)
+            }
+            .disabled(!inEditor)
             Divider()
             Button(tr("Search LUTs")) {
                 cmd("tab", ["tab": "grade"])

@@ -4,6 +4,7 @@ import SwiftUI
 /// The Mac's Settings window; a sheet on iPad.
 struct PreferencesView: View {
     @Environment(Engine.self) private var engine
+    @AppStorage("appearance") private var appearance = "system"
 
     var body: some View {
         TabView {
@@ -16,6 +17,16 @@ struct PreferencesView: View {
     private var general: some View {
         let s = engine.s
         return Form {
+            // As System Settings: each row its name on the left, its control on the right.
+            Section(tr("Appearance")) {
+                Picker(tr("Theme"), selection: $appearance) {
+                    Text(tr("System")).tag("system")
+                    Text(tr("Light")).tag("light")
+                    Text(tr("Dark")).tag("dark")
+                }
+                BackgroundPicker().labelStyle(.titleOnly)
+            }
+            .pickerStyle(.segmented)
             Section(tr("LUT library")) {
                 LabeledContent(tr("LUT folder")) {
                     HStack {
@@ -25,21 +36,21 @@ struct PreferencesView: View {
                             .labelStyle(.iconOnly)
                     }
                 }
-                Text(tr("LUT files in this folder and its subfolders appear in the LUT browser.")).font(.caption).foregroundStyle(.secondary)
+                Caption(tr("LUT files in this folder and its subfolders appear in the LUT browser."))
             }
             Section(tr("RAW development")) {
-                LabeledContent(tr("Preview while editing")) {
-                    ChoiceMenu(title: tr("Preview while editing"), names: engine.c["qualities"].strings, index: s["quality"].int ?? 0) { engine.cmd("quality", ["i": $0]) }
+                Picker(selection: Binding(get: { s["quality"].int ?? 0 }, set: { engine.cmd("quality", ["i": $0]) })) {
+                    ForEach(Array(engine.c["qualities"].strings.enumerated()), id: \.offset) { i, n in Text(n).tag(i) }
+                } label: {
+                    Text(tr("Preview while editing"))
+                    Text(tr("Faster previews are softer while you drag. Automatic measures this computer's graphics card and keeps dragging smooth."))
+                        .font(.caption).foregroundStyle(.secondary)
                 }
-                Text(tr("Faster previews are softer while you drag. Automatic measures this computer's graphics card and keeps dragging smooth.")).font(.caption).foregroundStyle(.secondary)
                 SwitchRow(title: tr("Sharpen the preview when you stop"),
                           subtitle: tr("Renders the full-quality frame after each change. Turn off on slower computers to keep editing responsive."),
                           on: s["refine"].bool) { engine.cmd("refine", ["on": $0]) }
                 SwitchRow(title: tr("Open RAWs as in camera"), subtitle: tr("A RAW you have not edited yet starts from the camera's white balance and exposure."),
                           on: s["asInCameraOnOpen"].bool) { engine.cmd("asInCameraOnOpen", ["on": $0]) }
-            }
-            Section(tr("Preview background")) {
-                BackgroundPicker().pickerStyle(.segmented)
             }
         }
         .formStyle(.grouped)
@@ -53,16 +64,15 @@ struct PreferencesView: View {
                 Picker(tr("Metadata in exported photos"), selection: Binding(get: { pr["policy"].int ?? 0 }, set: { engine.cmd("metaPolicy", ["tag": policies[$0]["tag"].string ?? ""]) })) {
                     ForEach(Array(policies.enumerated()), id: \.offset) { i, p in Text(p["name"].string ?? "").tag(i) }
                 }
-                Text(engine.c["policies"][pr["policy"].int ?? 0]["hint"].string ?? "").font(.caption).foregroundStyle(.secondary)
+                Caption(engine.c["policies"][pr["policy"].int ?? 0]["hint"].string ?? "")
                 CommitField(title: tr("File name suffix"), value: pr["suffix"].string ?? "", live: true) { engine.cmd("exportSuffix", ["text": $0]) }
-                Text(tr("Exported photos are named after the original plus this suffix (_edit when empty).")).font(.caption).foregroundStyle(.secondary)
+                Caption(tr("Exported photos are named after the original plus this suffix (_edit when empty)."))
             }
             Section(tr("Author")) {
-                CommitField(title: tr("Creator"), value: pr["author"].string ?? "") { engine.cmd("authorDefault", ["key": "author", "text": $0]) }
-                CommitField(title: tr("Copyright"), value: pr["copyright"].string ?? "") { engine.cmd("authorDefault", ["key": "copyright", "text": $0]) }
-                CommitField(title: tr("Email"), value: pr["email"].string ?? "") { engine.cmd("authorDefault", ["key": "email", "text": $0]) }
-                CommitField(title: tr("Website"), value: pr["website"].string ?? "") { engine.cmd("authorDefault", ["key": "website", "text": $0]) }
-                Text(tr("Written into every export whose photo leaves the field empty. In the copyright, {year} becomes the year the photo was taken and {creator} the creator.")).font(.caption).foregroundStyle(.secondary)
+                ForEach([(tr("Creator"), "author"), (tr("Copyright"), "copyright"), (tr("Email"), "email"), (tr("Website"), "website")], id: \.1) { title, key in
+                    CommitField(title: title, value: pr[key].string ?? "") { engine.cmd("authorDefault", ["key": key, "text": $0]) }
+                }
+                Caption(tr("Written into every export whose photo leaves the field empty. In the copyright, {year} becomes the year the photo was taken and {creator} the creator."))
             }
         }
         .formStyle(.grouped)
@@ -74,7 +84,6 @@ struct CommitField: View {
     let title: String
     let value: String
     var live = false
-    var axis: Axis = .horizontal
     /// Shown while empty; the title by default, nothing where the title is already over the field.
     var prompt: String?
     let commit: (String) -> Void
@@ -82,7 +91,7 @@ struct CommitField: View {
     @FocusState private var focused: Bool
 
     var body: some View {
-        TextField(title, text: $text, prompt: Text(prompt ?? title), axis: axis)
+        TextField(title, text: $text, prompt: Text(prompt ?? title))
             .focused($focused)
             .onAppear { text = value }
             .onChange(of: value) { if !focused { text = value } }

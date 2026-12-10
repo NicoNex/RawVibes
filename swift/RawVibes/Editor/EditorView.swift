@@ -5,6 +5,8 @@ import SwiftUI
 struct EditorView: View {
     @Environment(Engine.self) private var engine
     @State private var inspector = true
+    @Environment(\.accessibilityReduceMotion) private var still
+    @Environment(\.colorScheme) private var scheme
     @AppStorage("showStrip") private var showStrip = true
     @FocusState private var canvasFocus: Bool
 
@@ -26,10 +28,10 @@ struct EditorView: View {
                 }
                 .animation(.smooth(duration: 0.3), value: s["grid"].bool)
                 if s["hasPhoto"].bool && s["tab"].string != "lab" && !s["grid"].bool {
-                    StatusBar(showStrip: $showStrip)
+                    StatusBar(showStrip: $showStrip).modifier(OnPreview())
                 }
                 if showStrip && !engine.roll.isEmpty {
-                    Filmstrip().transition(.move(edge: .bottom).combined(with: .opacity))
+                    Filmstrip().modifier(OnPreview()).transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             }
             .animation(.snappy, value: showStrip)
@@ -40,13 +42,14 @@ struct EditorView: View {
                     Inspector()
                         .frame(width: Self.panel)
                         .frame(maxHeight: .infinity)
-                        // A material, not glass: glass turns the text by what lies behind, too unsteady for a page of tools.
-                        .background(.regularMaterial)
+                        // The tools scroll inside the glass, which bends the photo running on under it at its edges.
                         .clipShape(.rect(cornerRadius: 22))
-                        .overlay { RoundedRectangle(cornerRadius: 22).strokeBorder(.white.opacity(0.08)) }
-                        .shadow(color: .black.opacity(0.25), radius: 18, y: 6)
+                        // All of it takes the pointer: glass does not, and the photo's gestures lie under it.
+                        .contentShape(.rect(cornerRadius: 22))
+                        // A wash of the scheme's base: over a bright photo or background, plain glass left the text grey on grey.
+                        .glassEffect(.regular.tint(scheme == .dark ? .black.opacity(0.45) : .white.opacity(0.45)), in: .rect(cornerRadius: 22))
                         .padding(Self.gap)
-                        .transition(.move(edge: .trailing).combined(with: .opacity))
+                        .transition(still ? .identity : .move(edge: .trailing))
                 }
             }
             .animation(.smooth(duration: 0.3), value: inspector)
@@ -95,7 +98,8 @@ struct EditorView: View {
         ToolbarItem(placement: .primaryAction) { ExportMenu() }
         ToolbarItem(placement: .primaryAction) { moreMenu }
         ToolbarItem(placement: .primaryAction) {
-            Button(tr("Show panel"), systemImage: "sidebar.trailing") { withAnimation { inspector.toggle() } }
+            Button(inspector ? tr("Hide panel") : tr("Show panel"), systemImage: "sidebar.trailing") { withAnimation { inspector.toggle() } }
+                .keyboardShortcut("i", modifiers: [.command, .option])
         }
     }
 
@@ -147,8 +151,8 @@ struct EditorView: View {
         case "b": engine.cmd("browse", ["on": !s["browsing"].bool])
         case "o" where masks: engine.cmd("mask", ["edit": ["Show": !s["masks"]["show"].bool]])
         case "a" where masks: engine.cmd("mask", ["edit": ["Follow": !s["masks"]["brush"]["follow"].bool]])
-        case "[" where masks: engine.cmd("mask", ["edit": ["Brush": ["Size", (s["masks"]["brush"]["size"].double ?? 0) - 4]]])
-        case "]" where masks: engine.cmd("mask", ["edit": ["Brush": ["Size", (s["masks"]["brush"]["size"].double ?? 0) + 4]]])
+        case "[" where masks, "]" where masks:
+            engine.cmd("mask", ["edit": ["Brush": ["Size", (s["masks"]["brush"]["size"].double ?? 0) + (c == "[" ? -4 : 4)]]])
         default:
             switch key.key {
             case .escape: engine.cmd("escape")
@@ -168,7 +172,7 @@ private struct Marks: View {
     var body: some View {
         let s = engine.s
         HStack(spacing: 6) {
-            Stars(rating: s["rating"].int ?? 0, size: 13, hit: 20) { engine.cmd("rate", ["n": $0, "toggle": true]) }
+            Stars(rating: s["rating"].int ?? 0, size: 13, hit: hitSide(20)) { engine.cmd("rate", ["n": $0, "toggle": true]) }
             Divider().frame(height: 16)
             // The colour labels in a row, as Lightroom's: a click gives one, a second takes it off.
             ForEach(engine.c["labels"].array.filter { engine.labelColours[$0["key"].key] != nil }, id: \.self["key"].key) { l in
@@ -181,7 +185,7 @@ private struct Marks: View {
                         .fill(engine.labelColours[key] ?? .clear)
                         .frame(width: on ? 14 : 11, height: on ? 14 : 11)
                         .overlay { Circle().strokeBorder(.white.opacity(on ? 0.9 : 0), lineWidth: 2) }
-                        .frame(width: 20, height: 24)
+                        .frame(width: hitSide(20), height: hitSide(24))
                         .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
@@ -210,15 +214,14 @@ private struct StatusBar: View {
                        systemImage: showStrip ? "chevron.down" : "chevron.up") { showStrip.toggle() }
                     .labelStyle(.iconOnly)
                     .buttonStyle(.borderless)
-                    .frame(width: 30, height: 28)
+                    .frame(width: hitSide(30), height: hitSide(28))
                     .contentShape(.rect)
                     .keyboardShortcut("f", modifiers: [.command, .option])
             }
         }
         .padding(.leading, 14)
         .padding(.trailing, 14 + inset)
-        .frame(height: 38)
-        .background(.bar)
+        .frame(height: hitSide(38))
         .overlay(alignment: .top) { Divider() }
     }
 }
@@ -226,4 +229,16 @@ private struct StatusBar: View {
 extension EnvironmentValues {
     /// How much of the editor's right side the floating tools cover.
     @Entry var trailingInset: CGFloat = 0
+}
+
+/// The bars under the photo on the photo's own background, in the scheme that reads on it.
+private struct OnPreview: ViewModifier {
+    @Environment(Engine.self) private var engine
+
+    func body(content: Content) -> some View {
+        let name = engine.s["prefs"]["background"].string
+        content
+            .background(Color.preview(name))
+            .environment(\.colorScheme, name == "white" ? .light : .dark)
+    }
 }

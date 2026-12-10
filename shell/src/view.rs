@@ -181,6 +181,7 @@ pub fn state(app: &App) -> Value {
         "title": app.path.as_deref().map(crate::app::file_label).unwrap_or_else(|| "RawVibes".into()),
         "photoInfo": photo_info(camera),
         "canvas": app.ui.canvas,
+        "photoPast": app.ui.photo_past,
         "hasSource": app.has_source(),
         "hasPhoto": app.path.is_some(),
         "raw": raw,

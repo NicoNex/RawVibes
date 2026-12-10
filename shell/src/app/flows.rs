@@ -953,7 +953,7 @@ impl App {
                 PreviewQuality::Best => PREVIEW_MAX.max(self.canvas[0].max(self.canvas[1]) as u32),
                 _ => PREVIEW_MAX,
             };
-            let (width, height) = self.draft_size(Decoded::fit_size(&r, max));
+            let (width, height) = self.draft_size(Decoded::fit_size(&r, max), false);
             let develop = self.applied_develop();
             let details = self.mask_details();
             self.details_sent.clone_from(&details);
@@ -966,6 +966,7 @@ impl App {
                 develop,
                 profile,
                 view: false,
+                past: 0.0,
             });
         }
         let s = self.tx.clone();
@@ -1192,8 +1193,8 @@ impl App {
     }
 
     /// `size` at the draft scale while a development control moves.
-    fn draft_size(&self, (w, h): (u32, u32)) -> (u32, u32) {
-        let k = if self.drafting { self.quality.draft(self.auto_draft) } else { 1.0 };
+    fn draft_size(&self, (w, h): (u32, u32), view: bool) -> (u32, u32) {
+        let k = if self.drafting || view && self.view_drafting { self.quality.draft(self.auto_draft) } else { 1.0 };
         (((w as f32 * k) as u32).max(1), ((h as f32 * k) as u32).max(1))
     }
 
@@ -1398,30 +1399,30 @@ impl App {
         let (Some(z), Some(d), Some(crop)) = (self.view_zoom(), self.decoded.clone(), self.shown_region()) else {
             return;
         };
-        let (r, w, h) = z.view(&crop, self.canvas);
+        let (r, w, h, past) = z.view_past(&crop, self.canvas, self.past_room);
         // Past 100% the canvas upsamples a 1:1 develop, so detail radii keep their full-resolution meaning.
         let k = (r.size[0] / w as f32).min(r.size[1] / h as f32).min(1.0);
-        let (w, h) = (((w as f32 * k).round() as u32).max(1), ((h as f32 * k).round() as u32).max(1));
+        let (w, h) = self.draft_size((((w as f32 * k).round() as u32).max(1), ((h as f32 * k).round() as u32).max(1)), true);
         self.view_gen += 1;
         let (s, generation, profile) = (self.tx.clone(), self.view_gen, self.profile);
         if d.is_raw() {
-            let ((width, height), develop) = (self.draft_size((w, h)), self.applied_develop());
             let details = self.mask_details();
             return self.send(Job::DevelopRaw {
                 generation,
                 region: r,
-                width,
-                height,
-                develop,
+                width: w,
+                height: h,
+                develop: self.applied_develop(),
                 details,
                 profile,
                 view: true,
+                past,
             });
         }
         // shortcut: one thread per request; a scroll burst resamples views nobody sees. Pool them if it shows.
         let dev = Develop::default();
         std::thread::spawn(move || {
-            s.send(Msg::ViewReady(generation, profile, d.encode_region(&r, w, h, profile, &dev)))
+            s.send(Msg::ViewReady(generation, profile, d.encode_region(&r, w, h, profile, &dev), past))
         });
     }
 
@@ -1472,6 +1473,11 @@ impl App {
             ZoomCmd::Pan { d, .. } => self.zoom.map(|z| z.pan(d, &crop, canvas)),
         };
         if zoom != self.zoom {
+            // As a slider's drag: a draft while the view moves, full quality once it rests.
+            if zoom.is_some() {
+                self.view_drafting = self.quality.draft(self.auto_draft) < 1.0;
+                self.timers.debounce(DEVELOP_SETTLE, Msg::ViewSettled);
+            }
             self.set_zoom(zoom);
         }
     }
@@ -1487,7 +1493,12 @@ impl App {
                 self.batch_stop();
                 self.toast(&gettext!("GPU error: {}", e))
             }
-            Done::Graded { width, height, rgba, hdr, scopes } => {
+            Done::Graded { width, height, rgba, hdr, scopes, past } => {
+                // A frame alone publishes no state (`frame_only`): a new run-on must, in the same publish as its frame.
+                if past != self.ui.photo_past {
+                    self.ui.photo_past = past;
+                    self.dirty = true;
+                }
                 // The HDR rendition goes to the HDR surface; the SDR one always backs the canvas.
                 if let Some(hdr) = hdr.filter(|_| self.hdr_preview) {
                     self.show_image("hdr".into(), hdr, width, height, true);

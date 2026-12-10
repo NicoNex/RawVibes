@@ -156,7 +156,7 @@ swift swift-debug:
 run-swift: swift
 run-swift-debug: swift-debug
 run-swift run-swift-debug:
-	open -a $(call SWIFTAPP,$(CONF)) $(FILE)
+	open -a "$(CURDIR)/$(call SWIFTAPP,$(CONF))" $(FILE)
 
 # The Swift app's bundle data (swift/scripts/rust.sh): `make share-into RES=<Resources> FRAMEWORKS=<Frameworks>`, MAC=1 for the
 # Neural Engine's SAM 3 encoder. ONNX Runtime goes beside it in Frameworks only on the Mac, if downloaded.

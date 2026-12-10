@@ -83,15 +83,26 @@ impl Zoom {
 
     /// The visible part of the crop, and its size on screen.
     pub fn view(&self, crop: &Region, canvas: [f32; 2]) -> (Region, u32, u32) {
+        let (region, w, h, _) = self.view_past(crop, canvas, 0.0);
+        (region, w, h)
+    }
+
+    /// [`Zoom::view`] run on past the canvas's right edge by up to `room` canvas pixels, as far
+    /// as the crop goes: for a canvas whose right side something floats over without hiding the
+    /// photo. Also the share of the width that runs on (0 when none does).
+    pub fn view_past(&self, crop: &Region, canvas: [f32; 2], room: f32) -> (Region, u32, u32, f32) {
         let z = self.clamped(crop, canvas);
         let h = z.half(crop, canvas);
         let out = [0, 1].map(|i| ((2.0 * h[i] * crop.size[i] / self.scale).round() as u32).max(1));
+        let beyond = (1.0 - z.center[0] - h[0]) * crop.size[0] / self.scale;
+        let extra = beyond.min(room).floor().max(0.0);
+        let w = out[0] + extra as u32;
         let region = Region {
-            center: crop.point([0, 1].map(|i| (z.center[i] - 0.5) * crop.size[i])),
-            size: [out[0] as f32 * self.scale, out[1] as f32 * self.scale],
+            center: crop.point([(z.center[0] - 0.5) * crop.size[0] + extra * self.scale / 2.0, (z.center[1] - 0.5) * crop.size[1]]),
+            size: [w as f32 * self.scale, out[1] as f32 * self.scale],
             angle: crop.angle,
         };
-        (region, out[0], out[1])
+        (region, w, out[1], extra / w as f32)
     }
 
     /// Zoom from `from` (None = fit) to `scale`, keeping the crop point under
@@ -291,6 +302,17 @@ mod tests {
         let (r, ..) = z.view(&CROP, CANVAS);
         // Dragging right/up shows the left/bottom edge.
         assert_eq!(r.center, [750.0, 3500.0]);
+    }
+
+    #[test]
+    fn view_runs_on_past_the_canvas_as_far_as_the_crop() {
+        let z = Zoom { scale: 1.0, center: [0.5, 0.5] };
+        let (r, w, h, past) = z.view_past(&CROP, CANVAS, 300.0);
+        assert_eq!((r.center, r.size, w, h, past), ([3150.0, 2000.0], [1800.0, 1000.0], 1800, 1000, 300.0 / 1800.0));
+        // At the crop's right edge nothing is left to show past the canvas.
+        let edge = Zoom { center: [1.0, 0.5], ..z };
+        let (view, w, h) = edge.view(&CROP, CANVAS);
+        assert_eq!(edge.view_past(&CROP, CANVAS, 300.0), (view, w, h, 0.0));
     }
 
     #[test]

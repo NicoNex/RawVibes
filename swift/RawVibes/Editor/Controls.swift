@@ -15,6 +15,12 @@ nonisolated extension Color {
 /// a double tap back to neutral, the value typed in by tapping it. Dragging follows the finger at once;
 /// the editor hears every step, and its answer takes over again when the finger lifts.
 struct ValueSlider: View {
+    #if os(macOS)
+    private static let slop: CGFloat = 0
+    #else
+    /// How far a finger moves before it drags: time to tell a slide from a scroll.
+    private static let slop: CGFloat = 8
+    #endif
     let label: String
     let value: Double
     var range: ClosedRange<Double> = -100...100
@@ -97,8 +103,10 @@ struct ValueSlider: View {
                 .frame(maxHeight: .infinity)
                 .contentShape(.rect)
                 .gesture(
-                    DragGesture(minimumDistance: 0)
+                    DragGesture(minimumDistance: Self.slop)
                         .onChanged { d in
+                            // A finger going up or down scrolls the tools, not this value (iPad).
+                            if dragging == nil, Self.slop > 0, abs(d.translation.height) > abs(d.translation.width) { return }
                             let v = range.lowerBound + min(1, max(0, d.location.x / w)) * (range.upperBound - range.lowerBound)
                             let snapped = (v / step).rounded() * step
                             // Under a step of movement: nothing new to render.

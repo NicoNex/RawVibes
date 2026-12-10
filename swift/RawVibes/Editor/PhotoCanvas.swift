@@ -65,7 +65,9 @@ struct PhotoCanvas: View {
         #if os(macOS)
         // Another screen, or HDR switched on or off in System Settings.
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)) { _ in tellHdr() }
-        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didChangeScreenNotification)) { _ in tellHdr() }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didChangeScreenNotification)) { n in
+            if (n.object as? NSWindow) == NSApp.mainWindow { tellHdr() }
+        }
         #endif
         .clipped()
     }
@@ -103,7 +105,9 @@ struct PhotoCanvas: View {
     /// Whether this screen shows HDR (EDR): the editor then renders an extended-range frame, SDR white at 1.
     private func tellHdr() {
         #if os(macOS)
-        let headroom = NSScreen.main?.maximumPotentialExtendedDynamicRangeColorComponentValue ?? 1
+        // The editor's own screen (the main window's), not the key window's: Settings may sit on another one.
+        let screen = NSApp.mainWindow?.screen ?? NSScreen.main
+        let headroom = screen?.maximumPotentialExtendedDynamicRangeColorComponentValue ?? 1
         #else
         let screen = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.screen }.first
         let headroom = screen?.potentialEDRHeadroom ?? 1

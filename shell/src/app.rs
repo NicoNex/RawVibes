@@ -35,7 +35,7 @@ use rawvibes_core::view::{Region, Zoom};
 pub use command::command;
 use library::LibraryMsg;
 
-use crate::bridge::Tx;
+use crate::Tx;
 use crate::gettext;
 use crate::i18n::gettext;
 use crate::settings;
@@ -238,6 +238,8 @@ const HISTORY_MAX: usize = 100;
 #[derive(Debug)]
 pub enum Msg {
     Open,
+    /// Writes pending edits now: the app went to the background, where iPadOS may end it.
+    Save,
     Loaded(u64, PathBuf, Result<Decoded, String>),
     Develop(DevelopEdit),
     AsInCamera(CameraPart),
@@ -542,6 +544,25 @@ pub struct Published {
     pub live: Option<String>,
     pub toasts: Vec<(String, String, i32)>,
     pub dialogs: Vec<(String, String)>,
+    /// A file an export just wrote (photo or LUT): its path, as a JSON string.
+    pub written: Option<String>,
+}
+
+impl Published {
+    /// The documents that changed, by the names the front-ends know them by (the library's photos before it).
+    pub fn documents(&mut self) -> impl Iterator<Item = (&'static str, String)> {
+        let parts = [
+            ("state", self.state.take()),
+            ("gallery", self.gallery.take()),
+            ("libraryPhotos", self.library_photos.take()),
+            ("library", self.library.take()),
+            ("roll", self.roll.take()),
+            ("frames", self.frames.take()),
+            ("live", self.live.take()),
+            ("written", self.written.take()),
+        ];
+        parts.into_iter().filter_map(|(kind, doc)| Some((kind, doc?)))
+    }
 }
 
 /// The pointer on the canvas of the Masks tab, in device pixels.
@@ -641,6 +662,8 @@ pub struct App {
     camera_jpeg: Option<(PathBuf, Arc<Photo>)>,
     camera_job: Option<PathBuf>,
     saved: Option<Sidecar>,
+    /// A file an export wrote, until published.
+    written: Option<PathBuf>,
     looks_loading: bool,
     /// "As in camera" was asked on open and its tone curve has not come back yet: a batch export waits for it.
     camera_pending: bool,
@@ -815,6 +838,7 @@ impl App {
             camera_jpeg: None,
             camera_job: None,
             saved: None,
+            written: None,
             looks_loading: false,
             camera_pending: false,
             looks_gen: 0,
@@ -945,12 +969,13 @@ impl App {
             live,
             toasts: std::mem::take(&mut self.toasts),
             dialogs: std::mem::take(&mut self.dialogs),
+            written: self.written.take().map(|p| serde_json::Value::from(p.to_string_lossy()).to_string()),
         }
     }
 
     /// Stores a frame for `image://rv/<key>/<generation>`; the generation tells QML it changed.
     pub fn show_image(&mut self, key: String, pixels: Vec<u8>, width: u32, height: u32, half: bool) {
-        crate::bridge::rv_set_image(&key, pixels, width, height, half);
+        self.tx.set_image(&key, pixels, width, height, half);
         // One counter for every key: a key dropped and set again never repeats a URL QML has seen.
         self.frame_count += 1;
         self.mark(&key);
@@ -968,7 +993,7 @@ impl App {
     }
 
     pub fn drop_image(&mut self, key: &str) {
-        crate::bridge::rv_drop(key);
+        self.tx.drop_image(key);
         if self.frames.remove(key).is_some() {
             self.mark(key);
         }
@@ -1048,6 +1073,8 @@ impl App {
     ) {
         let id = self.next_action;
         self.next_action += 1;
+        // One at a time: a request still open is dropped, and its late answer ignored.
+        self.answers.clear();
         self.answers.insert(id, Box::new(answer));
         options["id"] = id.into();
         self.dialogs.push((kind.to_owned(), options.to_string()));
@@ -1236,6 +1263,7 @@ impl App {
             // "as in camera" from ever applying. Leaving the photo or closing saves anyway.
             Msg::WriteSidecar if self.camera_pending => {}
             Msg::WriteSidecar => self.save_now(),
+            Msg::Save => self.save_now(),
             Msg::Close => {
                 self.save_now();
                 // Not from the start screen, where there is no folder yet.
@@ -1803,10 +1831,10 @@ impl App {
                 // Said once per change: whether the screen and driver gave the preview an HDR swapchain.
                 match (hdr, pq) {
                     (false, _) => {
-                        eprintln!("rawvibes-qt: HDR preview: the swapchain is SDR (no HDR screen, or HDR is off)")
+                        eprintln!("rawvibes: HDR preview: the swapchain is SDR (no HDR screen, or HDR is off)")
                     }
-                    (true, true) => eprintln!("rawvibes-qt: HDR preview: HDR10 swapchain, SDR white at {w} cd/m²"),
-                    (true, false) => eprintln!("rawvibes-qt: HDR preview: scRGB swapchain, SDR white ×{w}"),
+                    (true, true) => eprintln!("rawvibes: HDR preview: HDR10 swapchain, SDR white at {w} cd/m²"),
+                    (true, false) => eprintln!("rawvibes: HDR preview: scRGB swapchain, SDR white ×{w}"),
                 }
                 crate::hdr::set_surface(hdr, w, pq);
                 self.sent = None;
@@ -2444,11 +2472,10 @@ fn format_size(n: u64) -> String {
     }
 }
 
-/// Installed: `<prefix>/share/rawvibes/lensfun.json`; dev: `make lensfun` puts it in `target/`.
+/// Installed: `<share>/rawvibes/lensfun.json`; dev: `make lensfun` puts it in `target/`.
 fn lens_db_path() -> PathBuf {
-    std::env::current_exe()
-        .ok()
-        .and_then(|exe| Some(exe.parent()?.parent()?.join("share/rawvibes/lensfun.json")))
+    rawvibes_core::share_dir()
+        .map(|d| d.join("rawvibes/lensfun.json"))
         .filter(|p| p.exists())
         .unwrap_or_else(|| PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../target/lensfun.json")))
 }

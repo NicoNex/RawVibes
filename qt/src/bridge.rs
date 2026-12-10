@@ -62,7 +62,7 @@ pub mod qobject {
     impl cxx_qt::Initialize for Backend {}
 }
 
-use crate::app::{App, Msg};
+use rawvibes_shell::{App, Host, Msg};
 use core::pin::Pin;
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::QString;
@@ -84,41 +84,39 @@ pub struct BackendRust {
     flush_queued: bool,
 }
 
-/// Where worker threads and timers send their messages: the Qt thread, through the backend.
-#[derive(Clone)]
-pub struct Tx(cxx_qt::CxxQtThread<qobject::Backend>);
+/// The editor's host: messages go to the Qt thread, through the backend; frames to the image provider.
+struct QtHost(cxx_qt::CxxQtThread<qobject::Backend>);
 
-impl Tx {
-    pub fn send(&self, msg: Msg) {
+impl Host for QtHost {
+    fn send(&self, msg: Msg) {
         // The backend is gone only while the app quits: nothing left to tell.
         let _ = self.0.queue(move |b| b.handle(msg));
+    }
+    fn set_image(&self, key: &str, pixels: Vec<u8>, width: u32, height: u32, half: bool) {
+        rv_set_image(key, pixels, width, height, half);
+    }
+    fn drop_image(&self, key: &str) {
+        rv_drop(key);
+    }
+    fn shrink_image(&self, key: &str) {
+        rv_shrink(key);
     }
 }
 
 impl cxx_qt::Initialize for qobject::Backend {
     fn initialize(mut self: Pin<&mut Self>) {
-        let tx = Tx(self.qt_thread());
-        let mut app = App::new(tx);
+        let tx: rawvibes_shell::Tx = std::sync::Arc::new(QtHost(self.qt_thread()));
+        self.as_mut().rust_mut().app = Some(Box::new(App::new(tx)));
+        self.as_mut().set_constants(QString::from(&rawvibes_shell::view::constants().to_string()));
         // QML's first bindings read a whole state, not an empty one.
-        let crate::app::Published { state, gallery, library, .. } = app.publish();
-        self.as_mut().rust_mut().app = Some(Box::new(app));
-        if let Some(state) = state {
-            self.as_mut().set_state(QString::from(&state));
-        }
-        if let Some(gallery) = gallery {
-            self.as_mut().set_gallery(QString::from(&gallery));
-        }
-        if let Some(library) = library {
-            self.as_mut().set_library(QString::from(&library));
-        }
-        self.set_constants(QString::from(&crate::view::constants().to_string()));
+        self.flush();
     }
 }
 
 impl qobject::Backend {
     fn cmd(self: Pin<&mut Self>, name: &QString, args: &QString) {
         let args: serde_json::Value = serde_json::from_str(&args.to_string()).unwrap_or(serde_json::Value::Null);
-        match crate::app::command(&name.to_string(), &args) {
+        match rawvibes_shell::command(&name.to_string(), &args) {
             // Queued, not run now: QML may be evaluating a binding that reads the state this changes.
             Some(msg) => {
                 let _ = self.qt_thread().queue(move |b| b.handle(msg));
@@ -133,7 +131,7 @@ impl qobject::Backend {
     }
 
     fn tr(&self, text: &QString) -> QString {
-        QString::from(&crate::i18n::gettext(&text.to_string()))
+        QString::from(&rawvibes_shell::i18n::gettext(&text.to_string()))
     }
 
     /// Runs `msg` through the editor; what it changed is published once the messages queued with it have run too.
@@ -156,45 +154,24 @@ impl qobject::Backend {
     /// Publishes the state and frames, and shows the toasts and dialogs, the last messages left.
     fn flush(mut self: Pin<&mut Self>) {
         self.as_mut().rust_mut().flush_queued = false;
-        let Some(crate::app::Published {
-            state,
-            gallery,
-            library,
-            library_photos,
-            roll,
-            frames,
-            live,
-            toasts,
-            dialogs,
-        }) = self.as_mut().with_app(App::publish)
-        else {
-            return;
-        };
-        if let Some(state) = state {
-            self.as_mut().set_state(QString::from(&state));
+        let Some(mut p) = self.as_mut().with_app(App::publish) else { return };
+        for (kind, doc) in p.documents() {
+            let doc = QString::from(&doc);
+            match kind {
+                "state" => self.as_mut().set_state(doc),
+                "gallery" => self.as_mut().set_gallery(doc),
+                "libraryPhotos" => self.as_mut().set_library_photos(doc),
+                "library" => self.as_mut().set_library(doc),
+                "roll" => self.as_mut().set_roll(doc),
+                "frames" => self.as_mut().set_frames(doc),
+                "live" => self.as_mut().set_live(doc),
+                _ => {}
+            }
         }
-        if let Some(gallery) = gallery {
-            self.as_mut().set_gallery(QString::from(&gallery));
-        }
-        if let Some(photos) = library_photos {
-            self.as_mut().set_library_photos(QString::from(&photos));
-        }
-        if let Some(library) = library {
-            self.as_mut().set_library(QString::from(&library));
-        }
-        if let Some(roll) = roll {
-            self.as_mut().set_roll(QString::from(&roll));
-        }
-        if let Some(frames) = frames {
-            self.as_mut().set_frames(QString::from(&frames));
-        }
-        if let Some(live) = live {
-            self.as_mut().set_live(QString::from(&live));
-        }
-        for (text, action, id) in toasts {
+        for (text, action, id) in p.toasts {
             self.as_mut().toast(QString::from(&text), QString::from(&action), id);
         }
-        for (kind, options) in dialogs {
+        for (kind, options) in p.dialogs {
             self.as_mut().dialog(QString::from(&kind), QString::from(&options));
         }
     }

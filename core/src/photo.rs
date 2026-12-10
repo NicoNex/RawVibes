@@ -208,7 +208,13 @@ impl Photo {
 
 /// Integer-factor box filter over any pixel type convertible to RGBA.
 /// Output rows run in parallel.
-pub(crate) fn box_downscale<T: Sync>(src: &[T], width: u32, height: u32, max: u32, rgba: impl Fn(&T) -> [f32; 4] + Sync) -> Photo {
+pub(crate) fn box_downscale<T: Sync>(
+    src: &[T],
+    width: u32,
+    height: u32,
+    max: u32,
+    rgba: impl Fn(&T) -> [f32; 4] + Sync,
+) -> Photo {
     let f = width.max(height).div_ceil(max).max(1);
     let (w, h) = ((width / f).max(1), (height / f).max(1));
     let norm = 1.0 / (f * f) as f32;
@@ -391,7 +397,6 @@ mod tests {
     }
 }
 
-
 #[cfg(test)]
 mod strip_copy_tests {
     use super::*;
@@ -408,7 +413,13 @@ mod strip_copy_tests {
         let old = box_downscale(&rgb, w as u32, h as u32, 256, |p| balanced(*p)).oriented(o);
         let new = new.pyramid().full();
         assert_eq!((new.width, new.height), (old.width, old.height));
-        let d: f64 = new.pixels.iter().zip(&old.pixels).flat_map(|(a, b)| (0..3).map(move |c| (a[c] - b[c]) as f64)).map(|v| v * v).sum();
+        let d: f64 = new
+            .pixels
+            .iter()
+            .zip(&old.pixels)
+            .flat_map(|(a, b)| (0..3).map(move |c| (a[c] - b[c]) as f64))
+            .map(|v| v * v)
+            .sum();
         let rmse = (d / (3 * old.pixels.len()) as f64).sqrt();
         assert!(rmse < 0.01, "rmse {rmse}");
     }

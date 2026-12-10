@@ -1,0 +1,104 @@
+import SwiftUI
+
+/// A frame of the editor, as it arrives: nothing until it does, then fades in.
+struct FrameImage: View {
+    let frame: Frame
+    var contentMode: ContentMode = .fit
+
+    var body: some View {
+        if let image = frame.image {
+            Image(decorative: image, scale: 1)
+                .resizable()
+                .interpolation(.high)
+                .aspectRatio(contentMode: contentMode)
+                .transition(.opacity)
+        }
+    }
+}
+
+/// Five stars; tapping the lit last one clears them (the editor's `toggle`).
+struct Stars: View {
+    let rating: Int
+    var size: CGFloat = 15
+    /// The width each star takes: a finger's on iPad, less under a grid tile on the Mac.
+    var hit: CGFloat = 22
+    let rate: (Int) -> Void
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(1...5, id: \.self) { n in
+                Button {
+                    rate(n)
+                } label: {
+                    Image(systemName: n <= rating ? "star.fill" : "star")
+                        .font(.system(size: size))
+                        .foregroundStyle(n <= rating ? AnyShapeStyle(.yellow) : AnyShapeStyle(.secondary))
+                        .contentTransition(.symbolEffect(.replace))
+                        .frame(minWidth: hit, minHeight: hit + 6)
+                        .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("\(tr("Stars")) \(n)")
+            }
+        }
+        .sensoryFeedback(.selection, trigger: rating)
+    }
+}
+
+/// The selection tick of a photo: a circle, filled when picked.
+struct PickCircle: View {
+    let picked: Bool
+    var size: CGFloat = 26
+    let toggle: () -> Void
+
+    var body: some View {
+        Button(action: toggle) {
+            Image(systemName: picked ? "checkmark.circle.fill" : "circle")
+                .font(.system(size: size, weight: .medium))
+                .symbolRenderingMode(.palette)
+                .foregroundStyle(picked ? .white : .white.opacity(0.9), picked ? Color.accentColor : .black.opacity(0.25))
+                .shadow(color: .black.opacity(0.35), radius: 3, y: 1)
+                .contentTransition(.symbolEffect(.replace))
+                .frame(width: 44, height: 44)
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(picked ? tr("Selected") : tr("Select"))
+        .sensoryFeedback(.selection, trigger: picked)
+    }
+}
+
+/// The editor's messages, at the bottom: glass capsules that go by themselves.
+struct ToastStack: View {
+    @Environment(Engine.self) private var engine
+
+    var body: some View {
+        GlassEffectContainer(spacing: 8) {
+            VStack(spacing: 8) {
+                ForEach(engine.toasts) { t in
+                    HStack(spacing: 12) {
+                        Text(t.text).font(.callout).lineLimit(3)
+                        if !t.action.isEmpty {
+                            Button(t.action) { engine.act(on: t) }
+                                .buttonStyle(.glassProminent)
+                        }
+                    }
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 10)
+                    .glassEffect(.regular, in: .capsule)
+                    .onTapGesture { engine.dismiss(t) }
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+            }
+        }
+        .animation(.spring(duration: 0.35), value: engine.toasts)
+        .padding(.bottom, 20)
+    }
+}
+
+/// The editor's text with its <b> and <a href> markup (`StyledText` in QML), as an attributed string.
+func markup(_ html: String) -> AttributedString {
+    let md = html.replacing(/<a href="([^"]*)">([^<]*)<\/a>/) { "[\($0.2)](\($0.1))" }
+        .replacingOccurrences(of: "<b>", with: "**").replacingOccurrences(of: "</b>", with: "**")
+    return (try? AttributedString(markdown: md)) ?? AttributedString(html)
+}

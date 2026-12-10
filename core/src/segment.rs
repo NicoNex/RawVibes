@@ -138,11 +138,10 @@ impl File {
     }
 }
 
-/// A model file that comes with the app: in `RAWVIBES_MODELS`, then the install's `share/rawvibes/models`, then
+/// A model file that comes with the app: in `RAWVIBES_MODELS`, then the install's `share/rawvibes/models` (`share_dir`), then
 /// this checkout's `models` (development).
 pub(crate) fn shipped(file: &str) -> Option<PathBuf> {
-    let installed =
-        std::env::current_exe().ok().and_then(|e| Some(e.parent()?.parent()?.join("share/rawvibes/models")));
+    let installed = crate::share_dir().map(|d| d.join("rawvibes/models"));
     let dev = Path::new(env!("CARGO_MANIFEST_DIR")).join("../models");
     let dirs = std::env::var_os("RAWVIBES_MODELS").map(PathBuf::from).into_iter().chain(installed).chain([dev]);
     dirs.map(|d| d.join(file)).find(|f| f.is_file())

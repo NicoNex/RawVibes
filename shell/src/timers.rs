@@ -6,7 +6,7 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use crate::app::Msg;
-use crate::bridge::Tx;
+use crate::Tx;
 
 struct Due(Instant, u64, Msg);
 

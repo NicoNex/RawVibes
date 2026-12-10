@@ -1,0 +1,361 @@
+import SwiftUI
+
+/// The tools beside the photo (`Sidebar.qml`): the tabs, the scopes (pinned on top or scrolling with the tab),
+/// the tab's controls. The LUT browser takes the Grade tab's place while open.
+struct Inspector: View {
+    @Environment(Engine.self) private var engine
+    @AppStorage("scopesPinned") private var pinned = true
+
+    private static let tabs: [(key: String, name: String, icon: String)] = [
+        ("photo", "Photo", "camera.aperture"), ("grade", "Grade", "paintpalette"), ("masks", "Masks", "circle.dashed.rectangle"),
+        ("meta", "Metadata", "tag"), ("lab", "LUT Lab", "cube.transparent"),
+    ]
+
+    var body: some View {
+        let tab = engine.s["tab"].string ?? "photo"
+        let browsing = engine.s["browsing"].bool && tab == "grade"
+        VStack(spacing: 0) {
+            TabBar(tabs: Self.tabs, current: tab) { engine.cmd("tab", ["tab": $0]) }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
+            if pinned && tab != "lab" && !browsing {
+                Scopes(pinned: $pinned).padding(.horizontal, 14).padding(.top, 8)
+            }
+            if browsing {
+                LutBrowser().padding(14)
+            } else {
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 10) {
+                        if !pinned && tab != "lab" { Scopes(pinned: $pinned) }
+                        switch tab {
+                        case "grade": GradePage()
+                        case "masks": MasksPage()
+                        case "meta": MetaPage()
+                        case "lab": LabPage()
+                        default: PhotoPage()
+                        }
+                        if tab == "photo" || tab == "grade" {
+                            Button(tr("Reset all"), role: .destructive) { engine.cmd("resetAll") }
+                                .buttonStyle(.borderless)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 14)
+                        }
+                    }
+                    .padding(14)
+                }
+                .scrollDismissesKeyboard(.interactively)
+            }
+        }
+        .animation(.smooth(duration: 0.25), value: tab)
+    }
+}
+
+/// Histogram, waveform or vectorscope of the graded photo (`Scopes.qml`).
+struct Scopes: View {
+    @Environment(Engine.self) private var engine
+    @Binding var pinned: Bool
+    @AppStorage("scopesKind") private var kind = 0
+    @AppStorage("scopesHeight") private var height = 110.0
+    /// The height when the grip was taken: the drag's translation is from there.
+    @State private var gripFrom: Double?
+
+    var body: some View {
+        VStack(spacing: 6) {
+            HStack {
+                Segments(names: [tr("Histogram"), tr("Waveform"), tr("Vectorscope")], index: kind) { kind = $0 }
+                if kind == 2 {
+                    Button(tr("Skin tone line"), systemImage: "person.crop.circle") { engine.cmd("skin", ["on": !engine.s["skin"].bool]) }
+                        .labelStyle(.iconOnly)
+                        .symbolVariant(engine.s["skin"].bool ? .fill : .none)
+                        .buttonStyle(.borderless)
+                }
+                Button(tr("Keep scopes in view while scrolling"), systemImage: pinned ? "pin.fill" : "pin") { pinned.toggle() }
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.borderless)
+            }
+            ZStack {
+                Color.black.opacity(0.35)
+                FrameImage(frame: engine.frame(["hist", "wave", "vec"][kind]), contentMode: kind == 2 ? .fit : .fill)
+                if kind == 2 && engine.s["skin"].bool {
+                    // The skin tone line: 123° from +Cb, between red and yellow.
+                    GeometryReader { g in
+                        let r = min(g.size.width, g.size.height) / 2
+                        let c = CGPoint(x: g.size.width / 2, y: g.size.height / 2)
+                        Path { p in
+                            p.move(to: c)
+                            p.addLine(to: CGPoint(x: c.x + r * cos(123 * .pi / 180), y: c.y - r * sin(123 * .pi / 180)))
+                        }
+                        .stroke(Color(red: 1, green: 0.82, blue: 0.62).opacity(0.9), style: StrokeStyle(lineWidth: 1.5, dash: [3, 2]))
+                    }
+                }
+            }
+            .frame(height: height)
+            .clipShape(.rect(cornerRadius: 12))
+            // A grip to set the height.
+            Capsule().fill(.tertiary).frame(width: 36, height: 4).frame(maxWidth: .infinity, minHeight: 14)
+                .contentShape(.rect)
+                .gesture(DragGesture()
+                    .onChanged { v in
+                        let from = gripFrom ?? height
+                        gripFrom = from
+                        height = min(320, max(50, from + v.translation.height))
+                    }
+                    .onEnded { _ in gripFrom = nil })
+                .accessibilityHidden(true)
+        }
+    }
+}
+
+/// The inspector's tabs: an icon over its name, the current one lit by a pill that slides to the next.
+private struct TabBar: View {
+    let tabs: [(key: String, name: String, icon: String)]
+    let current: String
+    let pick: (String) -> Void
+    @Namespace private var pill
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(tabs, id: \.key) { t in
+                let on = t.key == current
+                Button { pick(t.key) } label: {
+                    VStack(spacing: 3) {
+                        Image(systemName: t.icon)
+                            .font(.system(size: 17, weight: .medium))
+                            .symbolVariant(on ? .fill : .none)
+                            .frame(height: 22)
+                        Text(tr(t.name)).font(.caption2.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
+                    }
+                    // Plain colours, not the vibrant .secondary: on glass that turned the names dark.
+                    .foregroundStyle(on ? Color.white : Color.primary.opacity(0.7))
+                    .frame(maxWidth: .infinity, minHeight: 48)
+                    .background {
+                        if on {
+                            Capsule().fill(Color.accentColor.gradient).matchedGeometryEffect(id: "pill", in: pill)
+                        }
+                    }
+                    .contentShape(.capsule)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(tr(t.name))
+                .accessibilityAddTraits(on ? .isSelected : [])
+            }
+        }
+        .padding(4)
+        .glassEffect(.regular, in: .capsule)
+        .animation(.snappy(duration: 0.3), value: current)
+    }
+}
+
+/// The Photo tab (`PhotoPage.qml`): the photo's signal, then its development (RAWs only), in the order
+/// it is usually done: light and colour, geometry, detail, then the vignette and the grain.
+struct PhotoPage: View {
+    @Environment(Engine.self) private var engine
+
+    var body: some View {
+        let s = engine.s
+        let dev = s["develop"]
+        let raw = s["raw"].bool
+        let ws = dev["asShot"]
+        let kelvins = engine.c["kelvinRange"].doubles
+        let detail = { (label: String, key: String, from: Double?, to: Double?, decimals: Int) -> ValueSlider in
+            ValueSlider(label: label, value: dev["detail"][key].double ?? 0,
+                        range: (from ?? -100)...(to ?? 100), neutral: engine.c["detailDefaults"][key].double,
+                        decimals: decimals) { engine.cmd("detail", ["key": key, "v": $0]) }
+        }
+        let d = { (label: String, key: String) in detail(label, key, nil, nil, 0) }
+        let d0 = { (label: String, key: String) in detail(label, key, 0, nil, 0) }
+        let param = { (label: String, key: String, from: Double) in
+            ValueSlider(label: label, value: s["params"][key].double ?? 0, range: from...100) { engine.cmd("set", ["key": key, "v": $0]) }
+        }
+
+        ToolSection(tr("Input profile")) {
+            ChoiceMenu(title: tr("Input profile"), names: engine.c["profileNames"].strings, index: s["profileIndex"].int ?? 0) {
+                engine.cmd("profile", ["profile": engine.c["profiles"][$0]["key"].key])
+            }
+            Caption(s["profileHint"].string ?? "")
+        }
+        ToolSection(tr("HDR")) {
+            SwitchRow(title: tr("HDR preview"), subtitle: tr("On an HDR screen, the brighter highlights the HDR exports carry"), on: s["hdrPreview"].bool) {
+                engine.cmd("hdrPreview", ["on": $0])
+            }
+            ValueSlider(label: tr("Headroom"), value: s["headroom"].double ?? 2, range: 1...3, neutral: 2, decimals: 1) { engine.cmd("headroom", ["v": $0]) }
+            Caption(tr("Stops above SDR white the highlights of a RAW or log photo reach in the HDR exports (JPEG HDR, JPEG XL, AVIF, PNG HDR). The SDR photo, the grade and the LUT stay as they are."))
+        }
+        PhaseLabel(text: tr("Not in the exported LUT"))
+        PhaseLabel(text: tr("Light and colour"))
+        ToolSection(tr("White balance"), eye: "d:WhiteBalance", available: raw) {
+            HStack {
+                ChoiceMenu(title: tr("White balance preset"), names: engine.c["wbPresets"].strings, index: dev["wbRow"].int ?? 0) { engine.cmd("wbPreset", ["i": $0]) }
+                Button(tr("Pick a neutral grey on the photo (Escape cancels)"), systemImage: "eyedropper") { engine.cmd("pick", ["on": !s["picker"].bool]) }
+                    .labelStyle(.iconOnly)
+                    .symbolVariant(s["picker"].bool ? .fill : .none)
+                    .buttonStyle(.bordered)
+                    .tint(s["picker"].bool ? .accentColor : nil)
+            }
+            ValueSlider(label: tr("Temperature"), value: dev["kelvin"].double ?? 5500, range: (kelvins.first ?? 2000)...(kelvins.last ?? 12000),
+                        neutral: ws[0].double, unit: " K", track: Color.temperatureTrack) { engine.cmd("kelvin", ["v": $0]) }
+            ValueSlider(label: tr("Tint"), value: dev["tint"].double ?? 0, neutral: ws[1].double, track: Color.tintTrack) { engine.cmd("tint", ["v": $0]) }
+        } header: {
+            Button(tr("As in camera: white balance as shot"), systemImage: "camera") { engine.cmd("asShot") }
+                .labelStyle(.iconOnly).buttonStyle(.borderless)
+        }
+        ToolSection(tr("Exposure"), eye: "d:Exposure", available: raw) {
+            ValueSlider(label: tr("Exposure"), value: dev["exposure"].double ?? 0, range: -3...3, decimals: 2, unit: " EV") { engine.cmd("rawExposure", ["v": $0]) }
+        } header: {
+            Button(tr("As in camera: the exposure the camera asks for"), systemImage: "camera") { engine.cmd("cameraExposure") }
+                .labelStyle(.iconOnly).buttonStyle(.borderless)
+        }
+        ToolSection(tr("Shadows and highlights"), eye: "d:Tones", available: raw) {
+            d(tr("Highlights"), "highlights")
+            d(tr("Shadows"), "shadows")
+            Caption(tr("Brightens or darkens whole areas and stops at their edges: no halos, detail kept."))
+        }
+        ToolSection(tr("Presence"), eye: "d:Presence", available: raw) {
+            d(tr("Dehaze"), "dehaze")
+            d0(tr("Local contrast"), "local_contrast")
+        }
+        PhaseLabel(text: tr("Geometry"))
+        ToolSection(tr("Lens"), eye: "d:Lens", available: raw) {
+            LensProfile()
+            Group {
+                d0(tr("Distortion"), "lens_dist_amount")
+                d0(tr("Vignetting"), "lens_vig_amount")
+                SwitchRow(title: tr("Chromatic aberration"), subtitle: tr("The profile's lateral CA correction"), on: dev["lensTca"].bool) { engine.cmd("lensTca", ["on": $0]) }
+            }
+            .disabled(!dev["lensProfile"].bool)
+            Text(tr("Manual corrections")).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).padding(.top, 6)
+            d(tr("Distortion"), "lens_distortion")
+            d(tr("Vignetting"), "lens_vignette")
+            d(tr("Midpoint"), "lens_vignette_mid")
+            d(tr("Red/cyan fringe"), "lens_ca_red")
+            d(tr("Blue/yellow fringe"), "lens_ca_blue")
+            d0(tr("Purple fringe"), "defringe")
+            d0(tr("Green fringe"), "defringe_green")
+            SwitchRow(title: tr("Automatic chromatic aberration"), subtitle: tr("Removes red/cyan fringes"), on: dev["caCorrect"].bool) { engine.cmd("caCorrect", ["on": $0]) }
+        }
+        ToolSection(tr("Crop"), eye: "crop", available: s["hasPhoto"].bool && !s["chart"].bool) {
+            HStack {
+                ChoiceMenu(title: tr("Aspect ratio"), names: engine.c["ratios"].strings, index: s["crop"]["ratio"].int ?? 0) { engine.cmd("cropRatio", ["i": $0]) }
+                Button(tr("Swap orientation"), systemImage: "rotate.right") { engine.cmd("cropSwap") }
+                    .labelStyle(.iconOnly).buttonStyle(.bordered)
+                    .disabled(!s["crop"]["swappable"].bool)
+            }
+            HStack(alignment: .bottom) {
+                ValueSlider(label: tr("Straighten"), value: s["crop"]["angle"].double ?? 0, range: -45...45, decimals: 1, unit: "°") { engine.cmd("cropAngle", ["v": $0]) }
+                Button(tr("Straighten along a line: drag over a horizon or an edge"), systemImage: "level") { engine.cmd("level", ["on": !s["crop"]["levelling"].bool]) }
+                    .labelStyle(.iconOnly).buttonStyle(.bordered)
+                    .tint(s["crop"]["levelling"].bool ? .accentColor : nil)
+            }
+            HStack {
+                let editing = s["crop"]["editing"].bool
+                Button(editing ? tr("Done") : tr("Edit crop"), systemImage: "crop") { engine.cmd("cropEdit", ["on": !editing]) }
+                    .buttonStyle(editing ? AnyButtonStyle(.glassProminent) : AnyButtonStyle(.glass))
+                    .frame(maxWidth: .infinity)
+                Button(tr("Reset")) { engine.cmd("cropReset") }.buttonStyle(.borderless)
+            }
+        }
+        PhaseLabel(text: tr("Detail"))
+        ToolSection(tr("Noise reduction"), eye: "d:Noise", available: raw) {
+            let ai = dev["nrAi"].bool
+            Segments(names: [tr("Classic"), tr("AI")], index: ai ? 1 : 0) { engine.cmd("nrAi", ["on": $0 == 1]) }
+            if dev["aiBusy"].bool && ai {
+                HStack {
+                    ProgressView(value: dev["aiFraction"].double ?? 0) { Text(tr("Denoising…")).font(.caption) }
+                    Button(tr("Stop and use classic noise reduction"), systemImage: "stop.circle") { engine.cmd("nrAi", ["on": false]) }
+                        .labelStyle(.iconOnly).buttonStyle(.borderless)
+                }
+            }
+            if let msg = dev["aiMsg"].string { Caption(msg).foregroundStyle(.tint) }
+            if ai {
+                d0(tr("Strength"), "nr_ai_strength")
+            } else {
+                d0(tr("Luminance"), "nr_luma")
+                d0(tr("Detail"), "nr_detail").disabled((dev["detail"]["nr_luma"].double ?? 0) <= 0)
+            }
+            d0(tr("Chrominance"), "nr_chroma")
+        }
+        ToolSection(tr("Detail"), eye: "d:Detail", available: raw) {
+            d0(tr("Capture sharpening"), "sharpen")
+            detail(tr("Capture radius"), "sharpen_radius", 0.5, 2, 1)
+            d0(tr("Sharpening"), "usm")
+            detail(tr("Sharpening radius"), "usm_radius", 0.5, 3, 1)
+            d0(tr("Sharpening threshold"), "usm_threshold")
+        }
+        PhaseLabel(text: tr("Effects"))
+        ToolSection(tr("Vignette"), eye: "g:Vignette", open: false) {
+            param(tr("Amount"), "vignette", -100)
+            param(tr("Midpoint"), "vignette_mid", -100)
+            param(tr("Roundness"), "vignette_round", -100)
+            param(tr("Feather"), "vignette_feather", -100)
+        }
+        ToolSection(tr("Film grain"), eye: "g:Grain", open: false) {
+            ChoiceMenu(title: tr("Film"), names: engine.c["films"].strings, index: s["film"].int ?? 0) { engine.cmd("film", ["i": $0]) }
+            param(tr("Amount"), "grain", 0)
+            param(tr("Size"), "grain_size", -100)
+            param(tr("Roughness"), "grain_roughness", -100)
+            param(tr("Colour"), "grain_color", 0)
+            param(tr("In the shadows"), "grain_shadows", -100)
+            param(tr("In the highlights"), "grain_highlights", -100)
+        }
+    }
+}
+
+/// The lensfun profile of the open RAW (`LensProfile.qml`): found from its EXIF or chosen, with the focal
+/// length and aperture to read it at when the photo does not say.
+struct LensProfile: View {
+    @Environment(Engine.self) private var engine
+    @State private var choosing = false
+    @State private var search = ""
+
+    var body: some View {
+        let dev = engine.s["develop"]
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(tr("Profile"))
+                    Text(dev["lensStatus"].string ?? "—").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
+                Spacer()
+                Button(tr("Change…")) {
+                    choosing = true
+                    engine.cmd("lensSearch", ["text": search])
+                }
+                .buttonStyle(.borderless)
+                .popover(isPresented: $choosing) {
+                    NavigationStack {
+                        List {
+                            Button(tr("Automatic (from the photo)")) { engine.cmd("lensPick"); choosing = false }
+                            Button(tr("No profile")) { engine.cmd("lensNone"); choosing = false }
+                            ForEach(dev["lensResults"].array, id: \.self) { l in
+                                Button("\(l["maker"].string ?? "") \(l["model"].string ?? "")") {
+                                    engine.cmd("lensPick", ["maker": l["maker"].key, "model": l["model"].key])
+                                    choosing = false
+                                }
+                            }
+                        }
+                        .searchable(text: $search, prompt: tr("Search lenses"))
+                        .onChange(of: search) { engine.cmd("lensSearch", ["text": search]) }
+                    }
+                    .frame(minWidth: 340, minHeight: 420)
+                }
+            }
+            if dev["lensAsked"].bool {
+                let focal = dev["lensFocal"].double ?? 0
+                let aperture = dev["lensAperture"].double ?? 0
+                Stepper(value: Binding(get: { focal.rounded() }, set: { engine.cmd("lensManual", ["focal": $0, "aperture": aperture]) }), in: 0...2000) {
+                    LabeledContent(tr("Focal length (mm)"), value: "\(Int(focal))")
+                }
+                Stepper(value: Binding(get: { aperture }, set: { engine.cmd("lensManual", ["focal": focal, "aperture": $0]) }), in: 0...64, step: 0.1) {
+                    LabeledContent(tr("Aperture (f/)"), value: aperture.formatted(.number.precision(.fractionLength(1))))
+                }
+            }
+        }
+    }
+}
+
+/// A button style chosen at run time (prominent while a mode is on).
+struct AnyButtonStyle: PrimitiveButtonStyle {
+    private let make: (Configuration) -> AnyView
+    init<S: PrimitiveButtonStyle>(_ style: S) { make = { c in AnyView(Button(role: c.role, action: c.trigger) { c.label }.buttonStyle(style)) } }
+    func makeBody(configuration: Configuration) -> some View { make(configuration) }
+}

@@ -1,16 +1,10 @@
-#![recursion_limit = "512"]
 // Windows: a release build opens no console window next to the app.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 //! RawVibes with a Qt 6 / QML interface, alongside the GTK one: the same core and edits.
 
-mod app;
 mod bridge;
-mod hdr;
-mod i18n;
-mod instance;
-mod settings;
-mod timers;
-mod view;
+
+use rawvibes_shell::{app, i18n};
 
 use cxx_qt::casting::Upcast;
 use cxx_qt_lib::QQuickStyle;

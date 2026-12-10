@@ -2,6 +2,7 @@
 #   make run FILE=photo.RW2     debug run, optionally opening a photo
 #   make release / run-release  optimised build
 #   make qt / run-qt            the Qt interface, optimised; qt-debug / run-qt-debug for a debug build
+#   make swift / run-swift      the SwiftUI interface for macOS, optimised (Xcode, xcodegen); swift-debug / run-swift-debug
 #   make install PREFIX=~/.local     the GTK interface; install-qt the Qt one (both share install-data)
 #   make arch / arch-qt         build the Arch Linux package with makepkg: rawvibes (GTK) or rawvibes-qt (Qt)
 #   make dmg / dmg-qt           build a macOS .dmg, GTK or Qt (run on macOS; dylibbundler / macdeployqt)
@@ -45,7 +46,7 @@ DML_SHA    := 4e7cb7ddce8cf837a7a75dc029209b520ca0101470fcdf275c1f49736a3615b9
 # macOS: shasum (its sha256sum -c reads no stdin); Linux: sha256sum.
 SHA256     := $(shell command -v shasum >/dev/null && echo shasum -a 256 || echo sha256sum)
 
-.PHONY: all build run release run-release qt run-qt qt-debug run-qt-debug test check fmt clean install install-data install-gtk install-qt uninstall arch arch-qt dmg dmg-qt setup-qt pot locale models lensfun
+.PHONY: all build run release run-release qt run-qt qt-debug run-qt-debug test check fmt clean install install-data install-gtk install-qt uninstall arch arch-qt dmg dmg-qt setup-qt pot locale models lensfun share-into swift run-swift swift-debug run-swift-debug
 
 all: release
 
@@ -133,13 +134,35 @@ $(ORT)/$(ORT_WIN):
 $(ORT)/$(DML):
 	$(call fetch,$@,$(DML_URL),$(DML_SHA))
 
-# ONNX Runtime and its licence into the .app $(1), before it is signed.
+# ONNX Runtime into the Frameworks folder $(1), its licence into $(2).
 define ort_mac
 	tar xzf $(ORT)/$(ORT_MAC) -C $(ORT)
-	install -d $(1)/Contents/Frameworks $(1)/Contents/share/licenses/onnxruntime
-	install -m755 $(ORT)/$(ORT_MAC:.tgz=)/lib/libonnxruntime.dylib $(1)/Contents/Frameworks/
-	install -m644 $(ORT)/$(ORT_MAC:.tgz=)/LICENSE $(ORT)/$(ORT_MAC:.tgz=)/ThirdPartyNotices.txt $(1)/Contents/share/licenses/onnxruntime/
+	install -d $(1) $(2)
+	install -m755 $(ORT)/$(ORT_MAC:.tgz=)/lib/libonnxruntime.dylib $(1)/
+	install -m644 $(ORT)/$(ORT_MAC:.tgz=)/LICENSE $(ORT)/$(ORT_MAC:.tgz=)/ThirdPartyNotices.txt $(2)/
 endef
+
+# The SwiftUI app for the Mac; its build phase builds the Rust editor (release or debug, as the app) and copies
+# the data in (share-into). FILE opens a photo.
+SWIFTBUILD = cd swift && xcodegen generate --quiet && xcodebuild -quiet -project RawVibes.xcodeproj -scheme RawVibes \
+	-configuration $(1) -destination 'platform=macOS' -derivedDataPath ../target/swift CODE_SIGNING_ALLOWED=NO build
+SWIFTAPP = target/swift/Build/Products/$(1)/RawVibes.app
+
+swift run-swift: CONF := Release
+swift-debug run-swift-debug: CONF := Debug
+swift swift-debug:
+	$(call SWIFTBUILD,$(CONF))
+
+run-swift: swift
+run-swift-debug: swift-debug
+run-swift run-swift-debug:
+	open -a $(call SWIFTAPP,$(CONF)) $(FILE)
+
+# The Swift app's bundle data (swift/scripts/rust.sh): `make share-into RES=<Resources> FRAMEWORKS=<Frameworks>`, MAC=1 for the
+# Neural Engine's SAM 3 encoder. ONNX Runtime goes beside it in Frameworks only on the Mac, if downloaded.
+share-into: locale lensfun
+	$(call share_data,$(RES),$(if $(MAC),$(SAM3_MAC)))
+	$(if $(MAC),$(if $(wildcard $(ORT)/$(ORT_MAC)),$(call ort_mac,$(FRAMEWORKS),$(RES)/share/licenses/onnxruntime)))
 
 # install-gtk and install-qt take the binaries as built (`make release` builds both).
 install: release install-data install-gtk
@@ -213,7 +236,7 @@ dmg: release models target/RawVibes.icns $(ORT)/$(ORT_MAC)
 	yes quit | dylibbundler -of -b -s $(BREW)/lib -d $(APP)/Contents/libs -p @executable_path/../libs/ -x $(APP)/Contents/MacOS/$(BIN)-bin \
 	  $(foreach f,$(wildcard $(BREW)/$(PIXBUF)/loaders/*.so),-x $(APP)/Contents/$(PIXBUF)/loaders/$(notdir $(f)))
 	cp target/RawVibes.icns $(APP)/Contents/Resources/
-	$(call ort_mac,$(APP))
+	$(call ort_mac,$(APP)/Contents/Frameworks,$(APP)/Contents/share/licenses/onnxruntime)
 	# dylibbundler's install_name_tool edits break signatures; arm64 refuses to run unsigned code.
 	codesign --force --deep -s - $(APP)
 	install -d target/dmg
@@ -240,7 +263,7 @@ dmg-qt: qt models target/RawVibes.icns $(ORT)/$(ORT_MAC)
 	cp target/RawVibes.icns $(QTAPP)/Contents/Resources/
 	$(call share_data,$(QTAPP)/Contents,$(SAM3_MAC))
 	macdeployqt $(QTAPP) -qmldir=qt/qml
-	$(call ort_mac,$(QTAPP))
+	$(call ort_mac,$(QTAPP)/Contents/Frameworks,$(QTAPP)/Contents/share/licenses/onnxruntime)
 	codesign --force --deep -s - $(QTAPP)
 	install -d target/dmg-qt
 	cp -R $(QTAPP) target/dmg-qt/

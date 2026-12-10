@@ -1,0 +1,19 @@
+[package]
+name = "rawvibes-shell"
+description = "RawVibes' editor controller: state as JSON, named commands; shared by the Qt and Swift interfaces"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+rawvibes-core = { path = "../core" }
+dirs = "6"
+half = "2"
+rayon = "1.12"
+notify = "8"
+serde = "1"
+serde_json = "1"
+
+# The languages chosen in System Settings (i18n.rs).
+[target.'cfg(target_vendor = "apple")'.dependencies]
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSLocale", "NSString"] }

@@ -36,3 +36,19 @@ pub mod segment;
 pub mod sidecar;
 mod tones;
 pub mod view;
+
+use std::path::PathBuf;
+use std::sync::OnceLock;
+
+static SHARE: OnceLock<PathBuf> = OnceLock::new();
+
+/// Where the installed data is (`share/`: rawvibes/lensfun.json, rawvibes/models, locale), when the
+/// front-end knows better (an app bundle); once, before anything reads it.
+pub fn set_share_dir(dir: PathBuf) {
+    let _ = SHARE.set(dir);
+}
+
+/// The installed data: as set, else `<prefix>/share` beside `<prefix>/bin`.
+pub fn share_dir() -> Option<PathBuf> {
+    SHARE.get().cloned().or_else(|| std::env::current_exe().ok().and_then(|exe| Some(exe.parent()?.parent()?.join("share"))))
+}

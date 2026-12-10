@@ -33,7 +33,7 @@ pub fn constants() -> Value {
         .collect();
     json!({
         "debug": std::env::var_os("RAWVIBES_DEBUG").is_some(),
-        "labels": Label::ALL.iter().map(|&l| json!({ "key": l, "name": label_name(l) })).collect::<Vec<_>>(),
+        "labels": Label::ALL.iter().map(|&l| json!({ "key": l, "name": label_name(l), "colour": label_colour(l) })).collect::<Vec<_>>(),
         "rollFilters": roll_filters(),
         "bandNames": band_names(),
         "bands": band_colours(),
@@ -629,6 +629,18 @@ fn wb_presets() -> Vec<String> {
         .take(WB_PRESETS.len() + 1)
         .chain(std::iter::once(gettext("Custom")))
         .collect()
+}
+
+/// As the filmstrip marks a photo (`qt/qml/Theme.qml` `labels`); None has none.
+fn label_colour(l: Label) -> Option<&'static str> {
+    match l {
+        Label::None => None,
+        Label::Red => Some("#e5534b"),
+        Label::Yellow => Some("#e0c040"),
+        Label::Green => Some("#57c46a"),
+        Label::Blue => Some("#5b8def"),
+        Label::Purple => Some("#b06ce0"),
+    }
 }
 
 fn label_name(l: Label) -> String {

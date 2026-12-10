@@ -161,6 +161,7 @@ fn meta_field(k: &str) -> Option<MetaField> {
 pub fn command(name: &str, a: &Value) -> Option<Msg> {
     Some(match name {
         "open" => Msg::Open,
+        "save" => Msg::Save,
         "rollSeen" => Msg::RollSeen(typed(a, "ids")?),
         "rollSelect" => Msg::RollSelect(u(a, "i")),
         "rollRemove" => Msg::RollRemove(u(a, "i")),

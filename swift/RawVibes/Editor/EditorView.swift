@@ -1,0 +1,196 @@
+import SwiftUI
+
+/// The editor (`Main.qml`): the photo (or the grid of all, or the LUT Lab's), the filmstrip under it,
+/// the tools in the inspector, the commands in the toolbar.
+struct EditorView: View {
+    @Environment(Engine.self) private var engine
+    @State private var inspector = true
+    @State private var showStrip = true
+    @FocusState private var canvasFocus: Bool
+
+    private var s: Doc { engine.s }
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 0) {
+                ZStack {
+                    if s["tab"].string == "lab" {
+                        LabCanvas()
+                    } else if s["grid"].bool {
+                        RollGrid().transition(.opacity)
+                    } else {
+                        PhotoCanvas()
+                    }
+                }
+                .animation(.smooth(duration: 0.3), value: s["grid"].bool)
+                if s["hasPhoto"].bool && s["tab"].string != "lab" && !s["grid"].bool {
+                    StatusBar()
+                }
+                if showStrip && !engine.roll.isEmpty {
+                    Filmstrip().transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+            }
+            .animation(.snappy, value: showStrip)
+            .ignoresSafeArea(.container, edges: .bottom)
+            .navigationTitle(s["hasPhoto"].bool ? s["title"].string ?? "RawVibes" : "RawVibes")
+            .navigationSubtitle(s["photoInfo"].string ?? "")
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar { toolbar }
+            .inspector(isPresented: $inspector) {
+                Inspector()
+                    .inspectorColumnWidth(min: 330, ideal: 390, max: 560)
+            }
+            .focusable()
+            .focused($canvasFocus)
+            .focusEffectDisabled()
+            .onKeyPress(phases: .down) { key in keys(key) }
+            .onAppear { canvasFocus = true }
+            .sheet(isPresented: Binding(get: { s["export"]["open"].bool }, set: { if !$0 { engine.cmd("exportClosed") } })) {
+                ExportSheet()
+            }
+            #if os(iOS)
+            .sheet(isPresented: Bindable(engine).showPrefs) { NavigationStack { PreferencesView() } }
+            #endif
+        }
+    }
+
+    @ToolbarContentBuilder private var toolbar: some ToolbarContent {
+        ToolbarItemGroup(placement: .navigation) {
+            Button(tr("Back to the photos"), systemImage: "chevron.backward") { engine.cmd("libraryShow") }
+            Button(tr("Open Photo"), systemImage: "plus") { engine.cmd("open") }
+        }
+        ToolbarItemGroup(placement: .primaryAction) {
+            Button(tr("Undo"), systemImage: "arrow.uturn.backward") { engine.cmd("undo") }
+                .disabled(!s["undo"].bool)
+            Button(tr("Redo"), systemImage: "arrow.uturn.forward") { engine.cmd("redo") }
+                .disabled(!s["redo"].bool)
+        }
+        ToolbarSpacer(.fixed, placement: .primaryAction)
+        ToolbarItemGroup(placement: .primaryAction) {
+            toggle(tr("Before / after"), "rectangle.split.2x1", "compare")
+            toggle(tr("Show clipping"), "exclamationmark.triangle", "overlay")
+            toggle(tr("Test chart"), "squareshape.split.3x3", "chart")
+            Button(tr("As in camera: white balance and exposure as shot"), systemImage: "camera") { engine.cmd("asInCamera") }
+                .disabled(!s["raw"].bool)
+        }
+        ToolbarSpacer(.fixed, placement: .primaryAction)
+        ToolbarItem(placement: .primaryAction) { PresetsMenu() }
+        ToolbarItem(placement: .primaryAction) { ExportMenu() }
+        ToolbarItem(placement: .primaryAction) { moreMenu }
+        ToolbarItem(placement: .primaryAction) {
+            Button(tr("Show panel"), systemImage: "sidebar.trailing") { withAnimation { inspector.toggle() } }
+        }
+    }
+
+    private func toggle(_ title: String, _ icon: String, _ key: String) -> some View {
+        let on = s[key].bool
+        return Button(title, systemImage: icon) { engine.cmd(key, ["on": !on]) }
+            .symbolVariant(on ? .fill : .none)
+            .tint(on ? .accentColor : nil)
+            .accessibilityAddTraits(on ? .isSelected : [])
+    }
+
+    private var moreMenu: some View {
+        Menu {
+            Button(tr("Copy Edits"), systemImage: "doc.on.doc") { engine.cmd("copyEdits") }
+                .disabled(!s["hasPhoto"].bool)
+            Button(tr("Paste Edits"), systemImage: "doc.on.clipboard") { engine.cmd("pasteEdits") }
+                .disabled(!s["clipboard"].bool)
+            Button(tr("Paste Edits to All Photos"), systemImage: "square.on.square") { engine.cmd("pasteEditsAll") }
+                .disabled(!s["clipboard"].bool || engine.roll.count < 2)
+            Button(tr("Reset All Edits"), systemImage: "arrow.counterclockwise", role: .destructive) { engine.cmd("resetAll") }
+            Divider()
+            Button(tr("Merge Brackets to HDR…"), systemImage: "camera.aperture") { engine.cmd("mergeHdr") }
+            Divider()
+            BackgroundPicker()
+            Toggle(isOn: $showStrip) { Label(tr("Show the filmstrip"), systemImage: "film") }
+            #if os(iOS)
+            Divider()
+            Button(tr("Preferences"), systemImage: "gearshape") { engine.showPrefs = true }
+            #endif
+        } label: {
+            Label(tr("Main Menu"), systemImage: "ellipsis")
+        }
+    }
+
+    /// The single-key shortcuts of `Main.qml`: stars, labels, the views. Only while no field has the keyboard.
+    private func keys(_ key: KeyPress) -> KeyPress.Result {
+        guard key.modifiers.subtracting(.shift).isEmpty else { return .ignored }
+        let c = key.characters.lowercased()
+        let masks = s["tab"].string == "masks"
+        switch c {
+        case "0", "1", "2", "3", "4", "5": engine.cmd("rate", ["n": Int(c)!, "toggle": false])
+        case "6", "7", "8", "9": engine.cmd("mark", ["label": ["Red", "Yellow", "Green", "Blue"][Int(c)! - 6]])
+        case "\\": engine.cmd("compare", ["on": !s["compare"].bool])
+        case "t": engine.cmd("chart", ["on": !s["chart"].bool])
+        case "c": engine.cmd("overlay", ["on": !s["overlay"].bool])
+        case "k": engine.cmd("skin", ["on": !s["skin"].bool])
+        case "g" where engine.roll.count > 1: engine.cmd("grid", ["on": !s["grid"].bool])
+        case "r": engine.cmd("cropEdit", ["on": !s["crop"]["editing"].bool])
+        case "b": engine.cmd("browse", ["on": !s["browsing"].bool])
+        case "o" where masks: engine.cmd("mask", ["edit": ["Show": !s["masks"]["show"].bool]])
+        case "a" where masks: engine.cmd("mask", ["edit": ["Follow": !s["masks"]["brush"]["follow"].bool]])
+        case "[" where masks: engine.cmd("mask", ["edit": ["Brush": ["Size", (s["masks"]["brush"]["size"].double ?? 0) - 4]]])
+        case "]" where masks: engine.cmd("mask", ["edit": ["Brush": ["Size", (s["masks"]["brush"]["size"].double ?? 0) + 4]]])
+        default:
+            switch key.key {
+            case .escape: engine.cmd("escape")
+            case .return where s["crop"]["editing"].bool: engine.cmd("cropEdit", ["on": false])
+            case .delete where masks: engine.cmd("mask", ["edit": "DeleteSelected"])
+            default: return .ignored
+            }
+        }
+        return .handled
+    }
+}
+
+/// The open photo's stars and colour label.
+private struct Marks: View {
+    @Environment(Engine.self) private var engine
+
+    var body: some View {
+        let s = engine.s
+        HStack(spacing: 6) {
+            Stars(rating: s["rating"].int ?? 0, size: 13, hit: 20) { engine.cmd("rate", ["n": $0, "toggle": true]) }
+            Divider().frame(height: 16)
+            // The colour labels in a row, as Lightroom's: a click gives one, a second takes it off.
+            ForEach(engine.c["labels"].array.filter { engine.labelColours[$0["key"].key] != nil }, id: \.self["key"].key) { l in
+                let key = l["key"].key
+                let on = s["label"].key == key
+                Button {
+                    engine.cmd("mark", ["label": on ? "None" : key])
+                } label: {
+                    Circle()
+                        .fill(engine.labelColours[key] ?? .clear)
+                        .frame(width: on ? 14 : 11, height: on ? 14 : 11)
+                        .overlay { Circle().strokeBorder(.white.opacity(on ? 0.9 : 0), lineWidth: 2) }
+                        .frame(width: 20, height: 24)
+                        .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .help(l["name"].string ?? "")
+                .accessibilityLabel(l["name"].string ?? "")
+                .accessibilityAddTraits(on ? .isSelected : [])
+            }
+        }
+    }
+}
+
+/// Under the photo: its stars and colour label, then the zoom; out of the photo's way.
+private struct StatusBar: View {
+    @Environment(Engine.self) private var engine
+
+    var body: some View {
+        HStack {
+            Marks()
+            Spacer()
+            if engine.s["canvas"].string == "image" && !engine.s["chart"].bool { ZoomBar() }
+        }
+        .padding(.horizontal, 14)
+        .frame(height: 38)
+        .background(.bar)
+        .overlay(alignment: .top) { Divider() }
+    }
+}

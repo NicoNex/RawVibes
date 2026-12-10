@@ -1,0 +1,115 @@
+import SwiftUI
+
+@main
+struct RawVibesApp: App {
+    @State private var engine = Engine.shared
+    @Environment(\.scenePhase) private var phase
+    #if os(macOS)
+    @NSApplicationDelegateAdaptor private var delegate: AppDelegate
+    #endif
+
+    /// Before any view asks for a translation: `tr` keeps what it gets.
+    init() { Engine.shared.start() }
+
+    var body: some Scene {
+        WindowGroup {
+            Root()
+                .environment(engine)
+                #if os(macOS)
+                .frame(minWidth: 960, minHeight: 600)
+                #endif
+        }
+        .onChange(of: phase) { if phase != .active { engine.save() } }
+        #if os(macOS)
+        .windowToolbarStyle(.unified)
+        #endif
+        .commands { EditorCommands(engine: engine) }
+
+        #if os(macOS)
+        Settings {
+            PreferencesView().environment(engine).frame(width: 520)
+        }
+        #endif
+    }
+}
+
+#if os(macOS)
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    func applicationWillTerminate(_ notification: Notification) {
+        Engine.shared.shutdown()
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+
+    /// Debugging aid, as Qt's `--shot`: `RAWVIBES_SHOT=<file.png>` saves the window after `RAWVIBES_WAIT` seconds
+    /// (default 6), then quits; `RAWVIBES_DO=<command>:<json>;…` runs commands first, and `RAWVIBES_PANEL=<height>`
+    /// saves the inspector alone, that tall, instead of the window. No screen recording needed.
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        let env = ProcessInfo.processInfo.environment
+        guard let shot = env["RAWVIBES_SHOT"] else { return }
+        let wait = Double(env["RAWVIBES_WAIT"] ?? "") ?? 6
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+            for c in (env["RAWVIBES_DO"] ?? "").split(separator: ";") {
+                let (name, json) = c.firstIndex(of: ":").map { (String(c[..<$0]), String(c[c.index(after: $0)...])) } ?? (String(c), "{}")
+                let args = (try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [String: Any] ?? [:]
+                Engine.shared.cmd(name, args)
+            }
+        }
+        // Laid out a while before it is saved, for what it loads to arrive.
+        let panel: NSView? = Double(env["RAWVIBES_PANEL"] ?? "").map { tall in
+            let panel = NSHostingView(rootView: Inspector().environment(Engine.shared))
+            panel.frame = NSRect(x: 0, y: 0, width: 400, height: tall)
+            panel.appearance = NSAppearance(named: .darkAqua)
+            return panel
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + wait) {
+            guard let view = panel ?? NSApp.windows.first(where: \.isVisible)?.contentView?.superview,
+                  let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else {
+                print("rawvibes: no window to save; windows: \(NSApp.windows)")
+                return NSApp.terminate(nil)
+            }
+            view.cacheDisplay(in: view.bounds, to: rep)
+            do { try rep.representation(using: .png, properties: [:])?.write(to: URL(filePath: shot)) } catch { print("rawvibes: \(error)") }
+            NSApp.terminate(nil)
+        }
+    }
+
+    /// Photos opened from the Finder, or dropped on the Dock icon.
+    func application(_ application: NSApplication, open urls: [URL]) {
+        Engine.shared.cmd("rollAdd", ["paths": urls.map(\.path)])
+    }
+}
+#endif
+
+/// The library or the editor, and over both the editor's dialogs and messages.
+struct Root: View {
+    @Environment(Engine.self) private var engine
+    @State private var resumed = false
+
+    var body: some View {
+        ZStack {
+            if engine.s["library"].bool {
+                LibraryView()
+                    .transition(.opacity)
+            } else {
+                EditorView()
+                    .transition(.opacity)
+            }
+        }
+        .animation(.smooth(duration: 0.35), value: engine.s["library"].bool)
+        .overlay(alignment: .bottom) { ToastStack() }
+        .modifier(DialogHost())
+        .task {
+            // Started with no photos: back to where it was closed (Qt does the same after 500 ms, for the Finder's).
+            try? await Task.sleep(for: .milliseconds(400))
+            if !resumed, engine.s["library"].bool, engine.library["dir"].isNull {
+                resumed = true
+                engine.cmd("libraryResume")
+            }
+        }
+        .onOpenURL { url in
+            Access.keep(url)
+            engine.cmd("rollAdd", ["paths": [url.path]])
+        }
+    }
+}

@@ -1,0 +1,108 @@
+import SwiftUI
+
+/// Preferences (`qt/qml/PrefsDialog.qml`): the LUT library, how RAWs preview, what exports carry.
+/// The Mac's Settings window; a sheet on iPad.
+struct PreferencesView: View {
+    @Environment(Engine.self) private var engine
+
+    var body: some View {
+        TabView {
+            Tab(tr("General"), systemImage: "gearshape") { general }
+            Tab(tr("Metadata"), systemImage: "person.text.rectangle") { metadata }
+        }
+        .scenePadding()
+    }
+
+    private var general: some View {
+        let s = engine.s
+        return Form {
+            Section(tr("LUT library")) {
+                LabeledContent(tr("LUT folder")) {
+                    HStack {
+                        Text(s["lutFolder"].string ?? tr("No folder"))
+                            .lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary)
+                        Button(tr("Choose folder"), systemImage: "folder") { engine.cmd("chooseFolder") }
+                            .labelStyle(.iconOnly)
+                    }
+                }
+                Text(tr("LUT files in this folder and its subfolders appear in the LUT browser.")).font(.caption).foregroundStyle(.secondary)
+            }
+            Section(tr("RAW development")) {
+                LabeledContent(tr("Preview while editing")) {
+                    ChoiceMenu(title: tr("Preview while editing"), names: engine.c["qualities"].strings, index: s["quality"].int ?? 0) { engine.cmd("quality", ["i": $0]) }
+                }
+                Text(tr("Faster previews are softer while you drag. Automatic measures this computer's graphics card and keeps dragging smooth.")).font(.caption).foregroundStyle(.secondary)
+                SwitchRow(title: tr("Sharpen the preview when you stop"),
+                          subtitle: tr("Renders the full-quality frame after each change. Turn off on slower computers to keep editing responsive."),
+                          on: s["refine"].bool) { engine.cmd("refine", ["on": $0]) }
+                SwitchRow(title: tr("Open RAWs as in camera"), subtitle: tr("A RAW you have not edited yet starts from the camera's white balance and exposure."),
+                          on: s["asInCameraOnOpen"].bool) { engine.cmd("asInCameraOnOpen", ["on": $0]) }
+            }
+            Section(tr("Preview background")) {
+                BackgroundPicker().pickerStyle(.segmented)
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    private var metadata: some View {
+        let pr = engine.s["prefs"]
+        let policies = engine.c["policies"].array
+        return Form {
+            Section(tr("Export")) {
+                Picker(tr("Metadata in exported photos"), selection: Binding(get: { pr["policy"].int ?? 0 }, set: { engine.cmd("metaPolicy", ["tag": policies[$0]["tag"].string ?? ""]) })) {
+                    ForEach(Array(policies.enumerated()), id: \.offset) { i, p in Text(p["name"].string ?? "").tag(i) }
+                }
+                Text(engine.c["policies"][pr["policy"].int ?? 0]["hint"].string ?? "").font(.caption).foregroundStyle(.secondary)
+                CommitField(title: tr("File name suffix"), value: pr["suffix"].string ?? "", live: true) { engine.cmd("exportSuffix", ["text": $0]) }
+                Text(tr("Exported photos are named after the original plus this suffix (_edit when empty).")).font(.caption).foregroundStyle(.secondary)
+            }
+            Section(tr("Author")) {
+                CommitField(title: tr("Creator"), value: pr["author"].string ?? "") { engine.cmd("authorDefault", ["key": "author", "text": $0]) }
+                CommitField(title: tr("Copyright"), value: pr["copyright"].string ?? "") { engine.cmd("authorDefault", ["key": "copyright", "text": $0]) }
+                CommitField(title: tr("Email"), value: pr["email"].string ?? "") { engine.cmd("authorDefault", ["key": "email", "text": $0]) }
+                CommitField(title: tr("Website"), value: pr["website"].string ?? "") { engine.cmd("authorDefault", ["key": "website", "text": $0]) }
+                Text(tr("Written into every export whose photo leaves the field empty. In the copyright, {year} becomes the year the photo was taken and {creator} the creator.")).font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .formStyle(.grouped)
+    }
+}
+
+/// A text field that sends what was typed when done (or as typed, `live`), and follows the editor otherwise.
+struct CommitField: View {
+    let title: String
+    let value: String
+    var live = false
+    var axis: Axis = .horizontal
+    /// Shown while empty; the title by default, nothing where the title is already over the field.
+    var prompt: String?
+    let commit: (String) -> Void
+    @State private var text = ""
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        TextField(title, text: $text, prompt: Text(prompt ?? title), axis: axis)
+            .focused($focused)
+            .onAppear { text = value }
+            .onChange(of: value) { if !focused { text = value } }
+            .onChange(of: text) { if live && focused { commit(text) } }
+            .onChange(of: focused) { if !focused && !live && text != value { commit(text) } }
+            .onSubmit { commit(text) }
+    }
+}
+
+/// The canvas's background: default, black or white.
+struct BackgroundPicker: View {
+    @Environment(Engine.self) private var engine
+
+    var body: some View {
+        Picker(selection: Binding(get: { engine.s["prefs"]["background"].string ?? "default" }, set: { engine.cmd("background", ["name": $0]) })) {
+            Text(tr("Default")).tag("default")
+            Text(tr("Black")).tag("black")
+            Text(tr("White")).tag("white")
+        } label: {
+            Label(tr("Preview background"), systemImage: "circle.lefthalf.filled")
+        }
+    }
+}

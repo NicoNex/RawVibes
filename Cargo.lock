@@ -1565,11 +1565,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "jpegxl-src"
+version = "0.13.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fd1f5e5beddf52828c072887b7c10e0beea1651d39534e9e95f82710fd259ee7"
+dependencies = [
+ "cmake",
+]
+
+[[package]]
 name = "jpegxl-sys"
 version = "0.14.0+libjxl-0.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "19920e882934050e2c5e215405ae38611762c7cef3ad24a0847653cfd734bdef"
 dependencies = [
+ "jpegxl-src",
  "pkg-config",
 ]
 
@@ -2732,6 +2742,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "rawvibes-ffi"
+version = "0.1.0"
+dependencies = [
+ "rawvibes-core",
+ "rawvibes-shell",
+ "serde_json",
+]
+
+[[package]]
 name = "rawvibes-qt"
 version = "0.1.0"
 dependencies = [
@@ -2739,11 +2758,19 @@ dependencies = [
  "cxx-qt",
  "cxx-qt-build",
  "cxx-qt-lib",
+ "qt-build-utils",
+ "rawvibes-shell",
+ "serde_json",
+]
+
+[[package]]
+name = "rawvibes-shell"
+version = "0.1.0"
+dependencies = [
  "dirs",
- "gettext-sys",
  "half",
  "notify",
- "qt-build-utils",
+ "objc2-foundation",
  "rawvibes-core",
  "rayon",
  "serde",

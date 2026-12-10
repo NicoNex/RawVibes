@@ -566,7 +566,7 @@ impl App {
             }
         }
         if !gone.is_empty() {
-            gone.into_iter().for_each(|id| crate::bridge::rv_shrink(&format!("roll/{id}")));
+            gone.into_iter().for_each(|id| self.tx.shrink_image(&format!("roll/{id}")));
             self.upload_roll();
         }
         if self.roll_loading.is_some() {
@@ -1297,7 +1297,7 @@ impl App {
         });
         self.watcher = watcher
             .and_then(|mut w| w.watch(dir, RecursiveMode::Recursive).map(|_| w))
-            .inspect_err(|e| eprintln!("rawvibes-qt: cannot watch {}: {e}", dir.display()))
+            .inspect_err(|e| eprintln!("rawvibes: cannot watch {}: {e}", dir.display()))
             .ok();
     }
 
@@ -1506,7 +1506,10 @@ impl App {
                     self.show_image(format!("thumb/{index}"), rgba, width, height, false);
                 }
             }
-            Done::Exported(Ok(p)) => self.toast(&gettext!("LUT saved: {}", file_label(&p))),
+            Done::Exported(Ok(p)) => {
+                self.toast(&gettext!("LUT saved: {}", file_label(&p)));
+                self.written = Some(p);
+            }
             Done::Exported(Err(e)) => self.toast(&gettext!("Export failed: {}", e)),
             Done::ExportProgress(f) => {
                 // A batch shows its own progress: the photos done plus this one's part.
@@ -1538,6 +1541,7 @@ impl App {
                     Ok(Some(p)) => {
                         self.ui.export.open = false;
                         self.toast(&gettext!("Photo saved: {}", file_label(&p)));
+                        self.written = Some(p);
                     }
                     Ok(None) => self.toast(&gettext("Export stopped")),
                     Err(e) => self.toast(&gettext!("Export failed: {}", e)),

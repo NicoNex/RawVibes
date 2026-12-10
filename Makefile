@@ -46,7 +46,7 @@ DML_SHA    := 4e7cb7ddce8cf837a7a75dc029209b520ca0101470fcdf275c1f49736a3615b9
 # macOS: shasum (its sha256sum -c reads no stdin); Linux: sha256sum.
 SHA256     := $(shell command -v shasum >/dev/null && echo shasum -a 256 || echo sha256sum)
 
-.PHONY: all build run release run-release qt run-qt qt-debug run-qt-debug test check fmt clean install install-data install-gtk install-qt uninstall arch arch-qt dmg dmg-qt setup-qt pot locale models lensfun share-into swift run-swift swift-debug run-swift-debug
+.PHONY: all build run release run-release qt run-qt qt-debug run-qt-debug test check fmt clean install install-data install-gtk install-qt uninstall arch arch-qt dmg dmg-qt setup-qt pot locale models lensfun share-into swift run-swift swift-debug run-swift-debug swift-icon
 
 all: release
 
@@ -318,6 +318,18 @@ target/RawVibes.icns: data/$(APP_ID).svg
 	  rsvg-convert -w $$s -h $$s target/RawVibes-mac.svg -o target/RawVibes.iconset/icon_$${s}x$${s}.png; \
 	  rsvg-convert -w $$((s*2)) -h $$((s*2)) target/RawVibes-mac.svg -o target/RawVibes.iconset/icon_$${s}x$${s}@2x.png; done
 	iconutil -c icns target/RawVibes.iconset -o $@
+
+# The SwiftUI app's icons, kept in the repository (xcodegen needs the catalog before any build): iPadOS's
+# square to the edges (the system rounds it), the Mac's with its grid's margin. Rerun when the SVG changes.
+SWIFTICON := swift/RawVibes/Assets.xcassets/AppIcon.appiconset
+swift-icon: data/$(APP_ID).svg
+	install -d $(SWIFTICON)
+	sed -e 's/viewBox="[^"]*"/viewBox="12 12 104 104"/' -e 's/rx="24"/rx="0"/' $< > target/RawVibes-ios.svg
+	rsvg-convert -w 1024 -h 1024 -b '#17181c' target/RawVibes-ios.svg -o $(SWIFTICON)/ios.png
+	sed 's/viewBox="[^"]*"/viewBox="0 0 128 128"/' $< > target/RawVibes-mac.svg
+	for s in 16 32 128 256 512; do \
+	  rsvg-convert -w $$s -h $$s target/RawVibes-mac.svg -o $(SWIFTICON)/mac-$$s.png; \
+	  rsvg-convert -w $$((s*2)) -h $$((s*2)) target/RawVibes-mac.svg -o $(SWIFTICON)/mac-$$s@2x.png; done
 
 clean:
 	$(CARGO) clean

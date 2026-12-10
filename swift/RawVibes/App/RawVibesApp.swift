@@ -42,17 +42,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 
     /// Debugging aid, as Qt's `--shot`: `RAWVIBES_SHOT=<file.png>` saves the window after `RAWVIBES_WAIT` seconds
-    /// (default 6), then quits; `RAWVIBES_DO=<command>:<json>;…` runs commands first, and `RAWVIBES_PANEL=<height>`
-    /// saves the inspector alone, that tall, instead of the window. No screen recording needed.
+    /// (default 6), then quits; `RAWVIBES_DO=<command>:<json>;…` runs commands first, a second apart, and `RAWVIBES_PANEL=<height>`
+    /// saves the inspector alone, that tall, instead of the window (or its sheet). No screen recording needed.
     func applicationDidFinishLaunching(_ notification: Notification) {
         let env = ProcessInfo.processInfo.environment
         guard let shot = env["RAWVIBES_SHOT"] else { return }
         let wait = Double(env["RAWVIBES_WAIT"] ?? "") ?? 6
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
-            for c in (env["RAWVIBES_DO"] ?? "").split(separator: ";") {
-                let (name, json) = c.firstIndex(of: ":").map { (String(c[..<$0]), String(c[c.index(after: $0)...])) } ?? (String(c), "{}")
-                let args = (try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [String: Any] ?? [:]
-                Engine.shared.cmd(name, args)
+        // Each command a second after the one before: what it opens has time to load.
+        for (i, c) in (env["RAWVIBES_DO"] ?? "").split(separator: ";").enumerated() {
+            let p = c.split(separator: ":", maxSplits: 1).map(String.init)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2 + Double(i)) {
+                Engine.shared.cmd(p[0], JSON.parse(p.count > 1 ? p[1] : "{}").any as? [String: Any] ?? [:])
             }
         }
         // Laid out a while before it is saved, for what it loads to arrive.
@@ -63,7 +63,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return panel
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + wait) {
-            guard let view = panel ?? NSApp.windows.first(where: \.isVisible)?.contentView?.superview,
+            let window = NSApp.windows.first(where: \.isVisible)
+            guard let view = panel ?? (window?.attachedSheet ?? window)?.contentView?.superview,
                   let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else {
                 print("rawvibes: no window to save; windows: \(NSApp.windows)")
                 return NSApp.terminate(nil)

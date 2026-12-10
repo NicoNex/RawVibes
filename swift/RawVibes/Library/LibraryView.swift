@@ -381,8 +381,10 @@ private struct LargePhoto: View {
                         Stars(rating: large["rating"].int ?? 0) { n in engine.cmd("libraryRate", ["at": at, "n": n, "toggle": true]) }
                         Button(picked ? tr("Selected") : tr("Select"), systemImage: picked ? "checkmark.circle.fill" : "plus.circle") { act("ToggleShown") }
                             .keyboardShortcut(.space, modifiers: [])
-                            .tint(picked ? .accentColor : nil)
+                            .foregroundStyle(picked ? Color.accentColor : .white)
                     }
+                    .buttonStyle(.borderless)
+                    .foregroundStyle(.white)
                     .padding(.horizontal, 20)
                     .padding(.vertical, 10)
                     .glassEffect(.regular, in: .capsule)
@@ -390,7 +392,10 @@ private struct LargePhoto: View {
                 .padding(.bottom, 20)
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(.black.opacity(0.92))
+        // Always on black: dark controls and text, whatever the system's appearance.
+        .environment(\.colorScheme, .dark)
         // Focused, for 0-5 to rate it.
         .focusable()
         .focusEffectDisabled()

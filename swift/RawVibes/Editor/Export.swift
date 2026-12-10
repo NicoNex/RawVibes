@@ -74,7 +74,11 @@ struct ExportSheet: View {
                     if fmt["lossy"].bool {
                         LabeledContent(tr("Quality")) {
                             HStack {
-                                Slider(value: Binding(get: { Double(e["quality"].int ?? 90) }, set: { settings(e["format"].key, Int($0), e["all"].bool) }), in: 1...100, step: 1)
+                                // Continuous (a step draws a hundred ticks on the Mac), rounded and sent only when the number changes.
+                                Slider(value: Binding(get: { Double(e["quality"].int ?? 90) }, set: { v in
+                                    let q = Int(v.rounded())
+                                    if q != e["quality"].int { settings(e["format"].key, q, e["all"].bool) }
+                                }), in: 1...100)
                                 Text("\(e["quality"].int ?? 90)").monospacedDigit().frame(width: 34, alignment: .trailing)
                             }
                         }

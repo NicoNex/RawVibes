@@ -5,7 +5,7 @@ import SwiftUI
 struct EditorView: View {
     @Environment(Engine.self) private var engine
     @State private var inspector = true
-    @State private var showStrip = true
+    @AppStorage("showStrip") private var showStrip = true
     @FocusState private var canvasFocus: Bool
 
     private var s: Doc { engine.s }
@@ -26,7 +26,7 @@ struct EditorView: View {
                 }
                 .animation(.smooth(duration: 0.3), value: s["grid"].bool)
                 if s["hasPhoto"].bool && s["tab"].string != "lab" && !s["grid"].bool {
-                    StatusBar()
+                    StatusBar(showStrip: $showStrip)
                 }
                 if showStrip && !engine.roll.isEmpty {
                     Filmstrip().transition(.move(edge: .bottom).combined(with: .opacity))
@@ -197,12 +197,23 @@ private struct Marks: View {
 private struct StatusBar: View {
     @Environment(Engine.self) private var engine
     @Environment(\.trailingInset) private var inset
+    @Binding var showStrip: Bool
 
     var body: some View {
         HStack {
             Marks()
             Spacer()
             if engine.s["canvas"].string == "image" && !engine.s["chart"].bool { ZoomBar() }
+            if !engine.roll.isEmpty {
+                Divider().frame(height: 16).padding(.horizontal, 4)
+                Button(showStrip ? tr("Hide the filmstrip") : tr("Show the filmstrip"),
+                       systemImage: showStrip ? "chevron.down" : "chevron.up") { showStrip.toggle() }
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.borderless)
+                    .frame(width: 30, height: 28)
+                    .contentShape(.rect)
+                    .keyboardShortcut("f", modifiers: [.command, .option])
+            }
         }
         .padding(.leading, 14)
         .padding(.trailing, 14 + inset)

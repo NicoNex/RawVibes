@@ -76,6 +76,8 @@ struct Scopes: View {
         VStack(spacing: 6) {
             HStack {
                 Segments(names: [tr("Histogram"), tr("Waveform"), tr("Vectorscope")], index: kind) { kind = $0 }
+                    // Nearly opaque: the tools scroll under it.
+                    .background(.thickMaterial, in: .rect(cornerRadius: 9))
                 if kind == 2 {
                     Button(tr("Skin tone line"), systemImage: "person.crop.circle") { engine.cmd("skin", ["on": !engine.s["skin"].bool]) }
                         .labelStyle(.iconOnly)

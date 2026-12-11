@@ -14,15 +14,15 @@ struct Inspector: View {
     var body: some View {
         let tab = engine.s["tab"].string ?? "photo"
         let browsing = engine.s["browsing"].bool && tab == "grade"
-        VStack(spacing: 0) {
-            TabBar(tabs: Self.tabs, current: tab) { engine.cmd("tab", ["tab": $0]) }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 10)
-            if pinned && tab != "lab" && !browsing {
-                Scopes(pinned: $pinned).padding(.horizontal, 14).padding(.top, 8)
-            }
+        let bar = TabBar(tabs: Self.tabs, current: tab) { engine.cmd("tab", ["tab": $0]) }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+        Group {
             if browsing {
-                LutBrowser().padding(14)
+                VStack(spacing: 0) {
+                    bar
+                    LutBrowser().padding(14)
+                }
             } else {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 10) {
@@ -43,6 +43,16 @@ struct Inspector: View {
                     }
                     .padding(14)
                 }
+                // The tabs and the pinned scopes over the top of the scroll: the tools pass under them, grip and all.
+                .safeAreaInset(edge: .top, spacing: 0) {
+                    VStack(spacing: 0) {
+                        bar
+                        if pinned && tab != "lab" {
+                            Scopes(pinned: $pinned).padding(.horizontal, 14).padding(.top, 8)
+                        }
+                    }
+                }
+                .scrollEdgeEffectStyle(.soft, for: .top)
                 // One scroll per tab and photo: a tab opens at its top, not where the last one was left.
                 .id("\(tab)/\(engine.s["title"].string ?? "")")
                 .scrollDismissesKeyboard(.interactively)

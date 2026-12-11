@@ -15,12 +15,6 @@ nonisolated extension Color {
 /// a double tap back to neutral, the value typed in by tapping it. Dragging follows the finger at once;
 /// the editor hears every step, and its answer takes over again when the finger lifts.
 struct ValueSlider: View {
-    #if os(macOS)
-    private static let slop: CGFloat = 0
-    #else
-    /// How far a finger moves before it drags: time to tell a slide from a scroll.
-    private static let slop: CGFloat = 8
-    #endif
     let label: String
     let value: Double
     var range: ClosedRange<Double> = -100...100
@@ -41,6 +35,17 @@ struct ValueSlider: View {
     private func text(_ v: Double) -> String { v.formatted(.number.precision(.fractionLength(decimals))) + unit }
     private func fraction(_ v: Double) -> Double { (v - range.lowerBound) / (range.upperBound - range.lowerBound) }
 
+    private func slide(to f: Double) {
+        let v = range.lowerBound + min(1, max(0, f)) * (range.upperBound - range.lowerBound)
+        let snapped = (v / step).rounded() * step
+        // Under a step of movement: nothing new to render.
+        guard snapped != dragging else { return }
+        withAnimation(.interactiveSpring(duration: 0.12)) { dragging = snapped }
+        send(snapped)
+    }
+
+    private func letGo() { withAnimation(.spring(duration: 0.25)) { dragging = nil } }
+
     private func send(_ v: Double) {
         let v = (min(range.upperBound, max(range.lowerBound, v)) / step).rounded() * step
         if v != value { moved(v) }
@@ -51,11 +56,17 @@ struct ValueSlider: View {
             HStack(spacing: 4) {
                 Text(label).foregroundStyle(dragging != nil ? .primary : .secondary).lineLimit(1)
                 Spacer(minLength: 4)
-                Button(tr("Reset"), systemImage: "arrow.uturn.backward") { send(rest) }
-                    .labelStyle(.iconOnly)
-                    .buttonStyle(.plain)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
+                Button { send(rest) } label: {
+                    // A small arrow in a target a pointer or a finger can hit.
+                    Image(systemName: "arrow.uturn.backward")
+                        .font(.caption)
+                        .frame(width: 24, height: 24)
+                        .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.secondary)
+                .help(tr("Reset"))
+                .accessibilityLabel(tr("Reset"))
                     .opacity(abs(value - rest) > 1e-9 ? 1 : 0)
                     .disabled(abs(value - rest) <= 1e-9)
                 Text(text(shown))
@@ -102,20 +113,16 @@ struct ValueSlider: View {
                 }
                 .frame(maxHeight: .infinity)
                 .contentShape(.rect)
+                #if os(macOS)
                 .gesture(
-                    DragGesture(minimumDistance: Self.slop)
-                        .onChanged { d in
-                            // A finger going up or down scrolls the tools, not this value (iPad).
-                            if dragging == nil, Self.slop > 0, abs(d.translation.height) > abs(d.translation.width) { return }
-                            let v = range.lowerBound + min(1, max(0, d.location.x / w)) * (range.upperBound - range.lowerBound)
-                            let snapped = (v / step).rounded() * step
-                            // Under a step of movement: nothing new to render.
-                            guard snapped != dragging else { return }
-                            withAnimation(.interactiveSpring(duration: 0.12)) { dragging = snapped }
-                            send(snapped)
-                        }
-                        .onEnded { _ in withAnimation(.spring(duration: 0.25)) { dragging = nil } }
+                    DragGesture(minimumDistance: 0)
+                        .onChanged { slide(to: $0.location.x / w) }
+                        .onEnded { _ in letGo() }
                 )
+                #else
+                // Only a sideways finger moves the value: one going up or down scrolls the tools.
+                .gesture(SidewaysPan { slide(to: $0 / w) } ended: { letGo() })
+                #endif
                 .simultaneousGesture(TapGesture(count: 2).onEnded { send(rest) })
             }
             .frame(height: 28)
@@ -266,3 +273,40 @@ struct Segments: View {
         .labelsHidden()
     }
 }
+
+#if os(iOS)
+/// A pan that starts only when the finger first moves more sideways than up or down, so a scroll
+/// begun on a slider is the scroll view's. `moved` gets the finger's x in the view.
+struct SidewaysPan: UIGestureRecognizerRepresentable {
+    let moved: (CGFloat) -> Void
+    let ended: () -> Void
+
+    init(_ moved: @escaping (CGFloat) -> Void, ended: @escaping () -> Void) {
+        (self.moved, self.ended) = (moved, ended)
+    }
+
+    func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
+        let pan = UIPanGestureRecognizer()
+        pan.delegate = context.coordinator
+        return pan
+    }
+
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Sideways { Sideways() }
+
+    func handleUIGestureRecognizerAction(_ pan: UIPanGestureRecognizer, context: Context) {
+        switch pan.state {
+        case .began, .changed: moved(context.converter.localLocation.x)
+        case .ended, .cancelled, .failed: ended()
+        default: break
+        }
+    }
+
+    final class Sideways: NSObject, UIGestureRecognizerDelegate {
+        func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
+            guard let pan = g as? UIPanGestureRecognizer else { return true }
+            let v = pan.velocity(in: pan.view)
+            return abs(v.x) > abs(v.y)
+        }
+    }
+}
+#endif

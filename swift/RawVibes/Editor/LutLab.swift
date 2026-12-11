@@ -53,6 +53,7 @@ struct LabPage: View {
 /// LUT Lab's canvas (`LabCanvas.qml`): the combined LUT on the photo.
 struct LabCanvas: View {
     @Environment(Engine.self) private var engine
+    @Environment(\.trailingInset) private var inset
 
     var body: some View {
         ZStack {
@@ -71,6 +72,7 @@ struct LabCanvas: View {
                 .padding(30)
             }
         }
+        .safeAreaPadding(.trailing, inset)
     }
 }
 

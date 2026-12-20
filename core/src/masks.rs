@@ -32,6 +32,9 @@ pub struct LocalDetail {
     pub noise: f32,
     pub color_noise: f32,
     pub defringe: f32,
+    /// AI deblurring.
+    pub deblur_motion: f32,
+    pub deblur_focus: f32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
@@ -42,11 +45,21 @@ pub enum DetailField {
     Noise,
     ColorNoise,
     Defringe,
+    DeblurMotion,
+    DeblurFocus,
 }
 
 impl DetailField {
-    pub const ALL: [DetailField; 6] =
-        [Self::Clarity, Self::Sharpness, Self::Dehaze, Self::Noise, Self::ColorNoise, Self::Defringe];
+    pub const ALL: [DetailField; 8] = [
+        Self::Clarity,
+        Self::Sharpness,
+        Self::Dehaze,
+        Self::Noise,
+        Self::ColorNoise,
+        Self::Defringe,
+        Self::DeblurMotion,
+        Self::DeblurFocus,
+    ];
 
     /// Its lowest value: what it adds can also take away from the photo's own, or not.
     pub fn min(self) -> f32 {
@@ -67,6 +80,8 @@ impl LocalDetail {
             DetailField::Noise => &mut self.noise,
             DetailField::ColorNoise => &mut self.color_noise,
             DetailField::Defringe => &mut self.defringe,
+            DetailField::DeblurMotion => &mut self.deblur_motion,
+            DetailField::DeblurFocus => &mut self.deblur_focus,
         }
     }
 
@@ -83,6 +98,8 @@ impl LocalDetail {
             nr_chroma: amount(d.nr_chroma + self.color_noise),
             defringe: amount(d.defringe + self.defringe),
             defringe_green: amount(d.defringe_green + self.defringe),
+            deblur_motion: amount(d.deblur_motion + self.deblur_motion),
+            deblur_focus: amount(d.deblur_focus + self.deblur_focus),
             ..*d
         }
     }

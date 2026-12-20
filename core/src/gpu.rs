@@ -7,6 +7,7 @@ use std::sync::{Arc, mpsc};
 
 use wgpu::util::DeviceExt;
 
+use crate::deblur;
 use crate::develop::Develop;
 use crate::export::{self, Exported, PhotoFormat};
 use crate::grade::{CURVE_RES, CURVES, Grade, Params};
@@ -18,7 +19,7 @@ use crate::masks::{
 use crate::matching::{self, Match};
 use crate::photo::{Decoded, Photo, RAW_SMALL, THUMB_MAX};
 use crate::profiles::Profile;
-use crate::raw::{GpuRaw, RawData};
+use crate::raw::{GpuRaw, RawData, Sharp};
 use crate::scopes::Scopes;
 use crate::segment::{self, Model, Segment};
 use crate::view::{Pyramid, Region};
@@ -872,6 +873,79 @@ pub enum AiMasks {
     /// As `Ready`; but these are not in the photo.
     NotFound(Vec<Concept>),
     Failed(String),
+    /// A RAW being deblurred: the fraction done.
+    Deblurring(f32),
+    /// It is: develop again to see it.
+    Deblurred,
+    DeblurFailed(String),
+}
+
+impl AiMasks {
+    /// About deblurring, not masks.
+    pub fn deblurs(&self) -> bool {
+        match self {
+            Self::Missing(m) | Self::Downloading(m, _) => m.deblurs(),
+            Self::Deblurring(_) | Self::Deblurred | Self::DeblurFailed(_) => true,
+            Self::Looking(_) | Self::Ready | Self::NotFound(_) | Self::Failed(_) => false,
+        }
+    }
+
+    /// How far it is.
+    pub fn fraction(&self) -> Option<f32> {
+        if let Self::Downloading(_, f) | Self::Deblurring(f) = self { Some(*f) } else { None }
+    }
+}
+
+/// The loaded RAW being deblurred by `deblur::MODELS[which]`: the fraction done, then its pixels. Dropped, it stops.
+struct Deblurring {
+    which: usize,
+    /// Of this `GpuRaw`, as the AI denoised it or not.
+    raw: u64,
+    denoised: bool,
+    said: mpsc::Receiver<Result<f32, Sharpened>>,
+    cancel: Arc<AtomicBool>,
+}
+
+type Sharpened = Result<Vec<[f32; 3]>, String>;
+
+impl Deblurring {
+    fn start(gpu: &Gpu, raw: &GpuRaw, which: usize, denoised: bool) -> Self {
+        let (tx, said) = mpsc::channel();
+        let cancel = Arc::new(AtomicBool::new(false));
+        let (stop, size, px) = (cancel.clone(), raw.size(), gpu.read_whole(raw, denoised));
+        std::thread::spawn(move || {
+            let (model, size) = (deblur::MODELS[which], (size.0 as usize, size.1 as usize));
+            let run = || deblur::run(model, px, size, &stop, &|f| drop(tx.send(Ok(f))));
+            let end = catch_unwind(AssertUnwindSafe(run)).unwrap_or_else(|_| Err("the network failed".into()));
+            // Stopped: nobody listens.
+            if let Some(end) = end.transpose() {
+                let _ = tx.send(Err(end));
+            }
+        });
+        Self { which, raw: raw.id, denoised, said, cancel }
+    }
+}
+
+impl Drop for Deblurring {
+    fn drop(&mut self) {
+        self.cancel.store(true, Ordering::Relaxed);
+    }
+}
+
+/// What the shown photo's development and its masks ask of the networks that deblur.
+#[derive(Clone, Copy, Default, PartialEq)]
+struct Blurs {
+    wanted: [bool; 2],
+    /// Of the RAW as the AI denoised it.
+    denoised: bool,
+}
+
+impl Blurs {
+    fn of(develop: &Develop, details: &[LocalDetail]) -> Self {
+        let all = details.iter().map(|d| d.over(&develop.detail)).chain([develop.detail]);
+        let wanted = all.map(|d| deblur::amounts(&d)).fold([false; 2], |w, a| [w[0] || a[0] > 0.0, w[1] || a[1] > 0.0]);
+        Self { wanted, denoised: develop.detail.nr_ai }
+    }
 }
 
 /// The concepts looked for in a photo.
@@ -952,6 +1026,10 @@ struct Worker {
     /// The concepts being looked for, and the network being downloaded.
     looking: Option<(Look, mpsc::Receiver<segment::Found>)>,
     downloading: Option<Download>,
+    /// What to deblur, the network at it, and those that failed (tried again when asked for again).
+    blurs: Blurs,
+    deblurring: Option<Deblurring>,
+    blur_failed: [bool; 2],
     /// The whole (cropped) uploaded photo — a raster or the test chart — and its pixels.
     fit: Option<GpuPhoto>,
     source: Option<Arc<Photo>>,
@@ -1178,6 +1256,107 @@ impl Worker {
         }
     }
 
+    /// The RAW loaded is to be deblurred as `blurs` says from now on.
+    fn deblur(&mut self, blurs: Blurs, notify: &impl Fn(Done)) {
+        let dropped = [0, 1].map(|i| self.blurs.wanted[i] && !blurs.wanted[i]);
+        if dropped.contains(&true) {
+            // What was said of it is no more.
+            self.told.retain(|m| !m.deblurs());
+            notify(Done::AiMasks(AiMasks::Ready));
+        }
+        self.blur_failed = [0, 1].map(|i| self.blur_failed[i] && !dropped[i]);
+        self.blurs = blurs;
+    }
+
+    /// The network [`Worker::blurs`] needs next, and whether of the denoised RAW.
+    fn blurred(&self) -> Option<(usize, bool)> {
+        let raw = self.raw.as_ref()?;
+        let denoised = self.blurs.denoised && raw.ai.is_some();
+        let done = |i: usize| self.blur_failed[i] || raw.sharp[i].as_ref().is_some_and(|s| s.denoised == denoised);
+        (0..2).find(|&i| self.blurs.wanted[i] && !done(i)).map(|i| (i, denoised))
+    }
+
+    /// Goes on deblurring the loaded RAW; true while a network is at it.
+    fn deblur_step(&mut self, gpu: &Gpu, notify: &impl Fn(Done)) -> bool {
+        // The AI's noise reduction first: the networks would sharpen the noise too.
+        #[cfg(feature = "ai")]
+        if self.ai.run.is_some() {
+            self.deblurring = None;
+            return false;
+        }
+        let next = self.blurred();
+        let id = self.raw.as_ref().map(|r| r.id);
+        // Of another RAW, or no longer asked for.
+        let same = |d: &Deblurring| Some((d.which, d.denoised)) == next && Some(d.raw) == id;
+        if self.deblurring.take_if(|d| !same(d)).is_some() {
+            notify(Done::AiMasks(AiMasks::Ready));
+        }
+        let Some((which, denoised)) = next else { return false };
+        let Some(run) = &self.deblurring else {
+            let model = deblur::MODELS[which];
+            if !model.ready() {
+                if !self.told.contains(&model) && self.downloading.is_none() {
+                    self.told.push(model);
+                    notify(Done::AiMasks(AiMasks::Missing(model)));
+                }
+                return false;
+            }
+            notify(Done::AiMasks(AiMasks::Deblurring(0.0)));
+            self.deblurring = self.raw.as_ref().map(|r| Deblurring::start(gpu, r, which, denoised));
+            return true;
+        };
+        let end = match run.said.try_iter().last() {
+            None => return true,
+            Some(Ok(f)) => {
+                notify(Done::AiMasks(AiMasks::Deblurring(f)));
+                return true;
+            }
+            Some(Err(end)) => end,
+        };
+        self.deblurring = None;
+        let (Some(raw), Some(data)) = (&mut self.raw, &self.raw_data) else { return false };
+        match end.and_then(|px| gpu.chain(data, px)) {
+            Ok(levels) => {
+                raw.sharp[which] = Some(Sharp { levels, denoised });
+                notify(Done::AiMasks(AiMasks::Deblurred));
+            }
+            Err(e) => {
+                self.blur_failed[which] = true;
+                notify(Done::AiMasks(AiMasks::DeblurFailed(e)));
+            }
+        }
+        // The other one, if asked for too.
+        self.blurred().is_some()
+    }
+
+    /// Deblurs the RAW as `e` asks, for as long as it takes, and whether there was anything to do; `None` once cancelled.
+    fn export_deblurred(&mut self, gpu: &Gpu, e: &PhotoExport, notify: &impl Fn(Done)) -> Result<Option<bool>, String> {
+        self.deblur(Blurs::of(&e.develop, &details(&e.grade.masks)), notify);
+        let notify = |d: Done| {
+            if let Done::AiMasks(AiMasks::Deblurring(f)) = &d {
+                notify(Done::ExportProgress(f * 0.5));
+            }
+            notify(d)
+        };
+        let mut ran = false;
+        while let Some((which, _)) = self.blurred() {
+            ran = true;
+            let model = deblur::MODELS[which];
+            if !model.ready() {
+                return Err(format!("its deblurring needs {}: download it in the Photo tab", model.name()));
+            }
+            if e.cancel.load(Ordering::Relaxed) {
+                self.deblurring = None;
+                return Ok(None);
+            }
+            self.deblur_step(gpu, &notify);
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        // A failure would export the photo blurred.
+        let failed = (0..2).find(|&i| self.blurs.wanted[i] && self.blur_failed[i]);
+        failed.map_or(Ok(Some(ran)), |i| Err(format!("{} could not deblur it", deblur::MODELS[i].name())))
+    }
+
     /// `data` becomes the RAW being edited.
     /// Loaded uncorrected (fast); the first develop asking for CA correction reloads.
     /// X-Trans becomes RGB here, once, so the AI and the reloads start from it too.
@@ -1198,6 +1377,7 @@ impl Worker {
         #[cfg(not(feature = "ai"))]
         let _ = generation;
         (self.raw_data, self.raw_ca, self.ca_data) = (Some(data), false, None);
+        (self.blurs, self.deblurring, self.blur_failed) = Default::default();
         Ok(decoded)
     }
 
@@ -1455,6 +1635,13 @@ impl Worker {
                 }
             }
         }
+        if raw {
+            match self.export_deblurred(gpu, e, notify)? {
+                Some(true) => start = 0.5,
+                Some(false) => {}
+                None => return Ok(None),
+            }
+        }
         let (w, h) = Decoded::fit_size(&e.crop, u32::MAX);
         let seen = match catch_unwind(AssertUnwindSafe(|| self.export_seen(gpu, e, notify))) {
             Ok(seen) => seen?,
@@ -1595,6 +1782,7 @@ impl Worker {
                 self.sync_ca(gpu, develop.detail.ca_correct);
                 #[cfg(feature = "ai")]
                 self.ai_begin(gpu, develop.detail.nr_ai, notify);
+                self.deblur(Blurs::of(&develop, &details), notify);
                 let Some(raw) = &self.raw else { return };
                 let alts = &mut self.alt_slots[view as usize];
                 // shortcut: a develop too large for the GPU is skipped (the preview stays); only a huge HiDPI canvas gets there.
@@ -1813,7 +2001,7 @@ pub fn spawn(notify: impl Fn(Done) + Send + 'static) -> (mpsc::Sender<Job>, std:
                     batch.into_iter().for_each(|job| worker.handle(&gpu, job, &notify));
                     thumbs_left = worker.gallery_step(&gpu, &notify);
                     ai_left = worker.ai_step(&gpu, &notify);
-                    listening = worker.hear(&notify);
+                    listening = worker.hear(&notify) | worker.deblur_step(&gpu, &notify);
                 }));
                 match ok {
                     Ok(()) => failures = 0,
@@ -1822,7 +2010,7 @@ pub fn spawn(notify: impl Fn(Done) + Send + 'static) -> (mpsc::Sender<Job>, std:
                         if failures >= 3 {
                             return notify(Done::Failed("GPU error, restart the application".into()));
                         }
-                        if worker.downloading.is_some() {
+                        if worker.downloading.is_some() || worker.deblurring.is_some() {
                             notify(Done::AiMasks(AiMasks::Ready)); // it stops
                         }
                         worker = Worker::default();
@@ -1849,6 +2037,17 @@ pub fn spawn(notify: impl Fn(Done) + Send + 'static) -> (mpsc::Sender<Job>, std:
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What to deblur is what the photo's or any mask's slider asks for, and where a mask's does too.
+    #[test]
+    fn masks_ask_for_deblurring() {
+        let mut develop = Develop::default();
+        assert!(Blurs::of(&develop, &[LocalDetail::default()]) == Blurs::default());
+        let mask = LocalDetail { deblur_focus: 30.0, ..Default::default() };
+        assert_eq!(Blurs::of(&develop, &[mask]).wanted, [false, true]);
+        develop.detail.deblur_motion = 10.0;
+        assert_eq!(Blurs::of(&develop, &[mask]).wanted, [true, true]);
+    }
 
     /// Toggling CA correction reloads the RAW: on changes a fringed mosaic,
     /// off again is bit-exact with the photo as first loaded.

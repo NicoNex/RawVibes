@@ -10,6 +10,7 @@ pub mod chart;
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 mod coreml;
 pub mod crop;
+pub mod deblur;
 pub mod develop;
 pub mod export;
 pub mod gpu;

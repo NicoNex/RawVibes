@@ -74,31 +74,7 @@ ColumnLayout {
                 }
             }
         }
-        // What it is up to: a network to download, the download, the search.
-        Rectangle {
-            id: ai
-            readonly property var s: pg.f.ai || null
-            visible: s !== null
-            Layout.fillWidth: true
-            implicitHeight: aiColumn.implicitHeight + 20
-            radius: Theme.radius
-            color: Theme.raised
-            ColumnLayout {
-                id: aiColumn
-                anchors { left: parent.left; right: parent.right; top: parent.top; margins: 10 }
-                spacing: 8
-                Label {
-                    Layout.fillWidth: true
-                    text: ai.s ? ai.s.text : ""
-                    wrapMode: Text.Wrap; textFormat: Text.StyledText
-                    color: Theme.text; linkColor: Theme.accent; font.pixelSize: Theme.small
-                    onLinkActivated: (link) => Qt.openUrlExternally(link)
-                }
-                ProgressBar { visible: !!ai.s && ai.s.fraction !== null; Layout.fillWidth: true; value: ai.s ? ai.s.fraction || 0 : 0; Accessible.name: Store.tr("Download progress") }
-                Btn { visible: !!ai.s && ai.s.missing; Layout.fillWidth: true; highlighted: true; text: Store.tr("Download"); onClicked: Store.cmd("maskModel", { get: true }) }
-                Btn { visible: !!ai.s && ai.s.fraction !== null; Layout.fillWidth: true; text: Store.tr("Cancel"); onClicked: Store.cmd("maskModel", { get: false }) }
-            }
-        }
+        AiStatus { s: pg.f.ai || null }
         Caption {
             readonly property string hint: pg.f.armed === "Linear" ? Store.tr("Drag on the photo from where the mask acts to where it fades out. Shift keeps it straight.")
                 : pg.f.armed === "Radial" ? Store.tr("Drag on the photo from the centre out. Shift makes a circle.")
@@ -212,6 +188,23 @@ ColumnLayout {
         visible: pg.has && Store.s.raw === true
         spacing: 4
         PhaseLabel { text: Store.tr("Detail") }
+        Section {
+            title: Store.tr("Deblur")
+            header: AiBadge { anchors.verticalCenter: parent.verticalCenter }
+            Repeater {
+                model: [["deblur_motion", "DeblurMotion", Store.tr("Motion blur")], ["deblur_focus", "DeblurFocus", Store.tr("Out of focus")]]
+                ValueSlider {
+                    id: deblur
+                    required property var modelData
+                    Layout.fillWidth: true
+                    label: modelData[2]
+                    from: 0
+                    value: pg.f.detail ? pg.f.detail[modelData[0]] : 0
+                    onMoved: (v) => pg.edit({ Detail: [deblur.modelData[1], v] })
+                }
+            }
+            AiStatus { s: (Store.s.develop || {}).deblur || null }
+        }
         Section {
             title: Store.tr("Presence and noise")
             Repeater {

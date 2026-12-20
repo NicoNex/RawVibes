@@ -1584,6 +1584,9 @@ impl App {
             }
             Done::AiMasks(s) => {
                 let again = matches!(s, gpu::AiMasks::Ready | gpu::AiMasks::NotFound(_));
+                if matches!(s, gpu::AiMasks::Deblurred) {
+                    self.input(Msg::AiReady);
+                }
                 self.ai_masks = Some(s);
                 if again {
                     (self.sent, self.roll_sent) = (None, None);

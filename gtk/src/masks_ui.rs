@@ -80,9 +80,19 @@ fn concept_names(all: &[Concept]) -> String {
     all.iter().map(|c| concept_name(*c)).collect::<Vec<_>>().join(", ")
 }
 
-/// What the AI masks are up to, if it needs saying.
+/// What the AI masks and the deblurring are up to, if it needs saying.
 fn ai_text(s: &AiMasks) -> Option<String> {
     Some(match s {
+        AiMasks::Missing(m) if m.deblurs() => {
+            let (licence, at) = m.licence();
+            gettext!(
+                "Deblurring needs the {} network: {} MB to download once, free under the <a href=\"{}\">{}</a>. Photos stay on this computer.",
+                m.name(),
+                m.megabytes(),
+                at,
+                licence
+            )
+        }
         AiMasks::Missing(m) => {
             let (licence, at) = m.licence();
             gettext!(
@@ -97,7 +107,9 @@ fn ai_text(s: &AiMasks) -> Option<String> {
         AiMasks::Looking(c) => gettext!("Looking for: {}…", concept_names(c)),
         AiMasks::NotFound(c) => gettext!("Not found in this photo: {}", concept_names(c)),
         AiMasks::Failed(e) => gettext!("AI masks unavailable: {}", glib::markup_escape_text(e)),
-        AiMasks::Ready => return None,
+        AiMasks::Deblurring(_) => gettext("Deblurring… You can go on editing."),
+        AiMasks::DeblurFailed(e) => gettext!("Deblurring unavailable: {}", glib::markup_escape_text(e)),
+        AiMasks::Ready | AiMasks::Deblurred => return None,
     })
 }
 
@@ -169,8 +181,50 @@ fn icon_toggle(icon: &str, tip: &str, active: bool) -> gtk::ToggleButton {
 }
 
 /// Marks what AI finds.
-fn ai_badge() -> gtk::Label {
+pub fn ai_badge() -> gtk::Label {
     gtk::Label::builder().label(gettext("AI")).css_classes(["ai-badge"]).valign(gtk::Align::Center).build()
+}
+
+/// What AI is up to: a network to download, the download, the work on the photo.
+pub struct AiStatus {
+    pub root: gtk::Box,
+    text: gtk::Label,
+    bar: gtk::ProgressBar,
+    get: gtk::Button,
+    stop: gtk::Button,
+}
+
+impl AiStatus {
+    pub fn new(sender: &ComponentSender<App>) -> Self {
+        let text = gtk::Label::builder().wrap(true).xalign(0.0).use_markup(true).css_classes(["caption"]).build();
+        let bar = gtk::ProgressBar::builder().build();
+        bar.update_property(&[gtk::accessible::Property::Label(&gettext("Progress"))]);
+        let get = gtk::Button::builder().label(gettext("Download")).css_classes(["suggested-action"]).build();
+        let stop = gtk::Button::builder().label(gettext("Cancel")).build();
+        let root = vbox(8);
+        root.add_css_class("mask-ai");
+        root.set_visible(false);
+        root.append(&text);
+        root.append(&bar);
+        root.append(&get);
+        root.append(&stop);
+        for (b, on) in [(&get, true), (&stop, false)] {
+            let snd = sender.clone();
+            b.connect_clicked(move |_| snd.input(Msg::Mask(MaskMsg::Model(on))));
+        }
+        Self { root, text, bar, get, stop }
+    }
+
+    fn show(&self, s: Option<&AiMasks>) {
+        let text = s.and_then(ai_text);
+        self.root.set_visible(text.is_some());
+        self.text.set_markup(&text.unwrap_or_default());
+        let fraction = s.and_then(AiMasks::fraction);
+        self.bar.set_visible(fraction.is_some());
+        self.bar.set_fraction(fraction.unwrap_or_default() as f64);
+        self.get.set_visible(matches!(s, Some(AiMasks::Missing(_))));
+        self.stop.set_visible(matches!(s, Some(AiMasks::Downloading(..))));
+    }
 }
 
 /// A list row's content: a shape's icon and a name, with room for buttons after them.
@@ -222,11 +276,10 @@ pub struct MasksUi {
     hint: gtk::Label,
     /// What the AI masks are up to, and how it shows.
     pub ai: RefCell<Option<AiMasks>>,
-    ai_box: gtk::Box,
-    ai_text: gtk::Label,
-    ai_bar: gtk::ProgressBar,
-    ai_get: gtk::Button,
-    ai_stop: gtk::Button,
+    ai_box: AiStatus,
+    /// The same of the deblurring: here, and for the Photo tab.
+    deblur_here: AiStatus,
+    pub deblur_box: AiStatus,
     list: gtk::ListBox,
     /// The sections of the selected mask.
     selected: gtk::Box,
@@ -389,24 +442,10 @@ impl MasksUi {
         mask_row.append(&swatches);
         mask_row.append(&show);
         let top = vbox(8);
-        let ai_text = gtk::Label::builder().wrap(true).xalign(0.0).use_markup(true).css_classes(["caption"]).build();
-        let ai_bar = gtk::ProgressBar::builder().build();
-        ai_bar.update_property(&[gtk::accessible::Property::Label(&gettext("Download progress"))]);
-        let ai_get = gtk::Button::builder().label(gettext("Download")).css_classes(["suggested-action"]).build();
-        let ai_stop = gtk::Button::builder().label(gettext("Cancel")).build();
-        let ai_box = vbox(8);
-        ai_box.add_css_class("mask-ai");
-        ai_box.append(&ai_text);
-        ai_box.append(&ai_bar);
-        ai_box.append(&ai_get);
-        ai_box.append(&ai_stop);
-        for (b, get) in [(&ai_get, true), (&ai_stop, false)] {
-            let snd = sender.clone();
-            b.connect_clicked(move |_| snd.input(Msg::Mask(MaskMsg::Model(get))));
-        }
+        let ai_box = AiStatus::new(sender);
         top.append(&tool_row);
         top.append(&ai_row);
-        top.append(&ai_box);
+        top.append(&ai_box.root);
         top.append(&hint);
         top.append(&list);
         top.append(&mask_row);
@@ -524,7 +563,7 @@ impl MasksUi {
 
         // ---------------- what it does: the grading tools (the Grade tab's), and detail
         let amount = slider(gettext("Amount"), 0.0, 100.0, 100.0, 0, None, Box::new(Edit::Amount));
-        let detail_box = vbox(4);
+        let (deblur_box, detail_box) = (vbox(4), vbox(4));
         let details: Vec<_> = DetailField::ALL
             .into_iter()
             .map(|f| {
@@ -535,12 +574,17 @@ impl MasksUi {
                     DetailField::Noise => gettext("Luminance noise"),
                     DetailField::ColorNoise => gettext("Colour noise"),
                     DetailField::Defringe => gettext("Defringe"),
+                    DetailField::DeblurMotion => gettext("Motion blur"),
+                    DetailField::DeblurFocus => gettext("Out of focus"),
                 };
                 let s = slider(label, f.min() as f64, 100.0, 0.0, 0, None, Box::new(move |v| Edit::Detail(f, v)));
-                detail_box.append(&s.root);
+                let deblurs = matches!(f, DetailField::DeblurMotion | DetailField::DeblurFocus);
+                (if deblurs { &deblur_box } else { &detail_box }).append(&s.root);
                 (f, s)
             })
             .collect();
+        let deblur_here = AiStatus::new(sender);
+        deblur_box.append(&deblur_here.root);
         let reset = icon_button("edit-undo-symbolic", &gettext("Reset the adjustments"));
         let snd = send.clone();
         reset.connect_clicked(move |_| snd(Edit::ResetAdjust));
@@ -549,6 +593,7 @@ impl MasksUi {
         head.append(&reset);
         let detail = vbox(12);
         detail.append(&crate::phase_label(&gettext("Detail")));
+        detail.append(&section_with(&gettext("Deblur"), &deblur_box, &[ai_badge().upcast()], true));
         detail.append(&section_with(&gettext("Presence and noise"), &detail_box, &[], true));
         let grain = slider(gettext("Grain"), -100.0, 100.0, 0.0, 0, None, Box::new(Edit::Grain));
         let grading = vbox(0);
@@ -592,10 +637,8 @@ impl MasksUi {
             hint,
             ai: Default::default(),
             ai_box,
-            ai_text,
-            ai_bar,
-            ai_get,
-            ai_stop,
+            deblur_here,
+            deblur_box: AiStatus::new(sender),
             list,
             selected,
             name,
@@ -619,7 +662,7 @@ impl MasksUi {
         ui
     }
 
-    /// The AI masks are up to something else.
+    /// The AI masks, or the deblurring, are up to something else.
     pub fn set_ai(&self, s: AiMasks) {
         self.ai.replace(Some(s));
         self.show_ai();
@@ -633,17 +676,11 @@ impl MasksUi {
 
     fn show_ai(&self) {
         let s = self.ai.borrow();
-        let downloading = matches!(*s, Some(AiMasks::Downloading(..)));
         let wanted = !rawvibes_core::masks::concepts(&self.canvas.borrow().masks, false).is_empty();
-        let text = s.as_ref().filter(|_| wanted || downloading).and_then(ai_text);
-        self.ai_box.set_visible(text.is_some());
-        self.ai_text.set_markup(&text.unwrap_or_default());
-        self.ai_bar.set_visible(downloading);
-        if let Some(AiMasks::Downloading(_, f)) = *s {
-            self.ai_bar.set_fraction(f as f64);
+        self.ai_box.show(s.as_ref().filter(|s| !s.deblurs() && (wanted || s.fraction().is_some())));
+        for b in [&self.deblur_here, &self.deblur_box] {
+            b.show(s.as_ref().filter(|s| s.deblurs()));
         }
-        self.ai_stop.set_visible(downloading);
-        self.ai_get.set_visible(matches!(*s, Some(AiMasks::Missing(_))));
     }
 
     /// Every control as the masks and the tool in hand are.

@@ -107,6 +107,8 @@ pub const DETAILS: &[(&str, DetailField)] = &[
     ("nr_chroma", |d| &mut d.nr_chroma),
     ("nr_detail", |d| &mut d.nr_detail),
     ("nr_ai_strength", |d| &mut d.nr_ai_strength),
+    ("deblur_motion", |d| &mut d.deblur_motion),
+    ("deblur_focus", |d| &mut d.deblur_focus),
     ("sharpen", |d| &mut d.sharpen),
     ("sharpen_radius", |d| &mut d.sharpen_radius),
     ("usm", |d| &mut d.usm),

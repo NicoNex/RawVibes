@@ -237,6 +237,7 @@ pub fn state(app: &App) -> Value {
             "aiBusy": app.ui.ai_busy,
             "aiFraction": app.ui.ai_fraction,
             "aiMsg": if app.develop.detail.nr_ai { app.ui.ai_msg.clone() } else { None },
+            "deblur": ai(app, true),
             "lensStatus": app.ui.lens_status.as_ref().map(lens_label).unwrap_or_default(),
             "lensFocal": app.ui.lens_focal,
             "lensAperture": app.ui.lens_aperture,
@@ -349,9 +350,19 @@ fn concept_names(all: &[Concept]) -> String {
     all.iter().map(|c| concept_name(*c)).collect::<Vec<_>>().join(", ")
 }
 
-/// What the AI masks are up to, if it needs saying.
+/// What the AI masks and the deblurring are up to, if it needs saying.
 fn ai_text(s: &AiMasks) -> Option<String> {
     Some(match s {
+        AiMasks::Missing(m) if m.deblurs() => {
+            let (licence, at) = m.licence();
+            gettext!(
+                "Deblurring needs the {} network: {} MB to download once, free under the <a href=\"{}\">{}</a>. Photos stay on this computer.",
+                m.name(),
+                m.megabytes(),
+                at,
+                licence
+            )
+        }
         AiMasks::Missing(m) => {
             let (licence, at) = m.licence();
             gettext!(
@@ -366,7 +377,9 @@ fn ai_text(s: &AiMasks) -> Option<String> {
         AiMasks::Looking(c) => gettext!("Looking for: {}…", concept_names(c)),
         AiMasks::NotFound(c) => gettext!("Not found in this photo: {}", concept_names(c)),
         AiMasks::Failed(e) => gettext!("AI masks unavailable: {}", e),
-        AiMasks::Ready => return None,
+        AiMasks::Deblurring(_) => gettext("Deblurring… You can go on editing."),
+        AiMasks::DeblurFailed(e) => gettext!("Deblurring unavailable: {}", e),
+        AiMasks::Ready | AiMasks::Deblurred => return None,
     })
 }
 
@@ -404,14 +417,17 @@ fn kind(k: Kind) -> Value {
     json!({ "key": k, "name": kind_name(k), "tip": kind_tip(k), "icon": k.icon(), "ai": k.is_ai() })
 }
 
-/// What the AI masks are up to, with the download's progress, or whether there is one to start.
-fn ai(app: &App) -> Option<Value> {
-    let s = app.ai_masks.as_ref()?;
-    let fraction = if let AiMasks::Downloading(_, f) = s { Some(f) } else { None };
-    if fraction.is_none() && rawvibes_core::masks::concepts(&app.grade.masks, false).is_empty() {
+/// What AI is up to, the deblurring or the masks, with its progress, or whether there is a network to download.
+fn ai(app: &App, deblurs: bool) -> Option<Value> {
+    let s = app.ai_masks.as_ref().filter(|s| s.deblurs() == deblurs)?;
+    let fraction = s.fraction();
+    let masked = || !rawvibes_core::masks::concepts(&app.grade.masks, false).is_empty();
+    if !(deblurs || fraction.is_some() || masked()) {
         return None;
     }
-    Some(json!({ "text": ai_text(s)?, "fraction": fraction, "missing": matches!(s, AiMasks::Missing(_)) }))
+    let downloading = matches!(s, AiMasks::Downloading(..));
+    let missing = matches!(s, AiMasks::Missing(_));
+    Some(json!({ "text": ai_text(s)?, "fraction": fraction, "missing": missing, "downloading": downloading }))
 }
 
 /// The Masks tab, and its handles on the canvas in device pixels.
@@ -484,7 +500,7 @@ fn masks(app: &App) -> Value {
         "brush": { "size": e.brush.size(), "feather": e.brush.feather, "flow": e.brush.flow, "erase": e.brush.erase, "follow": e.brush.follow, "edges": e.brush.edges },
         "grain": selected.map(|f| f.adjust.grain),
         "canvas": canvas,
-        "ai": ai(app),
+        "ai": ai(app, false),
         "cursor": app.mask_cursor,
     })
 }

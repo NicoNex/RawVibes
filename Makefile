@@ -27,7 +27,9 @@ MODELS     := $(foreach v,bayer linear,models/rawnind/$(v).bin models/rawnind/$(
 DTMODEL    := target/models/rawdenoise-nind.dtmodel
 # What SAM 3 makes of the AI masks' words, under its own licence.
 SAM3       := models/sam3/prompts.bin models/sam3/LICENSE
-# And its image encoder for Apple's Neural Engine (tools/convert_sam3_coreml.py), in the macOS bundles.
+# The graphs of the networks that deblur (tools/convert_deblur.py).
+DEBLUR     := models/deblur/nafnet.onnx models/deblur/lakdnet.onnx
+# And SAM 3's image encoder for Apple's Neural Engine (tools/convert_sam3_coreml.py), in the macOS bundles.
 SAM3_MAC   := $(wildcard models/sam3/coreml/*)
 # ONNX Runtime (MIT), which runs the AI masks' networks, for the macOS and Windows bundles: Linux has it as a
 # package. On Windows the DirectML build, for any GPU, with the DirectML it needs.
@@ -280,7 +282,7 @@ plist = sed -e 's/@VERSION@/$(VERSION)/g' -e 's/@NAME@/$(1)/g' -e 's/@ID@/$(2)/g
 # What both interfaces read, into a bundle's share/ under $(1): the AI models (when fetched),
 # the translations, the lens database and the files $(2).
 define share_data
-	for f in $(MODELS) $(SAM3) $(2) models/README.md; do [ -f $$f ] || continue; install -d $(1)/share/$(BIN)/$$(dirname $$f) && \
+	for f in $(MODELS) $(SAM3) $(DEBLUR) $(2) models/README.md; do [ -f $$f ] || continue; install -d $(1)/share/$(BIN)/$$(dirname $$f) && \
 	  install -m644 $$f $(1)/share/$(BIN)/$$f; done
 	for l in $(LINGUAS); do install -d $(1)/share/locale/$$l/LC_MESSAGES && \
 	  install -m644 target/locale/$$l/LC_MESSAGES/$(BIN).mo $(1)/share/locale/$$l/LC_MESSAGES/; done

@@ -20,14 +20,23 @@ pub enum DevPart {
     Exposure,
     Tones,
     Noise,
+    Deblur,
     Presence,
     Detail,
     Lens,
 }
 
 impl DevPart {
-    pub const ALL: [DevPart; 7] =
-        [Self::WhiteBalance, Self::Exposure, Self::Tones, Self::Noise, Self::Presence, Self::Detail, Self::Lens];
+    pub const ALL: [DevPart; 8] = [
+        Self::WhiteBalance,
+        Self::Exposure,
+        Self::Tones,
+        Self::Noise,
+        Self::Deblur,
+        Self::Presence,
+        Self::Detail,
+        Self::Lens,
+    ];
 
     /// Puts this section of `d` back to neutral.
     pub fn neutral(self, d: &mut Develop) {
@@ -37,6 +46,7 @@ impl DevPart {
             Self::Exposure => d.exposure = Develop::default().exposure,
             Self::Tones => (x.shadows, x.highlights) = (n.shadows, n.highlights),
             Self::Noise => (x.nr_luma, x.nr_chroma, x.nr_ai) = (n.nr_luma, n.nr_chroma, n.nr_ai),
+            Self::Deblur => (x.deblur_motion, x.deblur_focus) = (n.deblur_motion, n.deblur_focus),
             Self::Presence => (x.dehaze, x.local_contrast) = (n.dehaze, n.local_contrast),
             Self::Detail => (x.sharpen, x.usm) = (n.sharpen, n.usm),
             // The profile too: without it only the manual corrections are left, and they are neutral.
@@ -96,6 +106,10 @@ pub struct Detail {
     /// NR, blended over the classic demosaic by `nr_ai_strength` (0–100).
     pub nr_ai: bool,
     pub nr_ai_strength: f32,
+    /// How much of what the AI deblurring networks restore is blended in, 0–100: motion (the camera's shake, what
+    /// moved) and out of focus (`deblur`).
+    pub deblur_motion: f32,
+    pub deblur_focus: f32,
     /// How much of the lens profile's distortion and vignetting correction applies (0–100), and
     /// whether its lateral CA correction does.
     pub lens_dist_amount: f32,
@@ -157,6 +171,7 @@ impl Detail {
         let all =
             [all.as_slice(), &[d.lens_dist_amount, d.lens_vig_amount, d.lens_distortion, d.lens_vignette_mid]].concat();
         let all = [all.as_slice(), &[d.lens_ca_red, d.lens_ca_blue, d.shadows, d.highlights]].concat();
+        let all = [all.as_slice(), &[d.deblur_motion, d.deblur_focus]].concat();
         if all.iter().any(|v| !v.is_finite()) {
             return None;
         }
@@ -181,6 +196,8 @@ impl Detail {
             ca_correct: d.ca_correct,
             nr_ai: d.nr_ai,
             nr_ai_strength: amount(d.nr_ai_strength),
+            deblur_motion: amount(d.deblur_motion),
+            deblur_focus: amount(d.deblur_focus),
             lens_dist_amount: amount(d.lens_dist_amount),
             lens_vig_amount: amount(d.lens_vig_amount),
             lens_tca: d.lens_tca,
@@ -214,6 +231,8 @@ impl Default for Detail {
             ca_correct: false,
             nr_ai: false,
             nr_ai_strength: 100.0,
+            deblur_motion: 0.0,
+            deblur_focus: 0.0,
             lens_dist_amount: 100.0,
             lens_vig_amount: 100.0,
             lens_tca: true,

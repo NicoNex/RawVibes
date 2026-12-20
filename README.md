@@ -122,6 +122,10 @@ geometry.
   wavelets on chrominance. AI: the RawNIND UtNet2 network (the weights darktable
   ships), running on the GPU in our own WGSL shaders. A 24 MP RW2 takes about
   2 seconds on an RTX 4070 Ti SUPER.
+- **AI deblur** for RAWs, of the whole photo or of a mask: *Motion blur* (a shaking camera, a
+  subject that moved) by NAFNet, *Out of focus* by LaKDNet. A 24 MP RW2 takes about 10 and
+  35 seconds on an RTX 4070 Ti SUPER; after that the sliders are immediate. The networks
+  (271 and 71 MB) are downloaded the first time and run on your computer.
 - **Presence:** dehaze (negative values add haze) and local contrast.
 - **Detail:** Richardson–Lucy capture sharpening, and output sharpening with radius
   and threshold.
@@ -208,7 +212,7 @@ water, buildings, mountains, ground, animals, vehicles and snow. What AI finds i
 - **Combine them:** add, subtract or intersect shapes in one mask, invert any of them,
   expand, contract and feather.
 - **Every grading tool in every mask:** wheels, curves, selective colour, plus clarity,
-  sharpness, dehaze, noise and grain of its own.
+  sharpness, deblurring, dehaze, noise and grain of its own.
 - **Private:** the networks run on your GPU (NVIDIA, AMD or DirectML on Windows) or, more
   slowly, on the CPU, as on macOS. No photo leaves the computer.
 

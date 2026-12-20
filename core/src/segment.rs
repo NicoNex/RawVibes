@@ -59,6 +59,9 @@ impl Segment {
 pub enum Model {
     BiRefNet,
     Sam3,
+    /// Deblurring (`deblur`): of motion, and of what is out of focus.
+    NafNet,
+    LakdNet,
 }
 
 struct File {
@@ -90,6 +93,21 @@ const SAM3: [File; 2] = [
     },
 ];
 
+/// Both as their authors publish them: the graphs that read them come with the app (`tools/convert_deblur.py`).
+const NAFNET: [File; 1] = [File {
+    name: "nafnet.safetensors",
+    url: "https://huggingface.co/Illaitar/dbis/resolve/a88b327cadec3a3c8554fdd3c05542acc1355804/dbis-NAFNet-UniMotionDeblur/dbis-NAFNet-UniMotionDeblur.safetensors",
+    size: 271_196_732,
+    sha256: "fe56ca6a6cc8f2bb8b86e59992c77b3e06925d4a88e3902ddf57fa0b2e6b58f0",
+}];
+
+const LAKDNET: [File; 1] = [File {
+    name: "lakdnet.pth",
+    url: "https://lakdnet.mpi-inf.mpg.de/Weights/Defocus/train_on_lfdpdd_s/train_on_lfdpdd_s.pth",
+    size: 71_240_575,
+    sha256: "0f85ce4f4796e5c669b177fead47fa24fe777c3d855e9025f013a950f94ba26a",
+}];
+
 impl Model {
     pub fn of(c: Concept) -> Self {
         if matches!(c, Concept::Subject | Concept::Background) { Model::BiRefNet } else { Model::Sam3 }
@@ -99,6 +117,8 @@ impl Model {
         match self {
             Model::BiRefNet => &BIREFNET,
             Model::Sam3 => &SAM3,
+            Model::NafNet => &NAFNET,
+            Model::LakdNet => &LAKDNET,
         }
     }
 
@@ -106,6 +126,8 @@ impl Model {
         match self {
             Model::BiRefNet => "BiRefNet",
             Model::Sam3 => "SAM 3",
+            Model::NafNet => "NAFNet",
+            Model::LakdNet => "LaKDNet",
         }
     }
 
@@ -114,6 +136,8 @@ impl Model {
         match self {
             Model::BiRefNet => ("MIT", "https://github.com/ZhengPeng7/BiRefNet/blob/main/LICENSE"),
             Model::Sam3 => ("SAM License", "https://github.com/facebookresearch/sam3/blob/main/LICENSE"),
+            Model::NafNet => ("Apache License 2.0", "https://huggingface.co/XintianMao1997/UniMotionDeblur"),
+            Model::LakdNet => ("AGPL 3.0", "https://github.com/lingyanruan/LaKDNet/blob/main/LICENSE"),
         }
     }
 
@@ -126,11 +150,25 @@ impl Model {
     pub fn ready(self) -> bool {
         self.files().iter().all(|f| f.ready())
     }
+
+    /// It deblurs: the others make masks.
+    pub fn deblurs(self) -> bool {
+        matches!(self, Model::NafNet | Model::LakdNet)
+    }
+
+    /// Its first file.
+    pub(crate) fn path(self) -> Result<PathBuf, String> {
+        self.files()[0].local()
+    }
 }
 
 impl File {
     fn path(&self) -> Option<PathBuf> {
         Some(data_dir("XDG_DATA_HOME", ".local/share")?.join("models").join(self.name))
+    }
+
+    fn local(&self) -> Result<PathBuf, String> {
+        self.path().ok_or_else(|| "no folder for the models".into())
     }
 
     fn ready(&self) -> bool {
@@ -170,7 +208,7 @@ pub fn download(model: Model, cancel: &AtomicBool, progress: impl Fn(f32)) -> Re
 
 /// `curl`, which all the systems RawVibes runs on come with, into a `.part` file that becomes `f` once checked.
 fn fetch(f: &File, cancel: &AtomicBool, progress: &dyn Fn(u64)) -> Result<(), String> {
-    let path = f.path().ok_or("no folder for the models")?;
+    let path = f.local()?;
     let part = path.with_extension("part");
     let dir = path.parent().expect("a file in a folder");
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
@@ -247,16 +285,15 @@ fn runtime() -> Result<&'static Environment, String> {
 }
 
 /// A network, on the GPU if the runtime can use it.
-struct Net {
+pub(crate) struct Net {
     session: Session,
-    file: &'static File,
+    path: PathBuf,
     gpu: bool,
 }
 
 impl Net {
-    fn load(file: &'static File, gpu: bool) -> Result<Self, String> {
+    pub(crate) fn load(path: PathBuf, gpu: bool) -> Result<Self, String> {
         let runtime = runtime()?;
-        let path = file.path().ok_or("no folder for the models")?;
         // The GPU's, whichever there is; each refuses where it cannot run.
         let cuda = ort::ep::CUDA::default().with_arena_extend_strategy(ort::ep::ArenaExtendStrategy::SameAsRequested);
         let mut gpus = vec![cuda.build(), ort::ep::MIGraphX::default().build(), ort::ep::DirectML::default().build()];
@@ -269,16 +306,17 @@ impl Net {
                 Session::builder(runtime)?.with_execution_providers([ep.error_on_failure()])?.commit_from_file(&path)
             };
             if let Ok(session) = open() {
-                return Ok(Self { session, file, gpu: true });
+                return Ok(Self { session, path, gpu: true });
             }
         }
         // Left to itself ort takes CoreML on macOS: minutes to load SAM 3, then it fails.
         let open = || Session::builder(runtime)?.with_auto_device(AutoDevicePolicy::PreferCPU)?.commit_from_file(&path);
-        Ok(Self { session: open().map_err(|e: ort::Error| e.to_string())?, file, gpu: false })
+        let session = open().map_err(|e: ort::Error| e.to_string())?;
+        Ok(Self { session, path, gpu: false })
     }
 
     /// `outputs` of the network; once more on the CPU if the GPU cannot (too little memory).
-    fn run(&mut self, inputs: &[(&str, &DynValue)], outputs: &[&str]) -> Result<Vec<DynValue>, String> {
+    pub(crate) fn run(&mut self, inputs: &[(&str, &DynValue)], outputs: &[&str]) -> Result<Vec<DynValue>, String> {
         let run = |s: &mut Session| -> ort::Result<Vec<DynValue>> {
             let inputs: Vec<_> = inputs.iter().map(|(n, v)| (*n, ort::session::SessionInputValue::from(*v))).collect();
             let mut out = s.run(inputs)?;
@@ -286,7 +324,7 @@ impl Net {
         };
         match run(&mut self.session) {
             Err(_) if self.gpu => {
-                *self = Self::load(self.file, false)?;
+                *self = Self::load(self.path.clone(), false)?;
                 run(&mut self.session).map_err(|e| e.to_string())
             }
             r => r.map_err(|e| e.to_string()),
@@ -294,11 +332,11 @@ impl Net {
     }
 }
 
-fn tensor<const N: usize>(shape: [usize; N], data: Vec<f32>) -> Result<DynValue, String> {
+pub(crate) fn tensor<const N: usize>(shape: [usize; N], data: Vec<f32>) -> Result<DynValue, String> {
     Tensor::from_array((shape, data)).map(|t| t.into_dyn()).map_err(|e| e.to_string())
 }
 
-fn floats(v: &DynValue) -> Result<&[f32], String> {
+pub(crate) fn floats(v: &DynValue) -> Result<&[f32], String> {
     v.try_extract_tensor::<f32>().map(|t| t.1).map_err(|e| e.to_string())
 }
 
@@ -397,7 +435,7 @@ fn matte(photo: &Pyramid) -> Result<Vec<u8>, String> {
     let whole = Region::whole(photo.full().width, photo.full().height);
     let image = planes(photo, &whole, SIDE, |c, v| (v - MEAN[c]) / STD[c]);
     let image = tensor([1, 3, SIDE, SIDE], image)?;
-    let out = Net::load(&BIREFNET[0], true)?.run(&[("image", &image)], &["alpha"])?;
+    let out = Net::load(BIREFNET[0].local()?, true)?.run(&[("image", &image)], &["alpha"])?;
     let alpha = floats(out.first().ok_or("BiRefNet gave no matte")?)?;
     Ok(raster(photo, |u, v| sample(alpha, SIDE, u, v).clamp(0.0, 1.0)))
 }
@@ -477,7 +515,7 @@ impl Sam {
         Ok(Self {
             encoder: None,
             // A Mac's CPU is as fast at it as its GPU.
-            decoder: Net::load(&SAM3[1], !cfg!(target_os = "macos"))?,
+            decoder: Net::load(SAM3[1].local()?, !cfg!(target_os = "macos"))?,
             prompts: prompts()?,
             whole: None,
         })
@@ -497,7 +535,7 @@ impl Sam {
         let image = tensor([1, 3, SEES, SEES], image)?;
         let encoder = match &mut self.encoder {
             Some(e) => e,
-            none => none.insert(Net::load(&SAM3[0], true)?),
+            none => none.insert(Net::load(SAM3[0].local()?, true)?),
         };
         let seen = encoder.run(&[("image", &image)], &["fpn_0", "fpn_1", "fpn_2", "pos_2"])?;
         if seen.len() == 4 { Ok(seen) } else { Err("SAM 3 gave no features".into()) }
@@ -775,7 +813,7 @@ mod tests {
         let ours = crate::coreml::encode(&SAM3[0].path().unwrap(), &image).unwrap();
         let image = tensor([1, 3, SEES, SEES], image).unwrap();
         let outputs = ["fpn_0", "fpn_1", "fpn_2", "pos_2"];
-        let theirs = Net::load(&SAM3[0], false).unwrap().run(&[("image", &image)], &outputs).unwrap();
+        let theirs = Net::load(SAM3[0].local().unwrap(), false).unwrap().run(&[("image", &image)], &outputs).unwrap();
         assert_eq!(theirs.len(), ours.len());
         for (a, b) in ours.iter().zip(&theirs) {
             let b = floats(b).unwrap();

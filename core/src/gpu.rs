@@ -402,6 +402,11 @@ impl Gpu {
         tiles.iter().find(|t| t.0 == wanted).expect("made above").1.clone()
     }
 
+    /// Memory ran short: less is kept between frames.
+    pub(crate) fn low_memory(&self) -> bool {
+        self.low_memory.get()
+    }
+
     /// The masks for `grade.wgsl`, and their brush rasters.
     fn mask_buffers(&self, masks: &[Mask], developed: &[LocalDetail], seen: &Seen) -> (wgpu::Buffer, wgpu::Buffer) {
         const LAYER: u64 = (BRUSH_RES * BRUSH_RES) as u64;
@@ -1157,6 +1162,8 @@ fn strip_bytes(e: &PhotoExport, rows: u64) -> u64 {
     (w + 2 * margin) * 16 * (rows + 2 * margin)
 }
 
+const NO_ROOM: &str = "not enough graphics memory: close other applications and try again";
+
 /// A caught panic is wgpu's for a failed allocation.
 fn out_of_memory(e: &(dyn std::any::Any + Send)) -> bool {
     panic_text(e).is_some_and(|t| t.contains("Out of Memory"))
@@ -1318,11 +1325,12 @@ impl Worker {
     /// Goes on deblurring the loaded RAW; true while there is something to wait for.
     fn deblur_step(&mut self, gpu: &Gpu, notify: &impl Fn(Done)) -> bool {
         let (left, denoised) = self.blurred();
-        // The AI's noise reduction first: the networks would sharpen the noise too.
+        // The AI's noise reduction first: the networks would sharpen the noise too. And the masks': SAM 3 takes 10 GB of
+        // the GPU's memory for a few seconds, too much for another beside it.
         #[cfg(feature = "ai")]
-        let wait = self.ai.run.is_some();
+        let wait = self.ai.run.is_some() || self.looking.is_some();
         #[cfg(not(feature = "ai"))]
-        let wait = false;
+        let wait = self.looking.is_some();
         // Nothing to do yet.
         let left = if wait { Vec::new() } else { left };
         let id = self.raw.as_ref().map(|r| r.id);
@@ -1351,7 +1359,7 @@ impl Worker {
             }
             d.told = None;
             notify(Done::Deblur(Deblur::Running(0.0)));
-            let level = self.with_room(gpu, |w| w.raw.as_ref().map(|r| gpu.read_whole(r, denoised)));
+            let level = self.with_room(gpu, notify, |w| w.raw.as_ref().map(|r| gpu.read_whole(r, denoised)));
             match (level, &self.raw) {
                 (Ok(Some(level)), Some(raw)) => {
                     self.deblurs.run = Some(Deblurring::start(raw, level, which, denoised));
@@ -1377,8 +1385,9 @@ impl Worker {
         };
         let which = run.which;
         d.stop();
-        let chain = |w: &mut Self, px: &[[f32; 3]]| gpu.chain(w.raw_data.as_ref().ok_or("the photo is not loaded")?, px);
-        match end.and_then(|px| self.with_room(gpu, |w| chain(w, &px))?) {
+        let chain =
+            |w: &mut Self, px: &[[f32; 3]]| gpu.chain(w.raw_data.as_ref().ok_or("the photo is not loaded")?, px);
+        match end.and_then(|px| self.with_room(gpu, notify, |w| chain(w, &px))?) {
             Ok(levels) => {
                 if let Some(raw) = &mut self.raw {
                     raw.sharp[which] = Some(Sharp { levels, denoised });
@@ -1397,19 +1406,32 @@ impl Worker {
         true
     }
 
-    /// `f`, once more with the previews' buffers freed if the GPU has no memory for it.
-    fn with_room<T>(&mut self, gpu: &Gpu, mut f: impl FnMut(&mut Self) -> T) -> Result<T, String> {
-        for _ in 0..2 {
+    /// `f`, again if the GPU has no memory for it: with what the previews and the deblurring hold freed, then with the
+    /// masks' network done.
+    fn with_room<T>(
+        &mut self,
+        gpu: &Gpu,
+        notify: &impl Fn(Done),
+        mut f: impl FnMut(&mut Self) -> T,
+    ) -> Result<T, String> {
+        for tried in 0..3 {
             match catch_unwind(AssertUnwindSafe(|| f(self))) {
                 Ok(v) => return Ok(v),
                 Err(p) if out_of_memory(&*p) => {
-                    gpu.recover();
+                    gpu.low_memory.set(true);
                     self.trim();
+                    self.deblurs.end();
+                    gpu.recover(); // what was let go is free from here on
+                    if tried == 1
+                        && let Some(found) = self.looking.as_ref().and_then(|l| l.1.recv().ok())
+                    {
+                        self.looked(found, notify);
+                    }
                 }
                 Err(p) => resume_unwind(p),
             }
         }
-        Err("not enough graphics memory".into())
+        Err(NO_ROOM.into())
     }
 
     /// Deblurs the RAW as `blurs` says, for as long as it takes; false once cancelled. `progress` hears how many networks
@@ -1777,7 +1799,7 @@ impl Worker {
             }
         }
         let (w, h) = Decoded::fit_size(&e.crop, u32::MAX);
-        let seen = self.with_room(gpu, |w| w.export_seen(gpu, e, notify))??;
+        let seen = self.with_room(gpu, notify, |w| w.export_seen(gpu, e, notify))??;
         // Rows developed past a strip's own: rasters refined along the photo's edges read around each pixel.
         let refined = seen.guide.is_some() || !seen.segments.is_empty();
         let around = if refined { e.decoded.size().0.max(e.decoded.size().1) * 2 / BRUSH_RES as u32 + 2 } else { 0 };
@@ -1862,9 +1884,49 @@ impl Worker {
                 rows = (rows / 2).max(EXPORT_MIN_ROWS);
             } else {
                 gpu.low_memory.set(low);
-                return Err("not enough graphics memory: close other applications and try again".into());
+                return Err(NO_ROOM.into());
             }
         }
+    }
+
+    /// `r` of the RAW at `w` × `h`, with its masks' own develops, into what the grade renders: its small CPU copy and
+    /// what it cost (`Done::Developed`). `None`: no RAW, or too much for this GPU.
+    #[allow(clippy::too_many_arguments)]
+    fn develop_raw(
+        &mut self,
+        gpu: &Gpu,
+        r: &Region,
+        (w, h): (u32, u32),
+        develop: &Develop,
+        details: &[LocalDetail],
+        profile: Profile,
+        view: bool,
+    ) -> Option<(Option<Arc<Photo>>, f32)> {
+        let raw = self.raw.as_ref()?;
+        let alts = &mut self.alt_slots[view as usize];
+        // shortcut: a develop too large for the GPU is skipped (the preview stays); only a huge HiDPI canvas gets there.
+        let slot = if view { &mut self.view } else { &mut self.raw_fit };
+        let start = std::time::Instant::now();
+        gpu.develop_into(slot, raw, r, w, h, develop, profile).ok()?;
+        let shown = slot.as_ref().expect("developed");
+        // Too much for this GPU: the masks go without their detail.
+        if gpu.develop_alts(shown, alts, raw, r, develop, details, profile, true).is_err() {
+            shown.alts.take();
+            alts.clear();
+        }
+        if view {
+            return Some((None, 0.0));
+        }
+        // The full frame stays on the GPU: reading it back costs ~30 ms per 2048 px
+        // frame. A small copy serves the CPU (match source, thumbnails).
+        let (sw, sh) = Decoded::fit_size(r, SMALL_COPY);
+        gpu.develop_into(&mut self.small_slot, raw, r, sw, sh, develop, profile).ok()?;
+        let photo = Arc::new(gpu.read_photo(self.small_slot.as_ref().expect("developed")));
+        self.set_thumb(gpu, &photo);
+        self.raw_small = Some(photo.clone());
+        // The readback above waited for the GPU: this is the whole frame's time.
+        let cost = start.elapsed().as_secs_f32() / (w * h) as f32;
+        Some((Some(photo), cost))
     }
 
     fn handle(&mut self, gpu: &Gpu, job: Job, notify: &impl Fn(Done)) {
@@ -1911,39 +1973,20 @@ impl Worker {
             }
             Job::DevelopRaw { generation, region, width, height, develop, details, profile, view } => {
                 self.detail = develop.detail;
-                self.sync_ca(gpu, develop.detail.ca_correct);
-                #[cfg(feature = "ai")]
-                self.ai_begin(gpu, develop.detail.nr_ai, notify);
-                self.deblur(Blurs::of(&develop, &details), notify);
-                let Some(raw) = &self.raw else { return };
-                let alts = &mut self.alt_slots[view as usize];
-                // shortcut: a develop too large for the GPU is skipped (the preview stays); only a huge HiDPI canvas gets there.
-                let slot = if view { &mut self.view } else { &mut self.raw_fit };
-                let start = std::time::Instant::now();
-                if gpu.develop_into(slot, raw, &region, width, height, &develop, profile).is_err() {
-                    return;
+                let blurs = Blurs::of(&develop, &details);
+                let run = |w: &mut Self| {
+                    w.sync_ca(gpu, develop.detail.ca_correct);
+                    #[cfg(feature = "ai")]
+                    w.ai_begin(gpu, develop.detail.nr_ai, notify);
+                    w.deblur(blurs, notify);
+                    w.develop_raw(gpu, &region, (width, height), &develop, &details, profile, view)
+                };
+                match self.with_room(gpu, notify, run) {
+                    Ok(Some((photo, cost))) => notify(Done::Developed { generation, view, profile, photo, cost }),
+                    Ok(None) => {}
+                    // As any GPU job that fails.
+                    Err(e) => panic!("{e}"),
                 }
-                let shown = slot.as_ref().expect("developed");
-                // Too much for this GPU: the masks go without their detail.
-                if gpu.develop_alts(shown, alts, raw, &region, &develop, &details, profile, true).is_err() {
-                    shown.alts.take();
-                    alts.clear();
-                }
-                if view {
-                    return notify(Done::Developed { generation, view, profile, photo: None, cost: 0.0 });
-                }
-                // The full frame stays on the GPU: reading it back costs ~30 ms per 2048 px
-                // frame. A small copy serves the CPU (match source, thumbnails).
-                let (w, h) = Decoded::fit_size(&region, SMALL_COPY);
-                if gpu.develop_into(&mut self.small_slot, raw, &region, w, h, &develop, profile).is_err() {
-                    return;
-                }
-                let photo = Arc::new(gpu.read_photo(self.small_slot.as_ref().expect("developed")));
-                self.set_thumb(gpu, &photo);
-                self.raw_small = Some(photo.clone());
-                // The readback above waited for the GPU: this is the whole frame's time.
-                let cost = start.elapsed().as_secs_f32() / (width * height) as f32;
-                notify(Done::Developed { generation, view, profile, photo: Some(photo), cost });
             }
             Job::SampleRaw { at, radius, detail } => {
                 if let Some(raw) = &self.raw {

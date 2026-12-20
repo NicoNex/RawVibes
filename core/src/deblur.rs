@@ -321,7 +321,15 @@ mod tests {
         let size = (raw.size().0 as usize, raw.size().1 as usize);
         for (i, model) in MODELS.into_iter().enumerate() {
             let start = std::time::Instant::now();
-            let px = run(model, crate::raw::unpack_level(&gpu.read_whole(&raw, false)), size, &AtomicBool::new(false), &|_| {}).unwrap().unwrap();
+            let px = run(
+                model,
+                crate::raw::unpack_level(&gpu.read_whole(&raw, false)),
+                size,
+                &AtomicBool::new(false),
+                &|_| {},
+            )
+            .unwrap()
+            .unwrap();
             eprintln!("{} {size:?}: {:.1?}", model.name(), start.elapsed());
             raw.sharp[i] = Some(Sharp { levels: gpu.chain(&data, &px).unwrap(), denoised: false });
         }

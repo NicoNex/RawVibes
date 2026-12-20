@@ -1048,7 +1048,7 @@ impl Gpu {
         dev: &Develop,
         profile: Profile,
     ) -> Result<(), String> {
-        self.develop_stages(slot, raw, r, w, h, dev, profile, true)
+        self.develop_stages(slot, raw, r, w, h, dev, profile, !self.low_memory())
     }
 
     /// [`Gpu::develop_into`]; without `cache` the slow stages' results are not kept (an export never

@@ -1541,18 +1541,10 @@ impl Editor {
             },
             Edit::Erase(on) => e.brush.erase = on,
             Edit::Follow(on) => e.brush.follow = on,
-            // An adjustment: the mask must not cover what it does.
-            Edit::Amount(v) => {
-                e.quiet = true;
-                masks.get_mut(i).into_iter().for_each(|f| f.amount = v);
-            }
-            Edit::Grain(v) => {
-                e.quiet = true;
-                masks.get_mut(i).into_iter().for_each(|f| f.adjust.grain = v.clamp(-100.0, 100.0));
-            }
+            Edit::Amount(v) => e.adjust(masks).into_iter().for_each(|f| f.amount = v),
+            Edit::Grain(v) => e.adjust(masks).into_iter().for_each(|f| f.adjust.grain = v.clamp(-100.0, 100.0)),
             Edit::Detail(d, v) => {
-                e.quiet = true;
-                masks.get_mut(i).into_iter().for_each(|f| *f.detail.value_mut(d) = v.clamp(d.min(), 100.0));
+                e.adjust(masks).into_iter().for_each(|f| *f.detail.value_mut(d) = v.clamp(d.min(), 100.0))
             }
             Edit::ResetAdjust => {
                 e.quiet = true;
@@ -1586,11 +1578,16 @@ impl Editor {
         }
     }
 
-    /// The selected mask's controls and curves, to change: the mask gets out of the way of what they do.
-    pub fn look<'a>(&mut self, masks: &'a mut [Mask]) -> Option<(&'a mut Params, &'a mut [Curve; CURVES])> {
+    /// The selected mask, to adjust: it must not cover what that does, and one switched off would do nothing.
+    fn adjust<'a>(&mut self, masks: &'a mut [Mask]) -> Option<&'a mut Mask> {
         let f = masks.get_mut(self.mask?)?;
-        self.quiet = true;
-        Some((&mut f.adjust, &mut f.curves))
+        (self.quiet, f.on) = (true, true);
+        Some(f)
+    }
+
+    /// The selected mask's controls and curves, to change.
+    pub fn look<'a>(&mut self, masks: &'a mut [Mask]) -> Option<(&'a mut Params, &'a mut [Curve; CURVES])> {
+        self.adjust(masks).map(|f| (&mut f.adjust, &mut f.curves))
     }
 
     /// Part `n` of the selected mask.
@@ -1678,6 +1675,21 @@ mod tests {
         assert_eq!(e.part, 0);
         e.validate(&[]);
         assert_eq!(e.mask, None);
+    }
+
+    /// Adjusting a mask that is switched off switches it on: its sliders would seem broken.
+    #[test]
+    fn adjusting_switches_a_mask_on() {
+        let (mut e, mut masks) = (Editor::default(), Vec::new());
+        e.apply(&mut masks, Edit::Arm(Kind::Luminance, Target::New));
+        for edit in [Edit::Detail(DetailField::DeblurFocus, 50.0), Edit::Grain(10.0), Edit::Amount(80.0)] {
+            e.apply(&mut masks, Edit::On(0, false));
+            e.apply(&mut masks, edit);
+            assert!(masks[0].on);
+        }
+        assert_eq!(details(&masks).len(), 1);
+        e.apply(&mut masks, Edit::On(0, false));
+        assert!(e.look(&mut masks).is_some() && masks[0].on);
     }
 
     /// The overlay shows the mask being made and gets out of the way of the adjustments.

@@ -852,8 +852,7 @@ impl App {
                 c.editor.apply(&mut c.masks, m);
             }
         }
-        self.grade.masks = self.ui.masks.canvas.borrow().masks.clone();
-        if !moving {
+        if self.take_masks() || !moving {
             self.show_look();
         }
         self.render();
@@ -1638,14 +1637,23 @@ impl App {
         {
             let c = &mut *self.ui.masks.canvas.borrow_mut();
             match self.masks_tab.then(|| c.editor.look(&mut c.masks)).flatten() {
-                Some((p, curves)) => {
-                    f(p, curves);
-                    self.grade.masks = c.masks.clone();
-                }
+                Some((p, curves)) => f(p, curves),
                 None => f(&mut self.grade.params, &mut self.grade.curves),
             }
         }
+        if self.take_masks() {
+            self.show_look();
+        }
         self.render();
+    }
+
+    /// The masks as the Masks tab has them; true if one was switched on or off: its eye is to show it.
+    fn take_masks(&mut self) -> bool {
+        let masks = self.ui.masks.canvas.borrow().masks.clone();
+        let on = |m: &[masks::Mask]| m.iter().map(|m| m.on).collect::<Vec<_>>();
+        let switched = on(&masks) != on(&self.grade.masks);
+        self.grade.masks = masks;
+        switched
     }
 
     /// The grading tools and the Masks tab as what they set is.

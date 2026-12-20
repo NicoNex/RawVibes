@@ -210,9 +210,11 @@ private struct StatusBar: View {
             if engine.s["canvas"].string == "image" && !engine.s["chart"].bool { ZoomBar() }
             if !engine.roll.isEmpty {
                 Divider().frame(height: 16).padding(.horizontal, 4)
-                Button(showStrip ? tr("Hide the filmstrip") : tr("Show the filmstrip"),
-                       systemImage: showStrip ? "chevron.down" : "chevron.up") { showStrip.toggle() }
-                    .labelStyle(.iconOnly)
+                // One chevron, turned: a swapped symbol faded out where the bar had been instead of moving with it.
+                Button { showStrip.toggle() } label: {
+                    Image(systemName: "chevron.down").rotationEffect(.degrees(showStrip ? 0 : 180))
+                }
+                    .accessibilityLabel(showStrip ? tr("Hide the filmstrip") : tr("Show the filmstrip"))
                     .buttonStyle(.borderless)
                     .frame(width: hitSide(30), height: hitSide(28))
                     .contentShape(.rect)

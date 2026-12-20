@@ -1845,7 +1845,7 @@ impl App {
                 develop,
                 profile,
                 view: false,
-                past: 0.0,
+                span: rawvibes_core::view::WHOLE, // unread here
             });
         }
         let s = sender.input_sender().clone();
@@ -6174,7 +6174,7 @@ impl SimpleComponent for App {
                 // Only onto the photo it was cut from, in the profile the shader decodes.
                 let shown = self.photo.as_ref().map(|p| p.1);
                 if generation == self.view_gen && self.view_zoom().is_some() && shown == Some(profile) {
-                    self.send(Job::SetView(photo, 0.0));
+                    self.send(Job::SetView(photo, rawvibes_core::view::WHOLE)); // the span is unread here
                     self.sent = None;
                     self.render();
                 }
@@ -6271,7 +6271,7 @@ impl App {
                 details,
                 profile,
                 view: true,
-                past: 0.0,
+                span: rawvibes_core::view::WHOLE, // unread here
             });
         }
         // shortcut: one thread per request; a scroll burst resamples views nobody sees. Pool them if it shows.
@@ -6358,6 +6358,7 @@ impl App {
                 v.set_paintable(Some(&texture(VEC_SIZE as u32, VEC_SIZE as u32, vectorscope)));
             }
             Done::Lab { width, height, rgba } => self.ui.lab.pic.set_paintable(Some(&texture(width, height, rgba))),
+            Done::Base { .. } => {} // never asked for here
             Done::Thumb { generation, index, width, height, rgba } => {
                 if generation != self.gallery_gen {
                     return;

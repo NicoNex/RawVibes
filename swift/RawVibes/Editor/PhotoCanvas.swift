@@ -25,21 +25,39 @@ struct PhotoCanvas: View {
     var body: some View {
         GeometryReader { g in
             // The editor fits, zooms and pans in the area clear of the floating tools; zoomed in, it
-            // draws the photo on under them too (`photoPast`, the share of its width there).
+            // draws the photo on under them too. `photoRect` places the frame under the zoom asked for,
+            // ahead of the frame made for it: a pinch or a drag moves the photo at once, as Photos does.
             let area = CGRect(x: margin, y: margin, width: max(1, g.size.width - 2 * margin - inset), height: max(1, g.size.height - 2 * margin))
             let photo = engine.frame("photo")
-            let shown = Self.fit(photo.image, in: area, past: s["photoPast"].double ?? 0)
+            let r = s["photoRect"].doubles.map { CGFloat($0) / scale }
+            let shown = r.count == 4 ? CGRect(x: area.minX + r[0], y: area.minY + r[1], width: r[2], height: r[3]) : Self.fit(photo.image, in: area)
+            // Zoomed, the whole photo lies under the view: a pinch or a drag uncovers it, not the background.
+            let b = s["baseRect"].doubles.map { CGFloat($0) / scale }
             ZStack {
                 background
                 if s["canvas"].string == "image" {
-                    FrameImage(frame: photo)
-                        .frame(width: shown.width, height: shown.height)
-                        .position(x: shown.midX, y: shown.midY)
-                    if showsHdr, let hdr = engine.frame("hdr").image {
-                        HdrLayer(image: hdr)
-                            .allowsHitTesting(false)
+                    ZStack {
+                        if b.count == 4 {
+                            FrameImage(frame: engine.frame("base"))
+                                .frame(width: b[2], height: b[3])
+                                .position(x: area.minX + b[0] + b[2] / 2, y: area.minY + b[1] + b[3] / 2)
+                        }
+                        FrameImage(frame: photo)
                             .frame(width: shown.width, height: shown.height)
                             .position(x: shown.midX, y: shown.midY)
+                        if showsHdr, let hdr = engine.frame("hdr").image {
+                            HdrLayer(image: hdr)
+                                .allowsHitTesting(false)
+                                .frame(width: shown.width, height: shown.height)
+                                .position(x: shown.midX, y: shown.midY)
+                        }
+                    }
+                    // Kept to where the photo lies at rest (the area, run on under the floating tools): moved
+                    // or scaled ahead of its frame, it spilled into the margins until that frame came.
+                    .mask(alignment: .topLeading) {
+                        Rectangle()
+                            .frame(width: area.width + (inset > 0 ? inset + margin : 0), height: area.height)
+                            .offset(x: area.minX, y: area.minY)
                     }
                     Overlay(compare: s["compare"].bool, split: s["split"].double ?? 0.5, crop: s["crop"],
                             masks: s["tab"].string == "masks" ? s["masks"] : .null, shown: shown, margin: margin,
@@ -86,14 +104,13 @@ struct PhotoCanvas: View {
         s["hdrPreview"].bool && !s["crop"]["editing"].bool && !s["compare"].bool && s["tab"].string != "masks"
     }
 
-    /// Where an image of `image`'s aspect is drawn, fitted in `area`; or, when the share `past` of
-    /// its width runs on past the area's right edge, with the rest filling the area's width.
-    static func fit(_ image: CGImage?, in area: CGRect, past: Double = 0) -> CGRect {
-        guard let image, image.width > 0, image.height > 0, past < 1 else { return area }
+    /// Where an image of `image`'s aspect is drawn, fitted in `area`.
+    static func fit(_ image: CGImage?, in area: CGRect) -> CGRect {
+        guard let image, image.width > 0, image.height > 0 else { return area }
         let (iw, ih) = (CGFloat(image.width), CGFloat(image.height))
-        let f = past > 0 ? area.width / (1 - past) / iw : min(area.width / iw, area.height / ih)
+        let f = min(area.width / iw, area.height / ih)
         let (w, h) = (iw * f, ih * f)
-        return CGRect(x: past > 0 ? area.minX : area.midX - w / 2, y: area.midY - h / 2, width: w, height: h)
+        return CGRect(x: area.midX - w / 2, y: area.midY - h / 2, width: w, height: h)
     }
 
     /// A point of the view in the picture area's device pixels.

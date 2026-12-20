@@ -69,6 +69,26 @@ impl App {
     }
 
     pub(super) fn render(&mut self) {
+        let grade = self.canvas_grade(false);
+        let req = Some((grade, self.split_value()));
+        if self.has_source() && (self.show_chart || !self.opening) && self.sent != req {
+            self.sent = req;
+            let (grade, split) = self.sent.clone().expect("set above");
+            self.send(Job::Render(grade, split));
+            // Zoomed, the whole photo under the view follows the edit once it rests.
+            if self.view_zoom().is_some() {
+                self.timers.debounce(DEVELOP_SETTLE, Msg::BaseWanted);
+            }
+        }
+        if self.camera().is_some() && self.mask_details() != self.details_sent {
+            self.develop_changed();
+        }
+        self.render_roll();
+        self.schedule_save();
+    }
+
+    /// The grade the canvas shows, its vignette placed for the zoomed view (or, `whole`, the whole photo).
+    pub(super) fn canvas_grade(&self, whole: bool) -> Grade {
         let mut grade = self.graded();
         grade.params.overlay = self.overlay as u32;
         if self.show_chart {
@@ -82,20 +102,10 @@ impl App {
         }
         // Where the shown image sits in the crop, for the creative vignette.
         if let (Some(shown), Some(crop), Some(size)) = (self.shown_region(), self.crop_region(), self.size()) {
-            let visible = self.view_zoom().map_or(shown, |z| z.view(&shown, self.canvas).0);
+            let visible = self.view_zoom().filter(|_| !whole).map_or(shown, |z| z.view(&shown, self.canvas).0);
             grade.params.frame(&visible, &crop, size);
         }
-        let req = Some((grade, self.split_value()));
-        if self.has_source() && (self.show_chart || !self.opening) && self.sent != req {
-            self.sent = req;
-            let (grade, split) = self.sent.clone().expect("set above");
-            self.send(Job::Render(grade, split));
-        }
-        if self.camera().is_some() && self.mask_details() != self.details_sent {
-            self.develop_changed();
-        }
-        self.render_roll();
-        self.schedule_save();
+        grade
     }
 
     /// The open photo's edits, as its sidecar holds them.
@@ -746,6 +756,7 @@ impl App {
         self.look_blend = Blend::Chain;
         self.ui.picker = false;
         self.zoom = None;
+        self.has_base = false;
         self.reset_crop();
         self.send(Job::SetDecoded(decoded.clone(), path.clone()));
         self.ai_masks.take_if(|s| !matches!(s, gpu::AiMasks::Downloading(..)));
@@ -942,6 +953,11 @@ impl App {
     pub(super) fn encode_photo(&mut self) {
         let (Some(d), Some(r)) = (self.decoded.clone(), self.shown_region()) else { return };
         self.encoded = Some(r);
+        // The whole photo is developed anew: the one under a zoomed view must be graded again.
+        self.base_sent = None;
+        if self.view_zoom().is_some() {
+            self.timers.debounce(DEVELOP_SETTLE, Msg::BaseWanted);
+        }
         if std::mem::replace(&mut self.encoding, true) {
             self.encode_again = true;
             return;
@@ -966,7 +982,7 @@ impl App {
                 develop,
                 profile,
                 view: false,
-                past: 0.0,
+                span: rawvibes_core::view::WHOLE,
             });
         }
         let s = self.tx.clone();
@@ -1399,7 +1415,7 @@ impl App {
         let (Some(z), Some(d), Some(crop)) = (self.view_zoom(), self.decoded.clone(), self.shown_region()) else {
             return;
         };
-        let (r, w, h, past) = z.view_past(&crop, self.canvas, self.past_room);
+        let (r, w, h, span) = z.view_past(&crop, self.canvas, self.past_room);
         // Past 100% the canvas upsamples a 1:1 develop, so detail radii keep their full-resolution meaning.
         let k = (r.size[0] / w as f32).min(r.size[1] / h as f32).min(1.0);
         let (w, h) = self.draft_size((((w as f32 * k).round() as u32).max(1), ((h as f32 * k).round() as u32).max(1)), true);
@@ -1416,13 +1432,13 @@ impl App {
                 details,
                 profile,
                 view: true,
-                past,
+                span,
             });
         }
         // shortcut: one thread per request; a scroll burst resamples views nobody sees. Pool them if it shows.
         let dev = Develop::default();
         std::thread::spawn(move || {
-            s.send(Msg::ViewReady(generation, profile, d.encode_region(&r, w, h, profile, &dev), past))
+            s.send(Msg::ViewReady(generation, profile, d.encode_region(&r, w, h, profile, &dev), span))
         });
     }
 
@@ -1439,6 +1455,35 @@ impl App {
                 self.render();
             }
         }
+    }
+
+    /// Where the photo frame lies on the canvas (left, top, width, height in canvas pixels) under
+    /// the zoom asked for, which may be ahead of the frame's own: the canvas moves and scales it at
+    /// once, and the frame made for it replaces it. None when it is the whole crop, fitted.
+    pub fn photo_rect(&self) -> Option<[f32; 4]> {
+        self.place(self.ui.photo_span.unwrap_or(rawvibes_core::view::WHOLE))
+    }
+
+    /// Where the whole photo ("base") lies under a zoomed view, as [`App::photo_rect`]: only while
+    /// the view shown is not the one the zoom asks for (a pinch or a drag under way), since at rest
+    /// its softer edge would show around the view. None without a base of this photo yet.
+    pub fn base_rect(&self) -> Option<[f32; 4]> {
+        let wanted = match (self.view_zoom(), self.shown_region()) {
+            (Some(z), Some(crop)) => Some(z.view_past(&crop, self.canvas, self.past_room).3),
+            _ => None,
+        };
+        let behind = self.ui.photo_span.is_some() && self.ui.photo_span != wanted;
+        self.place(rawvibes_core::view::WHOLE).filter(|_| self.has_base && behind)
+    }
+
+    fn place(&self, span: [f32; 4]) -> Option<[f32; 4]> {
+        let zoom = self.view_zoom();
+        if zoom.is_none() && self.ui.photo_span.is_none() {
+            return None;
+        }
+        let crop = self.shown_region()?;
+        let z = zoom.unwrap_or(Zoom { scale: Zoom::fit_scale(&crop, self.canvas), center: [0.5, 0.5] });
+        Some(z.place(span, &crop, self.canvas))
     }
 
     /// The zoom as a percentage of the photo's pixels.
@@ -1493,10 +1538,11 @@ impl App {
                 self.batch_stop();
                 self.toast(&gettext!("GPU error: {}", e))
             }
-            Done::Graded { width, height, rgba, hdr, scopes, past } => {
-                // A frame alone publishes no state (`frame_only`): a new run-on must, in the same publish as its frame.
-                if past != self.ui.photo_past {
-                    self.ui.photo_past = past;
+            Done::Graded { width, height, rgba, hdr, scopes, span } => {
+                // A frame alone publishes no state (`frame_only`): a new span must, in the same publish as its frame.
+                let span = Some(span).filter(|s| *s != rawvibes_core::view::WHOLE);
+                if span != self.ui.photo_span {
+                    self.ui.photo_span = span;
                     self.dirty = true;
                 }
                 // The HDR rendition goes to the HDR surface; the SDR one always backs the canvas.
@@ -1508,6 +1554,11 @@ impl App {
                 self.show_image("hist".into(), histogram, HIST_W as u32, HIST_H as u32, false);
                 self.show_image("wave".into(), waveform, HIST_W as u32, HIST_H as u32, false);
                 self.show_image("vec".into(), vectorscope, VEC_SIZE as u32, VEC_SIZE as u32, false);
+            }
+            Done::Base { width, height, rgba } => {
+                self.dirty |= !self.has_base;
+                self.has_base = true;
+                self.show_image("base".into(), rgba, width, height, false);
             }
             Done::Lab { width, height, rgba } => {
                 self.show_image("lab".into(), rgba, width, height, false);

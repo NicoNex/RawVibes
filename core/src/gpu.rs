@@ -684,8 +684,8 @@ pub enum Job {
         details: Vec<LocalDetail>,
         profile: Profile,
         view: bool,
-        /// A view's share of its width past the canvas's right edge (`Zoom::view_past`).
-        past: f32,
+        /// The span of the crop a view shows (`Zoom::view_past`).
+        span: [f32; 4],
     },
     /// Mean camera RGB around a point of the loaded RAW (white-balance picker).
     SampleRaw {
@@ -699,6 +699,9 @@ pub enum Job {
     /// Base of the LUT browser thumbnails; None = neutral grade and no looks.
     SetThumbBase(Option<ThumbBase>),
     Render(Grade, f32),
+    /// The whole photo graded while a zoomed view is shown (`Done::Base`): under the view, it fills
+    /// what a pinch or a drag uncovers before the view made for it arrives.
+    RenderBase(Grade, f32),
     /// The filmstrip photos on screen (already preview-sized), by id.
     SetRoll(Vec<(u64, Arc<Photo>)>),
     /// Each frame's grade; the look LUT only on the frame of the open photo.
@@ -712,9 +715,9 @@ pub enum Job {
         reference: Arc<Photo>,
         input: Grade,
     },
-    /// A zoomed view to render instead of the photo, and the share of its width past the
-    /// canvas's right edge (`Zoom::view_past`); the thumbnails keep the photo.
-    SetView(Arc<Photo>, f32),
+    /// A zoomed view to render instead of the photo, and the span of the crop it shows
+    /// (`Zoom::view_past`); the thumbnails keep the photo.
+    SetView(Arc<Photo>, [f32; 4]),
     /// Thumbnails of the LUT files, read one at a time; `generation` lets
     /// the UI drop stale results.
     Gallery(u64, Arc<Vec<PathBuf>>),
@@ -812,8 +815,14 @@ pub enum Done {
         hdr: Option<Vec<u8>>,
         /// None while a mask covers the photo.
         scopes: Option<Scopes>,
-        /// The share of its width past the canvas's right edge (a zoomed view's, `Zoom::view_past`).
-        past: f32,
+        /// The span of the crop it shows (a zoomed view's, `Zoom::view_past`; else `WHOLE`).
+        span: [f32; 4],
+    },
+    /// The whole photo, graded under a zoomed view (`Job::RenderBase`).
+    Base {
+        width: u32,
+        height: u32,
+        rgba: Vec<u8>,
     },
     Lab {
         width: u32,
@@ -966,9 +975,9 @@ struct Worker {
     raw_small: Option<Arc<Photo>>,
     /// `raw_fit` is the photo shown, not `fit`.
     show_raw: bool,
-    /// A zoomed view, rendered instead of the whole photo while there is one, and its share past the canvas.
+    /// A zoomed view, rendered instead of the whole photo while there is one, and the span of the crop it shows.
     view: Option<GpuPhoto>,
-    view_past: f32,
+    view_span: [f32; 4],
     /// The masks' own develops of the whole RAW, and of the view.
     alt_slots: [Vec<Option<GpuPhoto>>; 2],
     /// Scratch slot of the small CPU copy of the developed RAW.
@@ -1580,7 +1589,7 @@ impl Worker {
                 // Always back to the whole photo; same pixels (e.g. only the input
                 // profile changed, or a zoom-out): keep the upload.
                 self.view = None;
-                self.view_past = 0.0;
+                self.view_span = crate::view::WHOLE;
                 self.alt_slots[1].clear();
                 let same = |s: &Option<Arc<Photo>>| s.as_ref().is_some_and(|s| Arc::ptr_eq(s, &p));
                 // The thumbnails follow what is shown, the test chart included.
@@ -1597,7 +1606,7 @@ impl Worker {
                 let loaded = self.load_raw(gpu, generation, data);
                 notify(Done::RawLoaded(generation, path, loaded));
             }
-            Job::DevelopRaw { generation, region, width, height, develop, details, profile, view, past } => {
+            Job::DevelopRaw { generation, region, width, height, develop, details, profile, view, span } => {
                 self.detail = develop.detail;
                 self.sync_ca(gpu, develop.detail.ca_correct);
                 #[cfg(feature = "ai")]
@@ -1617,7 +1626,7 @@ impl Worker {
                     alts.clear();
                 }
                 if view {
-                    self.view_past = past;
+                    self.view_span = span;
                     return notify(Done::Developed { generation, view, profile, photo: None, cost: 0.0 });
                 }
                 // The full frame stays on the GPU: reading it back costs ~30 ms per 2048 px
@@ -1638,10 +1647,17 @@ impl Worker {
                     notify(Done::Sampled(gpu.sample(raw, at, radius, &detail)));
                 }
             }
-            Job::SetView(p, past) => {
+            Job::RenderBase(grade, split) => {
+                let seen = self.seen(gpu, &grade.masks, notify);
+                let Some(ph) = self.whole() else { return };
+                ph.seen.replace(seen);
+                let rgba = gpu.render(ph, &grade, self.look.as_ref(), split);
+                notify(Done::Base { width: ph.width, height: ph.height, rgba });
+            }
+            Job::SetView(p, span) => {
                 self.alt_slots = Default::default(); // not a RAW
                 gpu.upload_into(&mut self.view, &p);
-                self.view_past = past;
+                self.view_span = span;
             }
             Job::SetLook(stack) => {
                 // ponytail: preview composite, like the Lab; exports compose at EXPORT_LOOK.
@@ -1668,7 +1684,9 @@ impl Worker {
                     (gpu.render(ph, &grade, self.look.as_ref(), split), None)
                 };
                 let scopes = (grade.params.mask_show == 0).then(|| Scopes::compute(&rgba, ph.width, ph.height, split));
-                notify(Done::Graded { width: ph.width, height: ph.height, rgba, hdr, scopes, past: self.view_past });
+                // The span is the view's while one is shown, else the whole crop.
+                let span = if self.view.is_some() { self.view_span } else { crate::view::WHOLE };
+                notify(Done::Graded { width: ph.width, height: ph.height, rgba, hdr, scopes, span });
             }
             Job::SetRoll(photos) => {
                 let mut old = std::mem::take(&mut self.roll);
@@ -1903,7 +1921,7 @@ mod tests {
                 details: Vec::new(),
                 profile: Profile::Standard,
                 view: false,
-                past: 0.0,
+                span: crate::view::WHOLE,
             };
             worker.handle(&gpu, job, &notify);
             match done.borrow_mut().pop() {
@@ -1955,7 +1973,7 @@ mod tests {
             develop,
             profile: Profile::Standard,
             view: false,
-            past: 0.0,
+            span: crate::view::WHOLE,
         };
         worker.handle(&gpu, Job::LoadRaw(1, PathBuf::new(), photo(0.2)), &notify);
         worker.handle(&gpu, job(1), &notify);
@@ -2007,7 +2025,7 @@ mod tests {
                 details: Vec::new(),
                 profile: Profile::Standard,
                 view: false,
-                past: 0.0,
+                span: crate::view::WHOLE,
             };
             worker.handle(&gpu, job, &notify);
         };
@@ -2271,7 +2289,7 @@ mod tests {
             details: Vec::new(),
             profile: Profile::Standard,
             view,
-            past: 0.0,
+            span: crate::view::WHOLE,
         };
         worker.handle(&gpu, job(false), &notify);
         let small = done.borrow().iter().find_map(|d| match d {

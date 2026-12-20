@@ -64,6 +64,9 @@ pub struct Zoom {
 /// Closest zoom: 800%.
 pub const MIN_SCALE: f32 = 1.0 / 8.0;
 
+/// The span of a frame showing the whole crop (see [`Zoom::view_past`]).
+pub const WHOLE: [f32; 4] = [0.0, 0.0, 1.0, 1.0];
+
 impl Zoom {
     /// The scale at which the whole crop fits the canvas.
     pub fn fit_scale(crop: &Region, canvas: [f32; 2]) -> f32 {
@@ -89,8 +92,8 @@ impl Zoom {
 
     /// [`Zoom::view`] run on past the canvas's right edge by up to `room` canvas pixels, as far
     /// as the crop goes: for a canvas whose right side something floats over without hiding the
-    /// photo. Also the share of the width that runs on (0 when none does).
-    pub fn view_past(&self, crop: &Region, canvas: [f32; 2], room: f32) -> (Region, u32, u32, f32) {
+    /// photo. Also the span of the crop it shows: left, top, right, bottom, 0..1 like `center`.
+    pub fn view_past(&self, crop: &Region, canvas: [f32; 2], room: f32) -> (Region, u32, u32, [f32; 4]) {
         let z = self.clamped(crop, canvas);
         let h = z.half(crop, canvas);
         let out = [0, 1].map(|i| ((2.0 * h[i] * crop.size[i] / self.scale).round() as u32).max(1));
@@ -102,7 +105,19 @@ impl Zoom {
             size: [w as f32 * self.scale, out[1] as f32 * self.scale],
             angle: crop.angle,
         };
-        (region, w, out[1], extra / w as f32)
+        let [left, top] = [0, 1].map(|i| z.center[i] - out[i] as f32 * self.scale / crop.size[i] / 2.0);
+        let span = [left, top, left + w as f32 * self.scale / crop.size[0], top + out[1] as f32 * self.scale / crop.size[1]];
+        (region, w, out[1], span)
+    }
+
+    /// Where a frame of the crop's `span` (as [`Zoom::view_past`] gives it) lies on the canvas
+    /// under this zoom: left, top, width, height in canvas pixels. A frame made for another zoom
+    /// is moved and scaled there until its own arrives.
+    pub fn place(&self, span: [f32; 4], crop: &Region, canvas: [f32; 2]) -> [f32; 4] {
+        let z = self.clamped(crop, canvas);
+        let at = |i: usize, v: f32| (v - z.center[i]) * crop.size[i] / self.scale + canvas[i] / 2.0;
+        let [x, y] = [0, 1].map(|i| at(i, span[i]));
+        [x, y, at(0, span[2]) - x, at(1, span[3]) - y]
     }
 
     /// Zoom from `from` (None = fit) to `scale`, keeping the crop point under
@@ -307,12 +322,36 @@ mod tests {
     #[test]
     fn view_runs_on_past_the_canvas_as_far_as_the_crop() {
         let z = Zoom { scale: 1.0, center: [0.5, 0.5] };
-        let (r, w, h, past) = z.view_past(&CROP, CANVAS, 300.0);
-        assert_eq!((r.center, r.size, w, h, past), ([3150.0, 2000.0], [1800.0, 1000.0], 1800, 1000, 300.0 / 1800.0));
+        let (r, w, h, span) = z.view_past(&CROP, CANVAS, 300.0);
+        assert_eq!((r.center, r.size, w, h), ([3150.0, 2000.0], [1800.0, 1000.0], 1800, 1000));
+        // Under its own zoom a frame fills the canvas, and runs on past its right edge.
+        near(z.place(span, &CROP, CANVAS), [0.0, 0.0, 1800.0, 1000.0]);
         // At the crop's right edge nothing is left to show past the canvas.
         let edge = Zoom { center: [1.0, 0.5], ..z };
         let (view, w, h) = edge.view(&CROP, CANVAS);
-        assert_eq!(edge.view_past(&CROP, CANVAS, 300.0), (view, w, h, 0.0));
+        let (view_past, w_past, h_past, span) = edge.view_past(&CROP, CANVAS, 300.0);
+        assert_eq!((view_past, w_past, h_past), (view, w, h));
+        near(edge.place(span, &CROP, CANVAS), [0.0, 0.0, w as f32, h as f32]);
+    }
+
+    #[test]
+    fn a_frame_follows_the_zoom_until_its_own_arrives() {
+        let z = Zoom { scale: 1.0, center: [0.5, 0.5] };
+        let (_, _, _, span) = z.view_past(&CROP, CANVAS, 0.0);
+        // Panned by 100 canvas pixels: the old frame moves with the fingers.
+        let panned = z.pan([100.0, 0.0], &CROP, CANVAS);
+        near(panned.place(span, &CROP, CANVAS), [100.0, 0.0, CANVAS[0], CANVAS[1]]);
+        // Zoomed out to half: half the size, about the canvas's middle.
+        let out = Zoom { scale: 2.0, ..z };
+        near(out.place(span, &CROP, CANVAS), [CANVAS[0] / 4.0, CANVAS[1] / 4.0, CANVAS[0] / 2.0, CANVAS[1] / 2.0]);
+        // The whole crop, fitted: as the canvas shows a photo at fit.
+        let fit = Zoom { scale: Zoom::fit_scale(&CROP, CANVAS), center: [0.5, 0.5] };
+        near(fit.place(WHOLE, &CROP, CANVAS), [0.0, 0.0, CANVAS[0], CANVAS[1]]);
+    }
+
+    /// Within a hundredth of a canvas pixel.
+    fn near(a: [f32; 4], b: [f32; 4]) {
+        assert!(a.iter().zip(&b).all(|(a, b)| (a - b).abs() < 0.01), "{a:?} != {b:?}");
     }
 
     #[test]

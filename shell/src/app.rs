@@ -259,6 +259,8 @@ pub enum Msg {
     DevelopSettled,
     /// A pan or zoom has rested: the view at full quality.
     ViewSettled,
+    /// Edits have rested while zoomed: the whole photo under the view, graded as it is now.
+    BaseWanted,
     AiReady,
     Quality(u32),
     RawRead(u64, PathBuf, Result<Arc<RawData>, String>),
@@ -374,7 +376,7 @@ pub enum Msg {
     /// The canvas, and how far past its right edge (canvas pixels) the photo may still show:
     /// under something floating over that side.
     CanvasSize([f32; 2], f32),
-    ViewReady(u64, Profile, Arc<Photo>, f32),
+    ViewReady(u64, Profile, Arc<Photo>, [f32; 4]),
     CropEdit(bool),
     CropCancel,
     CropRatio(usize),
@@ -498,8 +500,8 @@ pub struct UiState {
     pub tab: String,
     /// "empty", "loading" or "image".
     pub canvas: &'static str,
-    /// The share of the photo's width shown past the canvas's right edge (`Zoom::view_past`).
-    pub photo_past: f32,
+    /// The span of the crop the photo frame shows (`Zoom::view_past`), None for the whole crop.
+    pub photo_span: Option<[f32; 4]>,
     pub picker: bool,
     pub skin: bool,
     pub grid: bool,
@@ -623,6 +625,10 @@ pub struct App {
     pub hdr_preview: bool,
     pub headroom: f32,
     sent: Option<(Grade, f32)>,
+    /// The grade of the whole photo under a zoomed view (`Job::RenderBase`), last sent.
+    base_sent: Option<(Grade, f32)>,
+    /// The open photo's whole frame is under the zoomed view ("base"): drawn while zoomed.
+    pub(crate) has_base: bool,
     load_gen: u64,
     gallery_gen: u64,
     pub overlay: bool,
@@ -811,6 +817,8 @@ impl App {
             hdr_preview: settings::flag(settings::HDR_PREVIEW, false),
             headroom: headroom_setting(),
             sent: None,
+            base_sent: None,
+            has_base: false,
             load_gen: 0,
             gallery_gen: 0,
             overlay: false,
@@ -1113,7 +1121,7 @@ impl App {
             msg,
             Msg::Library(
                 LibraryMsg::Thumb(..) | LibraryMsg::Seen(..) | LibraryMsg::Act(rawvibes_core::library::Act::Hover(_))
-            ) | Msg::Gpu(Done::Graded { .. } | Done::Thumb { .. } | Done::RollFrame { .. } | Done::Lab { .. })
+            ) | Msg::Gpu(Done::Graded { .. } | Done::Thumb { .. } | Done::RollFrame { .. } | Done::Lab { .. } | Done::Base { .. })
         );
         self.dirty |= !frame_only && !matches!(msg, Msg::MaskPointer(MaskPointer::Hover { .. }));
         self.resync |= matches!(
@@ -1400,6 +1408,13 @@ impl App {
                 self.drafting = false;
                 self.encode_photo();
                 self.request_view();
+            }
+            Msg::BaseWanted => {
+                let req = (self.canvas_grade(true), self.split_value());
+                if self.view_zoom().is_some() && self.has_source() && self.base_sent.as_ref() != Some(&req) {
+                    self.send(Job::RenderBase(req.0.clone(), req.1));
+                    self.base_sent = Some(req);
+                }
             }
             Msg::ViewSettled => {
                 self.view_drafting = false;
@@ -2235,10 +2250,10 @@ impl App {
                 self.restore_crop(Crop::default(), Ratio::Free, 0);
                 self.crop_changed();
             }
-            Msg::ViewReady(generation, profile, photo, past) => {
+            Msg::ViewReady(generation, profile, photo, span) => {
                 let shown = self.photo.as_ref().map(|p| p.1);
                 if generation == self.view_gen && self.view_zoom().is_some() && shown == Some(profile) {
-                    self.send(Job::SetView(photo, past));
+                    self.send(Job::SetView(photo, span));
                     self.sent = None;
                     self.render();
                 }

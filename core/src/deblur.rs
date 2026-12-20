@@ -91,8 +91,11 @@ pub(crate) fn run(
     if cancel.load(Ordering::Relaxed) {
         return Ok(None);
     }
-    let mut see = tiles(model)?;
-    restore(&mut see, px, size, cancel, progress)
+    let work = || restore(&mut tiles(model)?, px, size, cancel, progress);
+    #[cfg(any(all(target_os = "macos", target_arch = "aarch64"), target_os = "ios"))]
+    return crate::coreml::guarded(&model.path()?, work);
+    #[cfg(not(any(all(target_os = "macos", target_arch = "aarch64"), target_os = "ios")))]
+    work()
 }
 
 /// A network: a tile's planes in, the same sharp.

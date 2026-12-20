@@ -26,6 +26,8 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: io.github.rawvibes.RawVibes.Swift
         PRODUCT_NAME: RawVibes
         INFOPLIST_FILE: RawVibes/Info.plist
+        # SAM 3's encoder on the Neural Engine needs more than an iPad app gets by default.
+        "CODE_SIGN_ENTITLEMENTS[sdk=iphoneos*]": RawVibes/RawVibes-iOS.entitlements
         SWIFT_OBJC_BRIDGING_HEADER: RawVibes/RawVibes-Bridging-Header.h
         TARGETED_DEVICE_FAMILY: "2"
         SUPPORTS_MACCATALYST: NO

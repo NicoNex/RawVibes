@@ -1267,7 +1267,8 @@ pub struct Editor {
     /// The shape the next press on the photo makes.
     pub armed: Option<(Kind, Target)>,
     pub brush: Brush,
-    /// The mask may be shown at all, and its colour (an index in [`TINTS`]).
+    /// The overlay is on, and its colour (an index in [`TINTS`]). Off, it shows only while a mask is drawn: before and
+    /// after are to be seen without it.
     pub show: bool,
     pub tint: usize,
     /// A mask pointed at in the list: its overlay shows.
@@ -1322,7 +1323,7 @@ impl Editor {
     /// The mask to show over the photo.
     pub fn overlay(&self) -> Option<usize> {
         if !self.show {
-            return None;
+            return self.mask.filter(|_| self.grab.is_some());
         }
         self.peek.or(self.mask.filter(|_| self.grab.is_some() || !self.quiet))
     }
@@ -1708,6 +1709,8 @@ mod tests {
         assert_eq!(e.overlay(), Some(0));
         e.show = false;
         assert_eq!(e.overlay(), None);
+        e.press(&mut f, [0.5, 0.5], 0.01, false, || None);
+        assert_eq!(e.overlay(), Some(0));
     }
 
     #[test]

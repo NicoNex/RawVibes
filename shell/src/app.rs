@@ -673,6 +673,11 @@ pub struct App {
     canvas: [f32; 2],
     /// `Msg::CanvasSize`'s room past the canvas.
     past_room: f32,
+    /// The part of the photo the zoomed view's frame holds: the masks are placed on it, not on the zoom wanted, which
+    /// the frame catches up with only later (and which runs past the canvas, under the tools). And the one last asked
+    /// for, by its generation, until it comes.
+    view_region: Option<Region>,
+    view_asked: Option<(u64, Region)>,
     view_gen: u64,
     encoding: bool,
     pub develop: Develop,
@@ -856,6 +861,8 @@ impl App {
             zoom: None,
             canvas: [1.0, 1.0],
             past_room: 0.0,
+            view_region: None,
+            view_asked: None,
             view_gen: 0,
             encoding: false,
             develop: Develop::default(),
@@ -2295,6 +2302,7 @@ impl App {
             Msg::ViewReady(generation, profile, photo, span) => {
                 let shown = self.photo.as_ref().map(|p| p.1);
                 if generation == self.view_gen && self.view_zoom().is_some() && shown == Some(profile) {
+                    self.view_came(generation);
                     self.send(Job::SetView(photo, span));
                     self.sent = None;
                     self.render();

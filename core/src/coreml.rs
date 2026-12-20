@@ -179,10 +179,42 @@ pub(crate) fn encode(onnx: &Path, image: &[f32]) -> Result<[Vec<f32>; 4], String
     if let Some(why) = &*failed {
         return Err(why.clone());
     }
-    let load = || Programs::open(onnx, "sam3/coreml", MLComputeUnits::CPUAndNeuralEngine);
-    let seen = load().and_then(|e| e.encode(image)).inspect_err(|e| *failed = Some(e.clone()))?;
+    let seen = guarded(onnx, || Programs::open(onnx, "sam3/coreml", MLComputeUnits::CPUAndNeuralEngine)?.encode(image))
+        .inspect_err(|e| *failed = Some(e.clone()))?;
     let [a, b, c] = seen;
     Ok([a, b, c, positions()])
+}
+
+/// `work` with the network of `source`, unless it ended RawVibes the last time: iPadOS kills an app that asks too
+/// much memory, with no error to catch, and the photo left open would run it again at every start. Then it says so
+/// instead. Another build of the app tries again, as does the network downloaded again. One run at a time, so that
+/// the mark is the one that did not come back.
+pub(crate) fn guarded<T>(source: &Path, work: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
+    if !cfg!(any(target_os = "ios", test)) {
+        return work();
+    }
+    static ONE: Mutex<()> = Mutex::new(());
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    struct Mark(std::path::PathBuf);
+    impl Drop for Mark {
+        fn drop(&mut self) {
+            let _ = fs::remove_file(&self.0);
+        }
+    }
+    let mark = Mark(source.with_extension("running"));
+    if fs::read_to_string(&mark.0).is_ok_and(|b| b == build()) {
+        // Kept: not this run's to take away.
+        std::mem::forget(mark);
+        return Err("it closed RawVibes the last time: delete it in the settings to try again".into());
+    }
+    let _ = fs::write(&mark.0, build());
+    work()
+}
+
+/// This build of the app: when its executable was written.
+fn build() -> String {
+    let made = std::env::current_exe().and_then(fs::metadata).and_then(|m| m.modified());
+    made.map(|t| format!("{t:?}")).unwrap_or_default()
 }
 
 /// Programs of a network, loaded.
@@ -320,6 +352,18 @@ fn positions() -> Vec<f32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_ended_the_app_is_not_run_again() {
+        let source = std::env::temp_dir().join(format!("rawvibes-guard-{}.onnx", std::process::id()));
+        assert_eq!(guarded(&source, || Ok(1)), Ok(1));
+        // As a run that never came back leaves it.
+        fs::write(source.with_extension("running"), build()).unwrap();
+        assert!(guarded(&source, || Ok(1)).is_err());
+        fs::write(source.with_extension("running"), "another build").unwrap();
+        assert_eq!(guarded(&source, || Ok(2)), Ok(2));
+        assert!(!source.with_extension("running").exists());
+    }
 
     #[test]
     fn weights_are_gathered_by_strides() {

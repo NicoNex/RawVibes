@@ -102,7 +102,7 @@ impl App {
         }
         // Where the shown image sits in the crop, for the creative vignette.
         if let (Some(shown), Some(crop), Some(size)) = (self.shown_region(), self.crop_region(), self.size()) {
-            let visible = self.view_zoom().filter(|_| !whole).map_or(shown, |z| z.view(&shown, self.canvas).0);
+            let visible = self.view_zoom().filter(|_| !whole).and(self.view_region).unwrap_or(shown);
             grade.params.frame(&visible, &crop, size);
         }
         grade
@@ -1425,6 +1425,7 @@ impl App {
             self.draft_size((((w as f32 * k).round() as u32).max(1), ((h as f32 * k).round() as u32).max(1)), true);
         self.view_gen += 1;
         let (s, generation, profile) = (self.tx.clone(), self.view_gen, self.profile);
+        self.view_asked = Some((generation, r));
         if d.is_raw() {
             let details = self.mask_details();
             return self.send(Job::DevelopRaw {
@@ -1446,13 +1447,20 @@ impl App {
         });
     }
 
+    /// The view frame of `generation` is the one shown: its region places the masks.
+    pub(super) fn view_came(&mut self, generation: u64) {
+        if let Some((_, r)) = self.view_asked.filter(|a| a.0 == generation) {
+            self.view_region = Some(r);
+        }
+    }
+
     pub(super) fn set_zoom(&mut self, zoom: Option<Zoom>) {
         let was = std::mem::replace(&mut self.zoom, zoom);
         if zoom.is_some() {
             self.request_view();
         } else if was.is_some() {
             // Back to the fitted photo.
-            self.view_gen += 1;
+            (self.view_gen, self.view_region) = (self.view_gen + 1, None);
             if let Some((img, _)) = self.active_source().cloned() {
                 self.send(Job::SetPhoto(img));
                 self.sent = None;
@@ -1635,6 +1643,8 @@ impl App {
             }
             Done::Developed { view: false, .. } => {}
             Done::Developed { view: true, generation, profile, .. } => {
+                // The GPU holds it now, whether it is still wanted or not.
+                self.view_came(generation);
                 let shown = self.photo.as_ref().map(|p| p.1);
                 if generation == self.view_gen && self.view_zoom().is_some() && shown == Some(profile) {
                     self.sent = None;

@@ -131,6 +131,14 @@ class Graph:
         r = self.op("Transpose", r, perm=[0, 1, 3, 5, 2, 4])
         return self.op("Reshape", r, self.const([1, 4 * c, side // 2, side // 2], np.int64))
 
+    def blocks(self, x, block, p, first):
+        """`block` after `block`, as many as there are weights named `p`.N.`first`."""
+        n = sum(k.startswith(f"{p}.") and k.endswith(f".{first}") for k in self.weights)
+        assert n
+        for i in range(n):
+            x = block(x, f"{p}.{i}.")
+        return x
+
     def save(self, out, path):
         unused = set(self.weights) - self.used
         assert not unused, unused
@@ -155,22 +163,15 @@ def nafnet(g):
         a, b = g.halves(g.conv(g.norm(y, 1e-6), p + "conv4"))
         return g.op("Add", y, g.conv(g.op("Mul", a, b), p + "conv5"))
 
-    def blocks(x, p):
-        i = 0
-        while f"{p}{i}.conv1.weight" in g.weights:
-            x, i = block(x, f"{p}{i}."), i + 1
-        assert i
-        return x
-
     x, skips = g.conv("image", "intro"), []
     for i in range(4):
-        x = blocks(x, f"encoders.{i}.")
+        x = g.blocks(x, block, f"encoders.{i}", "conv1.weight")
         skips.append(x)
         x = g.conv(x, f"downs.{i}", stride=2)
-    x = blocks(x, "middle_blks.")
+    x = g.blocks(x, block, "middle_blks", "conv1.weight")
     for i in range(4):
         x = g.op("Add", g.shuffle(g.conv(x, f"ups.{i}.0")), skips.pop())
-        x = blocks(x, f"decoders.{i}.")
+        x = g.blocks(x, block, f"decoders.{i}", "conv1.weight")
     return g.op("Add", g.conv(x, "ending"), "image")
 
 
@@ -192,25 +193,18 @@ def lakdnet(g):
         a, b = g.halves(g.depthwise(g.conv(y, p + "ffn.project_in"), p + "ffn.dwconv"))
         return g.op("Add", x, g.conv(g.op("Mul", g.gelu(a), b), p + "ffn.project_out"))
 
-    def blocks(x, p):
-        i = 0
-        while f"{p}.{i}.norm1.body.weight" in g.weights:
-            x, i = block(x, f"{p}.{i}."), i + 1
-        assert i
-        return x
-
     x, side, skips = g.conv("image", "embed"), TILE, []
     for i, down in enumerate(("down1_2", "down2_3", "down3_4"), 1):
-        x = blocks(x, f"encoder_level{i}")
+        x = g.blocks(x, block, f"encoder_level{i}", "norm1.body.weight")
         skips.append(x)
         x = g.unshuffle(g.conv(x, f"{down}.body.0"), g.shape(f"{down}.body.0.weight")[0], side)
         side //= 2
-    x = blocks(x, "latent")
+    x = g.blocks(x, block, "latent", "norm1.body.weight")
     for i, up in zip((3, 2, 1), ("up4_3", "up3_2", "up2_1")):
         x = g.op("Concat", g.shuffle(g.conv(x, f"{up}.body.0")), skips.pop(), axis=1)
         if i > 1:
             x = g.conv(x, f"reduce_chan_level{i}")
-        x = blocks(x, f"decoder_level{i}")
+        x = g.blocks(x, block, f"decoder_level{i}", "norm1.body.weight")
     return g.op("Add", g.conv(x, "output"), "image")
 
 

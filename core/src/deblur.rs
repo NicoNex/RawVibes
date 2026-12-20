@@ -14,6 +14,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use rayon::prelude::*;
 
 use crate::develop::Detail;
+use crate::photo::{srgb_apply_gamma as encode, srgb_invert_gamma as decode};
 use crate::segment::{Model, Net, floats, shipped, tensor};
 
 /// What undoes `Detail::deblur_motion` and `Detail::deblur_focus`.
@@ -53,6 +54,9 @@ pub(crate) fn run(
     cancel: &AtomicBool,
     progress: &dyn Fn(f32),
 ) -> Result<Option<Vec<Px>>, String> {
+    if cancel.load(Ordering::Relaxed) {
+        return Ok(None);
+    }
     let mut net = load(model)?;
     let mut see = |tile: Vec<f32>| {
         let image = tensor([1, 3, TILE, TILE], tile)?;
@@ -83,15 +87,15 @@ fn restore(
             if cancel.load(Ordering::Relaxed) {
                 return Ok(None);
             }
-            let mut tile = vec![0.0; 3 * TILE * TILE];
-            tile.par_chunks_mut(TILE).enumerate().for_each(|(k, row)| {
-                let (c, y) = (k / TILE, mirror(y0 + k % TILE, h));
-                row.iter_mut().enumerate().for_each(|(x, v)| *v = seen(&px[y * w + mirror(x0 + x, w)])[c]);
-            });
-            let sharp = net(tile)?;
+            let tile: Vec<Px> = (0..TILE * TILE)
+                .into_par_iter()
+                .map(|k| seen(&px[mirror(y0 + k / TILE, h) * w + mirror(x0 + k % TILE, w)]))
+                .collect();
+            let planes = (0..3).flat_map(|c| tile.iter().map(move |p| p[c])).collect();
+            let sharp = net(planes)?;
             added[y0 * w..].par_chunks_mut(w).zip(wy).enumerate().for_each(|(y, (row, wy))| {
                 for (x, (a, wx)) in row[*x0..].iter_mut().zip(wx).enumerate() {
-                    let was = seen(&px[(y0 + y) * w + x0 + x]);
+                    let was = tile[y * TILE + x];
                     for c in 0..3 {
                         let v = sharp[(c * TILE + y) * TILE + x] - was[c];
                         // Not a number: nothing.
@@ -181,14 +185,6 @@ fn enlarged(img: &[Px], (w, h): (usize, usize), x: usize, y: usize) -> Px {
     mix(row(y0), row(y1), fy)
 }
 
-fn encode(v: f32) -> f32 {
-    if v <= 0.003_130_8 { 12.92 * v } else { 1.055 * v.powf(1.0 / 2.4) - 0.055 }
-}
-
-fn decode(v: f32) -> f32 {
-    if v <= 0.040_45 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -267,7 +263,7 @@ mod tests {
         let raw = crate::raw::read_raw(std::path::Path::new(file)).unwrap();
         let raw = gpu.load_raw(&gpu.demosaiced(std::sync::Arc::new(raw)).unwrap()).unwrap();
         let (pw, ph) = (raw.size().0 as usize, raw.size().1 as usize);
-        let px = gpu.read_whole(&raw, false);
+        let px = crate::raw::unpack_level(&gpu.read_whole(&raw, false));
         let (x0, y0) = ((pw - w) / 2, (ph - h) / 2);
         (y0..y0 + h).flat_map(|y| px[y * pw + x0..][..w].to_vec()).collect()
     }
@@ -325,9 +321,9 @@ mod tests {
         let size = (raw.size().0 as usize, raw.size().1 as usize);
         for (i, model) in MODELS.into_iter().enumerate() {
             let start = std::time::Instant::now();
-            let px = run(model, gpu.read_whole(&raw, false), size, &AtomicBool::new(false), &|_| {}).unwrap().unwrap();
+            let px = run(model, crate::raw::unpack_level(&gpu.read_whole(&raw, false)), size, &AtomicBool::new(false), &|_| {}).unwrap().unwrap();
             eprintln!("{} {size:?}: {:.1?}", model.name(), start.elapsed());
-            raw.sharp[i] = Some(Sharp { levels: gpu.chain(&data, px).unwrap(), denoised: false });
+            raw.sharp[i] = Some(Sharp { levels: gpu.chain(&data, &px).unwrap(), denoised: false });
         }
         let (fw, fh) = raw.oriented_size();
         let save = |name: &str, r: Region, (w, h): (u32, u32)| {

@@ -51,7 +51,7 @@ use rawvibes_core::chart::test_chart;
 use rawvibes_core::crop::{self, Crop, PRESETS, Ratio};
 use rawvibes_core::develop::{Camera, Detail, DevPart, Develop, KELVIN, WB_PRESETS};
 use rawvibes_core::export::{self, PhotoFormat};
-use rawvibes_core::gpu::{self, AiMasks, Done, Job, PhotoExport, ThumbBase};
+use rawvibes_core::gpu::{self, AiMasks, Deblur, Done, Job, PhotoExport, ThumbBase};
 use rawvibes_core::grade::{
     BAND_HUE_RANGE, BAND_HUES, CURVES, Curve, Grade, HUE_HUE, HUE_SAT, LUM_SAT, LUMA, MASTER, Params, Stage,
     neutral_curve,
@@ -128,7 +128,9 @@ enum Msg {
     CanvasClick([f32; 2]),
     /// No development change for `DEVELOP_SETTLE` since tick `u64`: full quality.
     DevelopSettled(u64),
-    /// The AI denoised the open RAW: develop again to show it.
+    /// Downloads the network the deblurring needs, or stops doing it.
+    DeblurModel(bool),
+    /// The AI denoised or deblurred the open RAW: develop again to show it.
     AiReady,
     Quality(u32),
     /// A RAW read on the CPU, ready for the GPU (load generation, file).
@@ -814,11 +816,12 @@ impl App {
 
     fn on_mask(&mut self, m: MaskMsg) {
         if let MaskMsg::Model(get) = m {
-            let missing = match *self.ui.masks.ai.borrow() {
-                Some(AiMasks::Missing(m)) => Some(m),
-                _ => None,
+            let job = match *self.ui.masks.ai.borrow() {
+                Some(AiMasks::Missing(m)) if get => Job::GetModel(m),
+                Some(AiMasks::Downloading(m, _)) if !get => Job::StopModel(m),
+                _ => return,
             };
-            return self.send(missing.filter(|_| get).map_or(Job::StopModel, Job::GetModel));
+            return self.send(job);
         }
         if let MaskMsg::Tab(on) = m {
             self.masks_tab = on;
@@ -5138,6 +5141,14 @@ impl SimpleComponent for App {
                 self.request_view();
             }
             Msg::DevelopSettled(_) => {}
+            Msg::DeblurModel(get) => {
+                let job = match *self.ui.masks.deblur.borrow() {
+                    Deblur::Missing(m, _) if get => Job::GetModel(m),
+                    Deblur::Downloading(m, _) if !get => Job::StopModel(m),
+                    _ => return,
+                };
+                self.send(job);
+            }
             Msg::AiReady => {
                 self.encode_photo(&sender);
                 self.request_view();
@@ -6457,11 +6468,14 @@ impl App {
                 ui.ai_msg.set_label(&gettext!("AI noise reduction unavailable: {}", e));
                 ui.ai_msg.set_visible(self.develop.detail.nr_ai);
             }
-            Done::AiMasks(s) => {
-                let again = matches!(s, AiMasks::Ready | AiMasks::NotFound(_));
-                if matches!(s, AiMasks::Deblurred) {
+            Done::Deblur(s) => {
+                if matches!(s, Deblur::Ready) {
                     self.input.emit(Msg::AiReady);
                 }
+                self.ui.masks.set_deblur(s);
+            }
+            Done::AiMasks(s) => {
+                let again = matches!(s, AiMasks::Ready | AiMasks::NotFound(_));
                 self.ui.masks.set_ai(s);
                 if again {
                     (self.sent, self.roll_sent) = (None, None);

@@ -74,7 +74,7 @@ ColumnLayout {
                 }
             }
         }
-        AiStatus { s: pg.f.ai || null }
+        AiStatus { s: pg.f.ai || null; command: "maskModel" }
         Caption {
             readonly property string hint: pg.f.armed === "Linear" ? Store.tr("Drag on the photo from where the mask acts to where it fades out. Shift keeps it straight.")
                 : pg.f.armed === "Radial" ? Store.tr("Drag on the photo from the centre out. Shift makes a circle.")

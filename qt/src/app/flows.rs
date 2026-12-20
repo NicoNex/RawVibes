@@ -749,6 +749,9 @@ impl App {
         self.reset_crop();
         self.send(Job::SetDecoded(decoded.clone(), path.clone()));
         self.ai_masks.take_if(|s| !matches!(s, gpu::AiMasks::Downloading(..)));
+        if !matches!(self.deblur, gpu::Deblur::Downloading(..)) {
+            self.deblur = gpu::Deblur::Idle;
+        }
         self.decoded = Some(decoded);
         self.path = Some(path.clone());
         self.develop = Develop::default();
@@ -1582,11 +1585,14 @@ impl App {
                 self.ui.ai_busy = false;
                 self.ui.ai_msg = Some(gettext!("AI noise reduction unavailable: {}", e));
             }
-            Done::AiMasks(s) => {
-                let again = matches!(s, gpu::AiMasks::Ready | gpu::AiMasks::NotFound(_));
-                if matches!(s, gpu::AiMasks::Deblurred) {
+            Done::Deblur(s) => {
+                if matches!(s, gpu::Deblur::Ready) {
                     self.input(Msg::AiReady);
                 }
+                self.deblur = s;
+            }
+            Done::AiMasks(s) => {
+                let again = matches!(s, gpu::AiMasks::Ready | gpu::AiMasks::NotFound(_));
                 self.ai_masks = Some(s);
                 if again {
                     (self.sent, self.roll_sent) = (None, None);

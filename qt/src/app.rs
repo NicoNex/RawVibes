@@ -383,6 +383,8 @@ pub enum Msg {
     Mask(masks::Edit),
     /// Download the network its AI masks need, or stop.
     MaskModel(bool),
+    /// The same of the deblurring.
+    DeblurModel(bool),
     MaskPointer(MaskPointer),
     /// Straighten along a line: the next drag on the frame draws it.
     Level(bool),
@@ -623,6 +625,7 @@ pub struct App {
     pub editor: masks::Editor,
     /// What the AI masks are up to.
     pub ai_masks: Option<gpu::AiMasks>,
+    pub deblur: gpu::Deblur,
     pub mask_cursor: Option<&'static str>,
     /// The masks' detail the RAW was last developed with.
     details_sent: Vec<masks::LocalDetail>,
@@ -789,6 +792,7 @@ impl App {
             roll_loading: None,
             roll_sent: None,
             ai_masks: None,
+            deblur: Default::default(),
             match_file: false,
             match_gen: 0,
             crop: Crop::default(),
@@ -2098,7 +2102,13 @@ impl App {
             }
             Msg::MaskModel(get) => match &self.ai_masks {
                 Some(gpu::AiMasks::Missing(m)) if get => self.send(Job::GetModel(*m)),
-                _ => self.send(Job::StopModel),
+                Some(gpu::AiMasks::Downloading(m, _)) if !get => self.send(Job::StopModel(*m)),
+                _ => {}
+            },
+            Msg::DeblurModel(get) => match &self.deblur {
+                gpu::Deblur::Missing(m, _) if get => self.send(Job::GetModel(*m)),
+                gpu::Deblur::Downloading(m, _) if !get => self.send(Job::StopModel(*m)),
+                _ => {}
             },
             Msg::MaskPointer(e) => self.mask_pointer(e),
             Msg::CanvasSize(area) => {

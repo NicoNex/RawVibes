@@ -231,9 +231,11 @@ impl GpuRaw {
         std::array::from_fn(|i| if self.sharp[i].is_some() { a[i] } else { 0.0 })
     }
 
-    /// Level `k` as restored, or as it is.
-    fn sharp_level(&self, i: usize, k: usize) -> &wgpu::Buffer {
-        &self.sharp[i].as_ref().map_or(&self.levels, |s| &s.levels)[k].0
+    /// What `develop_linear` takes of level `k`: the classic chain, the AI's and the deblurred ones, or the first where
+    /// one did not run.
+    fn chains(&self, k: usize) -> [(u32, &wgpu::Buffer); 4] {
+        let sharp = |i: usize| &self.sharp[i].as_ref().map_or(&self.levels, |s| &s.levels)[k].0;
+        [(10, &self.levels[k].0), (11, self.ai_level(k)), (16, sharp(0)), (17, sharp(1))]
     }
 
     /// Full-resolution size as shown (after orientation).
@@ -533,9 +535,9 @@ struct DevelopParams {
     lin_w: u32,
     /// Weight of the AI chain over the classic one.
     ai: f32,
-    /// And of the deblurred ones over that.
+    /// How much of what each deblurring network added over that, and which of them saw the AI chain (bits).
     sharp: [f32; 2],
-    _pad: u32,
+    denoised: u32,
     /// Lens correction (`lens::Correction`): [norm, centre x, centre y, scale],
     /// [manual k, distortion model, TCA model, vignetting norm], distortion terms (+ manual
     /// vignetting midpoint), TCA terms vr vb cr cb, br bb and manual CA red/blue, vignetting terms.
@@ -545,6 +547,13 @@ struct DevelopParams {
     lens_tca0: [f32; 4],
     lens_tca1: [f32; 4],
     lens_vig: [f32; 4],
+}
+
+impl DevelopParams {
+    /// How the chains are mixed, for the keys of what is made from them.
+    fn blend(&self) -> [f32; 4] {
+        [self.ai, self.sharp[0], self.sharp[1], self.denoised as f32]
+    }
 }
 
 /// `DevelopParams` of `r` at `w` × `h` with `margin`, and the mip level it samples:
@@ -579,7 +588,7 @@ fn develop_params(
         lin_w: w + 2 * margin,
         ai: if raw.ai_active(&dev.detail) { dev.detail.nr_ai_strength / 100.0 } else { 0.0 },
         sharp: raw.sharp_amounts(&dev.detail),
-        _pad: 0,
+        denoised: raw.sharp.iter().enumerate().map(|(i, s)| (s.as_ref().is_some_and(|s| s.denoised) as u32) << i).sum(),
         lens_a: [c.norm, c.center[0], c.center[1], c.scale],
         lens_b: [c.manual_k, c.dist_model as f32, c.tca_model as f32, c.vig_norm],
         lens_dist: [c.dist[0], c.dist[1], c.dist[2], c.manual_mid],
@@ -859,8 +868,7 @@ impl Gpu {
                 ]);
             }
             Pixels::Rgb(px) => {
-                let rgb = self.storage(bytemuck::cast_slice(px));
-                self.passes(&[(&p.rgb_pack, &[(0, &params), (1, &rgb), (10, &level0)], grid(n))]);
+                self.pack_rgb(&params, px, &level0);
             }
             Pixels::XTrans(_) => return Err("X-Trans must be demosaiced first (Gpu::demosaiced)".into()),
         }
@@ -988,7 +996,7 @@ impl Gpu {
     }
 
     /// The mip chain of camera RGB `px`, of the size of `like`'s visible area.
-    pub(crate) fn chain(&self, like: &RawData, px: Vec<[f32; 3]>) -> Result<Vec<(wgpu::Buffer, u32, u32)>, String> {
+    pub(crate) fn chain(&self, like: &RawData, px: &[[f32; 3]]) -> Result<Vec<(wgpu::Buffer, u32, u32)>, String> {
         let [_, _, width, height] = like.crop;
         let n = width * height;
         self.fits(n as u64 * 12)?;
@@ -1000,10 +1008,15 @@ impl Gpu {
             camera: like.camera.clone(),
             ..*like
         };
-        let (params, rgb) = (self.raw_params(&raw, [0; 4]), self.storage(bytemuck::cast_slice(&px)));
         let level0 = self.buffer(n as u64 * 8, wgpu::BufferUsages::COPY_SRC);
-        self.passes(&[(&self.raw.rgb_pack, &[(0, &params), (1, &rgb), (10, &level0)], grid(n))]);
+        self.pack_rgb(&self.raw_params(&raw, [0; 4]), px, &level0);
         Ok(self.mips(&raw, level0))
+    }
+
+    /// Camera RGB `px` into a level 0.
+    fn pack_rgb(&self, params: &wgpu::Buffer, px: &[[f32; 3]], level0: &wgpu::Buffer) {
+        let rgb = self.storage(bytemuck::cast_slice(px));
+        self.passes(&[(&self.raw.rgb_pack, &[(0, params), (1, &rgb), (10, level0)], grid(px.len() as u32))]);
     }
 
     /// `r` (oriented full-resolution coordinates) of `raw` developed to
@@ -1063,7 +1076,7 @@ impl Gpu {
         let (lw, lh) = (w + 2 * margin, h + 2 * margin);
         self.fits(lw as u64 * lh as u64 * 16)?;
         let (params, k) = develop_params(raw, r, w, h, dev, profile, margin);
-        let (level, gains, exposure) = (&raw.levels[k].0, params.gains, params.k);
+        let (gains, exposure) = (params.gains, params.k);
         self.queue.write_buffer(&self.raw.develop_params, 0, bytemuck::bytes_of(&params));
         // ~11 stages: one submission instead of one each.
         *self.raw.batch.borrow_mut() = Some(self.device.create_command_encoder(&Default::default()));
@@ -1099,9 +1112,8 @@ impl Gpu {
 
         // Slow stages are cached with everything upstream of them.
         let mut key = vec![r.center[0], r.center[1], r.size[0], r.size[1], r.angle, w as f32, h as f32];
-        key.extend([k as f32, gains[0], gains[1], gains[2], exposure, margin as f32, params.ai, params.lens]);
-        key.extend(params.sharp);
-        key.extend(raw.sharp.iter().flatten().map(|s| s.denoised as u8 as f32));
+        key.extend([k as f32, gains[0], gains[1], gains[2], exposure, margin as f32, params.lens]);
+        key.extend(params.blend());
         // Every lens correction moves or scales what the later stages see.
         key.extend(
             [params.lens_a, params.lens_b, params.lens_dist, params.lens_tca0, params.lens_tca1, params.lens_vig]
@@ -1147,9 +1159,7 @@ impl Gpu {
             self.copy(b, &work.lin);
         }
         if from < 1 {
-            let sharp = [(16, raw.sharp_level(0, k)), (17, raw.sharp_level(1, k))];
-            let linear =
-                [(10, level), (11, raw.ai_level(k)), (12, &p.develop_params), (15, &work.lin), sharp[0], sharp[1]];
+            let linear = [&raw.chains(k)[..], &[(12, &p.develop_params), (15, &work.lin)]].concat();
             self.passes(&[(&p.develop_linear, &linear, g)]);
             if nr_on {
                 let lin = work.lin.clone();
@@ -1307,7 +1317,7 @@ impl Gpu {
         let g = params.gains;
         let p = &params;
         let lens = [p.lens_a, p.lens_b, p.lens_dist, p.lens_tca0, p.lens_tca1, p.lens_vig].concat();
-        let key = (raw.id, [&[g[0], g[1], g[2], dev.exposure, p.lens, params.ai][..], &params.sharp, &lens].concat());
+        let key = (raw.id, [&[g[0], g[1], g[2], dev.exposure, p.lens][..], &params.blend(), &lens].concat());
         if self.raw.air_key.borrow().as_ref() == Some(&key) {
             return;
         }
@@ -1323,9 +1333,7 @@ impl Gpu {
         let q = self.tone_params(w, h, w as f32 / fw as f32, dev.detail.dehaze, 1);
         let (p, g) = (&self.raw, grid(w * h));
         self.queue.write_buffer(&p.air, 0, &[0; 16]);
-        let sharp = [(16, raw.sharp_level(0, k)), (17, raw.sharp_level(1, k))];
-        let linear =
-            [(10, &raw.levels[k].0), (11, raw.ai_level(k)), (12, &params), (15, &lin), sharp[0], sharp[1]];
+        let linear = [&raw.chains(k)[..], &[(12, &params), (15, &lin)]].concat();
         self.passes(&[
             (&p.develop_linear, &linear, g),
             (&p.dh_min_h, &[(0, &q), (1, &lin), (3, &sb)], g),
@@ -1641,19 +1649,12 @@ impl Gpu {
 
     /// A mip level as f32 RGB.
     fn read_level(&self, raw: &GpuRaw, k: usize) -> Vec<[f32; 3]> {
-        self.read_px(&raw.levels[k].0)
+        unpack_level(&self.read_f32(&raw.levels[k].0))
     }
 
-    /// What the networks that deblur see of `raw`: full size, as the AI denoised it or not.
-    pub(crate) fn read_whole(&self, raw: &GpuRaw, denoised: bool) -> Vec<[f32; 3]> {
-        self.read_px(if denoised { raw.ai_level(0) } else { &raw.levels[0].0 })
-    }
-
-    fn read_px(&self, level: &wgpu::Buffer) -> Vec<[f32; 3]> {
-        use rayon::prelude::*;
-        // Read as f32 (aligned) and seen as words in place: no second copy of a ~48 MB level.
-        let f = self.read_f32(level);
-        bytemuck::cast_slice::<f32, u32>(&f).as_chunks::<2>().0.par_iter().map(unpack).collect()
+    /// What the networks that deblur see of `raw`, for [`unpack_level`]: full size, as the AI denoised it or not.
+    pub(crate) fn read_whole(&self, raw: &GpuRaw, denoised: bool) -> Vec<f32> {
+        self.read_f32(if denoised { raw.ai_level(0) } else { &raw.levels[0].0 })
     }
 
     /// The mosaic white-balanced as shot, with clipped highlights rebuilt.
@@ -1706,6 +1707,12 @@ fn sensor_point([x, y]: [f32; 2], orientation: u16, w: u32, h: u32) -> [f32; 2] 
         8 => [w - y, x],
         _ => [x, y],
     }
+}
+
+/// The pixels of a level read as f32 (aligned) and seen as words in place: no second copy of a ~48 MB level.
+pub(crate) fn unpack_level(level: &[f32]) -> Vec<[f32; 3]> {
+    use rayon::prelude::*;
+    bytemuck::cast_slice::<f32, u32>(level).as_chunks::<2>().0.par_iter().map(unpack).collect()
 }
 
 /// A packed level pixel (two words of f16, as `pack` in `raw.wgsl` writes them) as RGB.
@@ -2053,6 +2060,27 @@ mod tests {
         for (motion, focus, v) in [(100.0, 0.0, 0.3), (50.0, 0.0, 0.25), (0.0, 100.0, 0.15), (100.0, 100.0, 0.25)] {
             let got = run(&raw, motion, focus) / was * 0.2;
             assert!((got - v).abs() < 1e-3, "{motion} {focus}: {got}");
+        }
+    }
+
+    /// What a network added to the RAW as the AI denoised it goes over any strength of that.
+    #[test]
+    fn deblur_leaves_the_ai_strength_alone() {
+        let Ok(gpu) = Gpu::new() else { return eprintln!("no GPU, skipped") };
+        let (w, h) = (64u32, 48u32);
+        let flat = |v: f32| rgb_raw(&gpu, w, h, vec![[v; 3]; (w * h) as usize], 1, Camera::neutral());
+        let mut raw = flat(0.2);
+        (raw.ai, raw.sharp[0]) = (Some(flat(0.3).levels), Some(Sharp { levels: flat(0.35).levels, denoised: true }));
+        let run = |strength: f32, motion: f32| {
+            let detail = Detail { nr_ai: true, nr_ai_strength: strength, deblur_motion: motion, ..Detail::default() };
+            let mut slot = None;
+            let dev = Develop { detail, ..Develop::default() };
+            gpu.develop_into(&mut slot, &raw, &Region::whole(w, h), w, h, &dev, Profile::Standard).unwrap();
+            gpu.read_lin(slot.as_ref().unwrap())[100][1]
+        };
+        let unit = run(0.0, 0.0) / 0.2;
+        for (strength, v) in [(0.0, 0.25), (50.0, 0.3), (100.0, 0.35)] {
+            assert!((run(strength, 100.0) / unit - v).abs() < 1e-3, "{strength}");
         }
     }
 

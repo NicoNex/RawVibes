@@ -599,9 +599,10 @@ struct DevelopParams {
     lin_w: u32,
     // Weight of the AI-denoised chain (in `next`) over the classic one.
     ai: f32,
-    // And of the deblurred ones, `still` and `focused`, over that.
+    // How much of what each deblurring network added (`still`, `focused`) over that, and which saw `next` (bits).
     motion: f32,
     focus: f32,
+    denoised: u32,
     // Lens correction (lens.rs `Correction`, as raw.rs packs it).
     lens_a: vec4<f32>,
     lens_b: vec4<f32>,
@@ -625,17 +626,21 @@ const VIEW_WHITE: f32 = 6.0;
 const OETF_LINEAR: u32 = 256u;
 const OETF_N: u32 = 4096u;
 
+/// What the deblurring network of `bit` saw at `i`.
+fn seen(i: u32, bit: u32) -> vec3<f32> {
+    if (d.denoised & bit) != 0u { return unpack(next[i]); }
+    return unpack(level[i]);
+}
+
 fn texel(x: i32, y: i32) -> vec3<f32> {
     let xx = u32(clamp(x, 0, i32(d.lw) - 1));
     let yy = u32(clamp(y, 0, i32(d.lh) - 1));
     let i = yy * d.lw + xx;
     var c = unpack(level[i]);
     if d.ai > 0.0 { c = mix(c, unpack(next[i]), d.ai); }
-    // Both: what each one adds.
-    var sharp = c;
-    if d.motion > 0.0 { sharp += d.motion * (unpack(still[i]) - c); }
-    if d.focus > 0.0 { sharp += d.focus * (unpack(focused[i]) - c); }
-    return max(sharp, vec3<f32>(0.0));
+    if d.motion > 0.0 { c += d.motion * (unpack(still[i]) - seen(i, 1u)); }
+    if d.focus > 0.0 { c += d.focus * (unpack(focused[i]) - seen(i, 2u)); }
+    return max(c, vec3<f32>(0.0));
 }
 
 /// Sensor (unoriented level-0) position of a point of the oriented image.

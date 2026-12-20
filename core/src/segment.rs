@@ -212,8 +212,8 @@ fn fetch(f: &File, cancel: &AtomicBool, progress: &dyn Fn(u64)) -> Result<(), St
     let part = path.with_extension("part");
     let dir = path.parent().expect("a file in a folder");
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    // One RawVibes at a time.
-    let lock = std::fs::File::create(dir.join("lock")).map_err(|e| e.to_string())?;
+    // One RawVibes at a time for each file.
+    let lock = std::fs::File::create(dir.join(format!("{}.lock", f.name))).map_err(|e| e.to_string())?;
     lock.try_lock().map_err(|_| "it is being downloaded already")?;
     let size = || part.metadata().map_or(0, |m| m.len());
     if size() < f.size {

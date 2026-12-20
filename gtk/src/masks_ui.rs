@@ -6,7 +6,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
 
-use rawvibes_core::gpu::AiMasks;
+use rawvibes_core::gpu::{AiMasks, Deblur};
 use rawvibes_core::masks::{
     BrushField, Concept, DetailField, Edit, Editor, Kind, Mask, Mode, PartField, Shape, TINTS, Target, View, color_at,
 };
@@ -80,19 +80,9 @@ fn concept_names(all: &[Concept]) -> String {
     all.iter().map(|c| concept_name(*c)).collect::<Vec<_>>().join(", ")
 }
 
-/// What the AI masks and the deblurring are up to, if it needs saying.
+/// What the AI masks are up to, if it needs saying.
 fn ai_text(s: &AiMasks) -> Option<String> {
     Some(match s {
-        AiMasks::Missing(m) if m.deblurs() => {
-            let (licence, at) = m.licence();
-            gettext!(
-                "Deblurring needs the {} network: {} MB to download once, free under the <a href=\"{}\">{}</a>. Photos stay on this computer.",
-                m.name(),
-                m.megabytes(),
-                at,
-                licence
-            )
-        }
         AiMasks::Missing(m) => {
             let (licence, at) = m.licence();
             gettext!(
@@ -107,9 +97,28 @@ fn ai_text(s: &AiMasks) -> Option<String> {
         AiMasks::Looking(c) => gettext!("Looking for: {}…", concept_names(c)),
         AiMasks::NotFound(c) => gettext!("Not found in this photo: {}", concept_names(c)),
         AiMasks::Failed(e) => gettext!("AI masks unavailable: {}", glib::markup_escape_text(e)),
-        AiMasks::Deblurring(_) => gettext("Deblurring… You can go on editing."),
-        AiMasks::DeblurFailed(e) => gettext!("Deblurring unavailable: {}", glib::markup_escape_text(e)),
-        AiMasks::Ready | AiMasks::Deblurred => return None,
+        AiMasks::Ready => return None,
+    })
+}
+
+/// What the deblurring is up to, if it needs saying.
+fn deblur_text(s: &Deblur) -> Option<String> {
+    Some(match s {
+        Deblur::Missing(m, why) if why.is_empty() => {
+            let (licence, at) = m.licence();
+            gettext!(
+                "Deblurring needs the {} network: {} MB to download once, free under the <a href=\"{}\">{}</a>. Photos stay on this computer.",
+                m.name(),
+                m.megabytes(),
+                at,
+                licence
+            )
+        }
+        Deblur::Missing(m, why) => gettext!("{} could not be downloaded: {}", m.name(), glib::markup_escape_text(why)),
+        Deblur::Downloading(m, _) => gettext!("Downloading {}…", m.name()),
+        Deblur::Running(_) => gettext("Deblurring… You can go on editing."),
+        Deblur::Failed(e) => gettext!("Deblurring unavailable: {}", glib::markup_escape_text(e)),
+        Deblur::Idle | Deblur::Ready => return None,
     })
 }
 
@@ -195,7 +204,8 @@ pub struct AiStatus {
 }
 
 impl AiStatus {
-    pub fn new(sender: &ComponentSender<App>) -> Self {
+    /// `msg`: to start (`true`) or stop its download.
+    fn new(sender: &ComponentSender<App>, msg: fn(bool) -> Msg) -> Self {
         let text = gtk::Label::builder().wrap(true).xalign(0.0).use_markup(true).css_classes(["caption"]).build();
         let bar = gtk::ProgressBar::builder().build();
         bar.update_property(&[gtk::accessible::Property::Label(&gettext("Progress"))]);
@@ -210,20 +220,18 @@ impl AiStatus {
         root.append(&stop);
         for (b, on) in [(&get, true), (&stop, false)] {
             let snd = sender.clone();
-            b.connect_clicked(move |_| snd.input(Msg::Mask(MaskMsg::Model(on))));
+            b.connect_clicked(move |_| snd.input(msg(on)));
         }
         Self { root, text, bar, get, stop }
     }
 
-    fn show(&self, s: Option<&AiMasks>) {
-        let text = s.and_then(ai_text);
+    fn show(&self, text: Option<String>, fraction: Option<f32>, missing: bool, downloading: bool) {
         self.root.set_visible(text.is_some());
         self.text.set_markup(&text.unwrap_or_default());
-        let fraction = s.and_then(AiMasks::fraction);
         self.bar.set_visible(fraction.is_some());
         self.bar.set_fraction(fraction.unwrap_or_default() as f64);
-        self.get.set_visible(matches!(s, Some(AiMasks::Missing(_))));
-        self.stop.set_visible(matches!(s, Some(AiMasks::Downloading(..))));
+        self.get.set_visible(missing);
+        self.stop.set_visible(downloading);
     }
 }
 
@@ -276,6 +284,7 @@ pub struct MasksUi {
     hint: gtk::Label,
     /// What the AI masks are up to, and how it shows.
     pub ai: RefCell<Option<AiMasks>>,
+    pub deblur: RefCell<Deblur>,
     ai_box: AiStatus,
     /// The same of the deblurring: here, and for the Photo tab.
     deblur_here: AiStatus,
@@ -442,7 +451,7 @@ impl MasksUi {
         mask_row.append(&swatches);
         mask_row.append(&show);
         let top = vbox(8);
-        let ai_box = AiStatus::new(sender);
+        let ai_box = AiStatus::new(sender, |get| Msg::Mask(MaskMsg::Model(get)));
         top.append(&tool_row);
         top.append(&ai_row);
         top.append(&ai_box.root);
@@ -583,7 +592,7 @@ impl MasksUi {
                 (f, s)
             })
             .collect();
-        let deblur_here = AiStatus::new(sender);
+        let deblur_here = AiStatus::new(sender, Msg::DeblurModel);
         deblur_box.append(&deblur_here.root);
         let reset = icon_button("edit-undo-symbolic", &gettext("Reset the adjustments"));
         let snd = send.clone();
@@ -636,9 +645,10 @@ impl MasksUi {
             tools,
             hint,
             ai: Default::default(),
+            deblur: Default::default(),
             ai_box,
             deblur_here,
-            deblur_box: AiStatus::new(sender),
+            deblur_box: AiStatus::new(sender, Msg::DeblurModel),
             list,
             selected,
             name,
@@ -662,25 +672,38 @@ impl MasksUi {
         ui
     }
 
-    /// The AI masks, or the deblurring, are up to something else.
+    /// The AI masks are up to something else.
     pub fn set_ai(&self, s: AiMasks) {
         self.ai.replace(Some(s));
         self.show_ai();
+    }
+
+    /// The deblurring is.
+    pub fn set_deblur(&self, s: Deblur) {
+        let fraction = if let Deblur::Downloading(_, f) | Deblur::Running(f) = s { Some(f) } else { None };
+        let (missing, downloading) = (matches!(s, Deblur::Missing(..)), matches!(s, Deblur::Downloading(..)));
+        for b in [&self.deblur_here, &self.deblur_box] {
+            b.show(deblur_text(&s), fraction, missing, downloading);
+        }
+        self.deblur.replace(s);
     }
 
     /// Another photo: what was said of the last one is no more; a download goes on.
     pub fn forget_ai(&self) {
         self.ai.borrow_mut().take_if(|s| !matches!(s, AiMasks::Downloading(..)));
         self.show_ai();
+        let downloading = matches!(*self.deblur.borrow(), Deblur::Downloading(..));
+        if !downloading {
+            self.set_deblur(Deblur::Idle);
+        }
     }
 
     fn show_ai(&self) {
         let s = self.ai.borrow();
+        let fraction = if let Some(AiMasks::Downloading(_, f)) = *s { Some(f) } else { None };
         let wanted = !rawvibes_core::masks::concepts(&self.canvas.borrow().masks, false).is_empty();
-        self.ai_box.show(s.as_ref().filter(|s| !s.deblurs() && (wanted || s.fraction().is_some())));
-        for b in [&self.deblur_here, &self.deblur_box] {
-            b.show(s.as_ref().filter(|s| s.deblurs()));
-        }
+        let text = s.as_ref().filter(|_| wanted || fraction.is_some()).and_then(ai_text);
+        self.ai_box.show(text, fraction, matches!(*s, Some(AiMasks::Missing(_))), fraction.is_some());
     }
 
     /// Every control as the masks and the tool in hand are.

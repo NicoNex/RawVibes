@@ -7,6 +7,8 @@ import RawVibes
 Rectangle {
     id: ai
     property var s: null
+    // What starts and stops its download.
+    property string command: "deblurModel"
     visible: !!s
     Layout.fillWidth: true
     implicitHeight: column.implicitHeight + 20
@@ -24,7 +26,7 @@ Rectangle {
             onLinkActivated: (link) => Qt.openUrlExternally(link)
         }
         ProgressBar { visible: !!ai.s && ai.s.fraction !== null; Layout.fillWidth: true; value: ai.s ? ai.s.fraction || 0 : 0; Accessible.name: Store.tr("Progress") }
-        Btn { visible: !!ai.s && ai.s.missing; Layout.fillWidth: true; highlighted: true; text: Store.tr("Download"); onClicked: Store.cmd("maskModel", { get: true }) }
-        Btn { visible: !!ai.s && ai.s.downloading; Layout.fillWidth: true; text: Store.tr("Cancel"); onClicked: Store.cmd("maskModel", { get: false }) }
+        Btn { visible: !!ai.s && ai.s.missing; Layout.fillWidth: true; highlighted: true; text: Store.tr("Download"); onClicked: Store.cmd(ai.command, { get: true }) }
+        Btn { visible: !!ai.s && ai.s.downloading; Layout.fillWidth: true; text: Store.tr("Cancel"); onClicked: Store.cmd(ai.command, { get: false }) }
     }
 }

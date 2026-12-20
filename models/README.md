@@ -38,3 +38,16 @@ SAM License in `sam3/LICENSE`, not under RawVibes' GPL; the app reads it as data
 `sam3/coreml/` is SAM 3's image encoder for Apple's Neural Engine, less its weights: `tools/convert_sam3_coreml.py`
 makes it, and the app (`core/src/coreml.rs`) takes the weights from the ONNX export it downloads, into
 `sam3-coreml` next to it (880 MB). It too is under the SAM License.
+
+## Deblurring
+
+The networks of the Deblur sliders (`core/src/deblur.rs`) are downloaded like the masks', from where their authors
+(for NAFNet, the authors of the benchmark that measured it) publish them, and left as they are:
+
+| Network | For | Size | Licence |
+|---|---|---|---|
+| [NAFNet](https://github.com/megvii-research/NAFNet)-64 trained on [UniMotionDeblur](https://huggingface.co/XintianMao1997/UniMotionDeblur), [as published by dbis](https://huggingface.co/Illaitar/dbis) | Motion blur | 271 MB | Apache 2.0 (weights), MIT (network) |
+| [LaKDNet](https://github.com/lingyanruan/LaKDNet), [trained on LFDOF and DPDD](https://lakdnet.mpi-inf.mpg.de/) | Out of focus | 71 MB | AGPL 3.0 |
+
+`deblur/*.onnx` are their graphs without weights, written from scratch by `tools/convert_deblur.py`: each weight is a
+byte range of the downloaded file.

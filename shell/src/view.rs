@@ -3,7 +3,7 @@
 use rawvibes_core::crop::PRESETS;
 use rawvibes_core::develop::{KELVIN, WB_PRESETS};
 use rawvibes_core::export::PhotoFormat;
-use rawvibes_core::gpu::AiMasks;
+use rawvibes_core::gpu::{AiMasks, Deblur};
 use rawvibes_core::grade::{BAND_HUE_RANGE, BAND_HUES};
 use rawvibes_core::grain::Film;
 use rawvibes_core::lab::{Blend, oklch_to_srgb};
@@ -239,6 +239,7 @@ pub fn state(app: &App) -> Value {
             "aiBusy": app.ui.ai_busy,
             "aiFraction": app.ui.ai_fraction,
             "aiMsg": if app.develop.detail.nr_ai { app.ui.ai_msg.clone() } else { None },
+            "deblur": deblur(app),
             "lensStatus": app.ui.lens_status.as_ref().map(lens_label).unwrap_or_default(),
             "lensFocal": app.ui.lens_focal,
             "lensAperture": app.ui.lens_aperture,
@@ -372,6 +373,27 @@ fn ai_text(s: &AiMasks) -> Option<String> {
     })
 }
 
+/// What the deblurring is up to, if it needs saying.
+fn deblur_text(s: &Deblur) -> Option<String> {
+    Some(match s {
+        Deblur::Missing(m, why) if why.is_empty() => {
+            let (licence, at) = m.licence();
+            gettext!(
+                "Deblurring needs the {} network: {} MB to download once, free under the <a href=\"{}\">{}</a>. Photos stay on this computer.",
+                m.name(),
+                m.megabytes(),
+                at,
+                licence
+            )
+        }
+        Deblur::Missing(m, why) => gettext!("{} could not be downloaded: {}", m.name(), why),
+        Deblur::Downloading(m, _) => gettext!("Downloading {}…", m.name()),
+        Deblur::Running(_) => gettext("Deblurring… You can go on editing."),
+        Deblur::Failed(e) => gettext!("Deblurring unavailable: {}", e),
+        Deblur::Idle | Deblur::Ready => return None,
+    })
+}
+
 fn kind_name(k: Kind) -> String {
     match k {
         Kind::Linear => gettext("Linear"),
@@ -409,11 +431,23 @@ fn kind(k: Kind) -> Value {
 /// What the AI masks are up to, with the download's progress, or whether there is one to start.
 fn ai(app: &App) -> Option<Value> {
     let s = app.ai_masks.as_ref()?;
-    let fraction = if let AiMasks::Downloading(_, f) = s { Some(f) } else { None };
+    let fraction = if let AiMasks::Downloading(_, f) = s { Some(*f) } else { None };
     if fraction.is_none() && rawvibes_core::masks::concepts(&app.grade.masks, false).is_empty() {
         return None;
     }
-    Some(json!({ "text": ai_text(s)?, "fraction": fraction, "missing": matches!(s, AiMasks::Missing(_)) }))
+    Some(status(ai_text(s)?, fraction, matches!(s, AiMasks::Missing(_)), fraction.is_some()))
+}
+
+/// The same of the deblurring.
+fn deblur(app: &App) -> Option<Value> {
+    let s = &app.deblur;
+    let fraction = if let Deblur::Downloading(_, f) | Deblur::Running(f) = s { Some(*f) } else { None };
+    Some(status(deblur_text(s)?, fraction, matches!(s, Deblur::Missing(..)), matches!(s, Deblur::Downloading(..))))
+}
+
+/// What AiStatus.qml shows.
+fn status(text: String, fraction: Option<f32>, missing: bool, downloading: bool) -> Value {
+    json!({ "text": text, "fraction": fraction, "missing": missing, "downloading": downloading })
 }
 
 /// The Masks tab, and its handles on the canvas in device pixels.

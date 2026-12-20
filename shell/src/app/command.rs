@@ -107,6 +107,8 @@ pub const DETAILS: &[(&str, DetailField)] = &[
     ("nr_chroma", |d| &mut d.nr_chroma),
     ("nr_detail", |d| &mut d.nr_detail),
     ("nr_ai_strength", |d| &mut d.nr_ai_strength),
+    ("deblur_motion", |d| &mut d.deblur_motion),
+    ("deblur_focus", |d| &mut d.deblur_focus),
     ("sharpen", |d| &mut d.sharpen),
     ("sharpen_radius", |d| &mut d.sharpen_radius),
     ("usm", |d| &mut d.usm),
@@ -237,6 +239,7 @@ pub fn command(name: &str, a: &Value) -> Option<Msg> {
         "cropLevel" => Msg::CropLevel(f(a, "dx") as f32, f(a, "dy") as f32),
         "mask" => Msg::Mask(typed(a, "edit")?),
         "maskModel" => Msg::MaskModel(b(a, "get")),
+        "deblurModel" => Msg::DeblurModel(b(a, "get")),
         "maskPress" => Msg::MaskPointer(MaskPointer::Press {
             at: [f(a, "x") as f32, f(a, "y") as f32],
             tol: f(a, "tol") as f32,

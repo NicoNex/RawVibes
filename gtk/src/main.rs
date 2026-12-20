@@ -51,7 +51,7 @@ use rawvibes_core::chart::test_chart;
 use rawvibes_core::crop::{self, Crop, PRESETS, Ratio};
 use rawvibes_core::develop::{Camera, Detail, DevPart, Develop, KELVIN, WB_PRESETS};
 use rawvibes_core::export::{self, PhotoFormat};
-use rawvibes_core::gpu::{self, AiMasks, Done, Job, PhotoExport, ThumbBase};
+use rawvibes_core::gpu::{self, AiMasks, Deblur, Done, Job, PhotoExport, ThumbBase};
 use rawvibes_core::grade::{
     BAND_HUE_RANGE, BAND_HUES, CURVES, Curve, Grade, HUE_HUE, HUE_SAT, LUM_SAT, LUMA, MASTER, Params, Stage,
     neutral_curve,
@@ -128,7 +128,9 @@ enum Msg {
     CanvasClick([f32; 2]),
     /// No development change for `DEVELOP_SETTLE` since tick `u64`: full quality.
     DevelopSettled(u64),
-    /// The AI denoised the open RAW: develop again to show it.
+    /// Downloads the network the deblurring needs, or stops doing it.
+    DeblurModel(bool),
+    /// The AI denoised or deblurred the open RAW: develop again to show it.
     AiReady,
     Quality(u32),
     /// A RAW read on the CPU, ready for the GPU (load generation, file).
@@ -814,11 +816,12 @@ impl App {
 
     fn on_mask(&mut self, m: MaskMsg) {
         if let MaskMsg::Model(get) = m {
-            let missing = match *self.ui.masks.ai.borrow() {
-                Some(AiMasks::Missing(m)) => Some(m),
-                _ => None,
+            let job = match *self.ui.masks.ai.borrow() {
+                Some(AiMasks::Missing(m)) if get => Job::GetModel(m),
+                Some(AiMasks::Downloading(m, _)) if !get => Job::StopModel(m),
+                _ => return,
             };
-            return self.send(missing.filter(|_| get).map_or(Job::StopModel, Job::GetModel));
+            return self.send(job);
         }
         if let MaskMsg::Tab(on) = m {
             self.masks_tab = on;
@@ -849,8 +852,7 @@ impl App {
                 c.editor.apply(&mut c.masks, m);
             }
         }
-        self.grade.masks = self.ui.masks.canvas.borrow().masks.clone();
-        if !moving {
+        if self.take_masks() || !moving {
             self.show_look();
         }
         self.render();
@@ -1635,14 +1637,23 @@ impl App {
         {
             let c = &mut *self.ui.masks.canvas.borrow_mut();
             match self.masks_tab.then(|| c.editor.look(&mut c.masks)).flatten() {
-                Some((p, curves)) => {
-                    f(p, curves);
-                    self.grade.masks = c.masks.clone();
-                }
+                Some((p, curves)) => f(p, curves),
                 None => f(&mut self.grade.params, &mut self.grade.curves),
             }
         }
+        if self.take_masks() {
+            self.show_look();
+        }
         self.render();
+    }
+
+    /// The masks as the Masks tab has them; true if one was switched on or off: its eye is to show it.
+    fn take_masks(&mut self) -> bool {
+        let masks = self.ui.masks.canvas.borrow().masks.clone();
+        let on = |m: &[masks::Mask]| m.iter().map(|m| m.on).collect::<Vec<_>>();
+        let switched = on(&masks) != on(&self.grade.masks);
+        self.grade.masks = masks;
+        switched
     }
 
     /// The grading tools and the Masks tab as what they set is.
@@ -2956,7 +2967,7 @@ struct DevelopUi {
 /// Index of "Custom" in the white-balance preset dropdown (after As shot and the presets).
 const WB_CUSTOM: u32 = WB_PRESETS.len() as u32 + 1;
 
-fn build_develop(sender: &ComponentSender<App>) -> DevelopUi {
+fn build_develop(sender: &ComponentSender<App>, deblur_status: &gtk::Box) -> DevelopUi {
     let root = vbox(12);
 
     let wb = vbox(4);
@@ -3092,6 +3103,14 @@ fn build_develop(sender: &ComponentSender<App>) -> DevelopUi {
     let detail_root = vbox(12);
     detail_root.append(&phase_label(&gettext("Detail")));
     detail_root.append(&nr_sec);
+    let deblur = vbox(4);
+    detail_slider(&deblur, &gettext("Motion blur"), (0.0, 100.0), |d| &mut d.deblur_motion);
+    detail_slider(&deblur, &gettext("Out of focus"), (0.0, 100.0), |d| &mut d.deblur_focus);
+    deblur.append(deblur_status);
+    deblur.append(&caption(&gettext(
+        "For photos taken with a shaking camera, subjects that moved or focus that missed. To sharpen only a part, use the same sliders in a mask.",
+    )));
+    detail_root.append(&dev_section(&gettext("Deblur"), &deblur, &[masks_ui::ai_badge().upcast()], DevPart::Deblur));
     let sharp = vbox(4);
     // Capture restores the lens's softness; output sharpening is the visible, creative kind.
     detail_slider(&sharp, &gettext("Capture sharpening"), (0.0, 100.0), |d| &mut d.sharpen);
@@ -3344,7 +3363,12 @@ fn build_hdr(sender: &ComponentSender<App>) -> gtk::Box {
     bx
 }
 
-fn build_sidebar(sender: &ComponentSender<App>, crop: &gtk::Box, masks: &gtk::Box) -> Sidebar {
+fn build_sidebar(
+    sender: &ComponentSender<App>,
+    crop: &gtk::Box,
+    masks: &gtk::Box,
+    deblur_status: &gtk::Box,
+) -> Sidebar {
     let panel = vbox(12);
     panel.set_margin_top(12);
     panel.set_margin_bottom(18);
@@ -3460,7 +3484,7 @@ fn build_sidebar(sender: &ComponentSender<App>, crop: &gtk::Box, masks: &gtk::Bo
     photo.append(&section(&gettext("Input profile"), &profile_box));
     photo.append(&section(&gettext("HDR"), &build_hdr(sender)));
     photo.append(&group_heading(&gettext("Not in the exported LUT")));
-    let develop = build_develop(sender);
+    let develop = build_develop(sender, deblur_status);
     // Most used first: light and colour, then geometry, detail judged at 100%, the vignette effect.
     // The pipeline's order is its own.
     photo.append(&develop.root);
@@ -3996,7 +4020,7 @@ impl SimpleComponent for App {
         grade_stack.add_named(&loading, Some("loading"));
         grade_stack.add_named(&image_page, Some("image"));
 
-        let sidebar = build_sidebar(&sender, &crop_ui.section, &masks_ui.root);
+        let sidebar = build_sidebar(&sender, &crop_ui.section, &masks_ui.root, &masks_ui.deblur_box.root);
         // Crop editing ends (keeping the crop) once you move on: a click outside the Crop section,
         // or the section leaving the screen (another tab). The click still reaches what it was on.
         let finish = gtk::GestureClick::builder().button(0).propagation_phase(gtk::PropagationPhase::Capture).build();
@@ -5126,6 +5150,14 @@ impl SimpleComponent for App {
                 self.request_view();
             }
             Msg::DevelopSettled(_) => {}
+            Msg::DeblurModel(get) => {
+                let job = match *self.ui.masks.deblur.borrow() {
+                    Deblur::Missing(m, _) if get => Job::GetModel(m),
+                    Deblur::Downloading(m, _) if !get => Job::StopModel(m),
+                    _ => return,
+                };
+                self.send(job);
+            }
             Msg::AiReady => {
                 self.encode_photo(&sender);
                 self.request_view();
@@ -6446,6 +6478,12 @@ impl App {
                 ui.ai_busy.set_visible(false);
                 ui.ai_msg.set_label(&gettext!("AI noise reduction unavailable: {}", e));
                 ui.ai_msg.set_visible(self.develop.detail.nr_ai);
+            }
+            Done::Deblur(s) => {
+                if matches!(s, Deblur::Ready) {
+                    self.input.emit(Msg::AiReady);
+                }
+                self.ui.masks.set_deblur(s);
             }
             Done::AiMasks(s) => {
                 let again = matches!(s, AiMasks::Ready | AiMasks::NotFound(_));

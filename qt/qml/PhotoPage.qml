@@ -233,6 +233,15 @@ ColumnLayout {
         Detail { Layout.fillWidth: true; label: Store.tr("Chrominance"); key: "nr_chroma"; from: 0 }
     }
     Dev {
+        title: Store.tr("Deblur")
+        eye: "d:Deblur"
+        header: AiBadge { anchors.verticalCenter: parent.verticalCenter }
+        Detail { Layout.fillWidth: true; label: Store.tr("Motion blur"); key: "deblur_motion"; from: 0 }
+        Detail { Layout.fillWidth: true; label: Store.tr("Out of focus"); key: "deblur_focus"; from: 0 }
+        AiStatus { s: page.dev.deblur || null }
+        Caption { text: Store.tr("For photos taken with a shaking camera, subjects that moved or focus that missed. To sharpen only a part, use the same sliders in a mask.") }
+    }
+    Dev {
         title: Store.tr("Detail")
         eye: "d:Detail"
         Detail { Layout.fillWidth: true; label: Store.tr("Capture sharpening"); key: "sharpen"; from: 0 }

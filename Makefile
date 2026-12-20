@@ -30,10 +30,13 @@ DTMODEL    := target/models/rawdenoise-nind.dtmodel
 SAM3       := models/sam3/prompts.bin models/sam3/LICENSE
 # The graphs of the networks that deblur (tools/convert_deblur.py).
 DEBLUR     := models/deblur/nafnet.onnx models/deblur/lakdnet.onnx
-# And SAM 3's image encoder for Apple's Neural Engine (tools/convert_sam3_coreml.py), in the macOS bundles.
-SAM3_MAC   := $(wildcard models/sam3/coreml/*)
-# iPadOS has no ONNX Runtime: every network as Core ML programs (tools/convert_coreml.py).
-COREML_IOS := $(SAM3_MAC) $(wildcard models/coreml/*/*)
+# And for Apple's Neural Engine, in the macOS bundles: SAM 3's image encoder (tools/convert_sam3_coreml.py) and the
+# networks that deblur (tools/convert_coreml.py).
+# SAM 3's decoder runs on the ONNX Runtime there.
+SAM3_COREML := $(wildcard models/sam3/coreml/*)
+COREML_MAC := $(SAM3_COREML) $(wildcard models/coreml/nafnet/* models/coreml/lakdnet/*)
+# iPadOS has no ONNX Runtime: every network as Core ML programs.
+COREML_IOS := $(SAM3_COREML) $(wildcard models/coreml/*/*)
 # ONNX Runtime (MIT), which runs the AI masks' networks, for the macOS and Windows bundles: Linux has it as a
 # package. On Windows the DirectML build, for any GPU, with the DirectML it needs.
 ORT        := target/onnxruntime
@@ -163,10 +166,10 @@ run-swift run-swift-debug:
 	open -a "$(CURDIR)/$(call SWIFTAPP,$(CONF))" $(FILE)
 
 # The Swift app's bundle data (swift/scripts/rust.sh): `make share-into RES=<Resources> FRAMEWORKS=<Frameworks>`, MAC=1 for the
-# Mac (the Neural Engine's SAM 3 encoder), else iPadOS's Core ML programs. ONNX Runtime goes beside it in Frameworks only on
+# Mac (the Neural Engine's programs), else iPadOS's Core ML programs. ONNX Runtime goes beside it in Frameworks only on
 # the Mac, if downloaded.
 share-into: locale lensfun
-	$(call share_data,$(RES),$(if $(MAC),$(SAM3_MAC),$(COREML_IOS)))
+	$(call share_data,$(RES),$(if $(MAC),$(COREML_MAC),$(COREML_IOS)))
 	$(if $(MAC),$(if $(wildcard $(ORT)/$(ORT_MAC)),$(call ort_mac,$(FRAMEWORKS),$(RES)/share/licenses/onnxruntime)))
 
 # install-gtk and install-qt take the binaries as built (`make release` builds both).
@@ -227,7 +230,7 @@ dmg: release models target/RawVibes.icns $(ORT)/$(ORT_MAC)
 	install -m755 target/release/$(BIN) $(APP)/Contents/MacOS/$(BIN)-bin
 	install -m755 packaging/macos/launcher $(APP)/Contents/MacOS/$(BIN)
 	$(call plist,RawVibes,$(APP_ID),$(BIN)) > $(APP)/Contents/Info.plist
-	$(call share_data,$(APP)/Contents,$(SAM3_MAC))
+	$(call share_data,$(APP)/Contents,$(COREML_MAC))
 	install -m644 $(BREW)/share/glib-2.0/schemas/gschemas.compiled $(APP)/Contents/share/glib-2.0/schemas/
 	cp -RL $(BREW)/share/icons $(APP)/Contents/share/
 	install -d $(APP)/Contents/share/icons/hicolor/scalable/actions
@@ -266,7 +269,7 @@ dmg-qt: qt models target/RawVibes.icns $(ORT)/$(ORT_MAC)
 	install -m755 target/release/$(BIN)-qt $(QTAPP)/Contents/MacOS/$(BIN)-qt
 	$(call plist,RawVibes Qt,$(APP_ID).Qt,$(BIN)-qt) > $(QTAPP)/Contents/Info.plist
 	cp target/RawVibes.icns $(QTAPP)/Contents/Resources/
-	$(call share_data,$(QTAPP)/Contents,$(SAM3_MAC))
+	$(call share_data,$(QTAPP)/Contents,$(COREML_MAC))
 	macdeployqt $(QTAPP) -qmldir=qt/qml
 	$(call ort_mac,$(QTAPP)/Contents/Frameworks,$(QTAPP)/Contents/share/licenses/onnxruntime)
 	codesign --force --deep -s - $(QTAPP)

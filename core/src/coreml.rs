@@ -2,7 +2,8 @@
 //!
 //! - SAM 3's image encoder on Apple's Neural Engine: the four programs of `models/sam3/coreml`, which
 //!   `tools/convert_sam3_coreml.py` makes, run one after the other;
-//! - on iPadOS, which has no ONNX Runtime, the other networks: a program each, `tools/convert_coreml.py`'s (`segment::Net`).
+//! - the networks that deblur, in 16 bits for the Neural Engine, and on iPadOS, which has no ONNX Runtime, the others: a
+//!   program each, `tools/convert_coreml.py`'s (`deblur::run`, `segment::Net`).
 
 use std::fs;
 use std::os::unix::fs::FileExt;
@@ -43,6 +44,9 @@ struct Blob {
     /// What its header says it is: 1 for 16-bit floats, 2 for 32-bit ones…
     #[serde(default = "half")]
     kind: u8,
+    /// 32-bit floats in the file, 16-bit ones in the program: the Neural Engine's.
+    #[serde(default)]
+    narrow: bool,
 }
 
 fn half() -> u8 {
@@ -69,6 +73,10 @@ impl Blob {
         source.read_exact_at(&mut span, self.src as u64).ok()?;
         let mut out = Vec::with_capacity(self.dims.iter().map(|d| d.0).product::<usize>() * 2);
         gather(&span, 0, &self.dims, &mut out)?;
+        if self.narrow {
+            let wide: Vec<f32> = bytemuck::pod_collect_to_vec(&out);
+            out = wide.into_iter().flat_map(|v| half::f16::from_f32(v).to_le_bytes()).collect();
+        }
         Some(out)
     }
 }
@@ -101,7 +109,13 @@ fn programs(source: &Path, name: &str, dir: &Path) -> Result<usize, String> {
     if count == 0 {
         return Err(format!("models/{name} is missing"));
     }
-    if fs::read_to_string(dir.join("version")).is_ok_and(|v| v == VERSION) {
+    // Made, and of these programs: one that changed is of another length (else raise VERSION).
+    let len = |f: Option<std::path::PathBuf>| f.and_then(|f| fs::metadata(f).ok()).map(|m| m.len());
+    let made = |i| {
+        len(Some(dir.join(format!("{i}.mlmodelc/model.mil"))))
+            == len(crate::segment::shipped(&format!("{name}/{i}.mil")))
+    };
+    if fs::read_to_string(dir.join("version")).is_ok_and(|v| v == VERSION) && (0..count).all(made) {
         return Ok(count);
     }
     let err = |e: std::io::Error| e.to_string();
@@ -175,6 +189,13 @@ pub(crate) fn encode(onnx: &Path, image: &[f32]) -> Result<[Vec<f32>; 4], String
 pub(crate) struct Programs(Vec<Retained<MLModel>>);
 
 impl Programs {
+    /// The program the app comes with for the network in `source` (`models/coreml/<its name>`), on whichever units
+    /// Core ML picks: the Neural Engine for one in 16 bits.
+    pub(crate) fn of(source: &Path) -> Result<Self, String> {
+        let name = format!("coreml/{}", source.file_stem().and_then(|s| s.to_str()).ok_or("not a model")?);
+        Self::open(source, &name, MLComputeUnits::All)
+    }
+
     /// `name`'s programs with the weights of `source` (see [`programs`]); the first time takes a while.
     pub(crate) fn open(source: &Path, name: &str, units: MLComputeUnits) -> Result<Self, String> {
         let dir = source.with_file_name(name.replace('/', "-"));
@@ -307,16 +328,20 @@ mod tests {
         fs::write(dir.join("onnx"), (0..12).collect::<Vec<u8>>()).unwrap();
         let onnx = fs::File::open(dir.join("onnx")).unwrap();
         // Two rows of three, transposed, then a literal.
-        let transposed = Blob { at: 64, src: 0, dims: vec![(3, 2), (2, 6)], hex: None, kind: 1 };
+        let transposed = Blob { at: 64, src: 0, dims: vec![(3, 2), (2, 6)], hex: None, kind: 1, narrow: false };
         assert_eq!(transposed.data(&onnx).unwrap(), [0, 1, 6, 7, 2, 3, 8, 9, 4, 5, 10, 11]);
-        let literal = Blob { at: 192, src: 0, dims: vec![], hex: Some("0aff".into()), kind: 2 };
+        let literal = Blob { at: 192, src: 0, dims: vec![], hex: Some("0aff".into()), kind: 2, narrow: false };
         assert_eq!(literal.data(&onnx).unwrap(), [10, 255]);
         let out = fs::File::options().read(true).write(true).create(true).truncate(true).open(dir.join("w")).unwrap();
         weights(&Recipe { size: 320, blobs: vec![transposed, literal] }, &onnx, &out).unwrap();
         let w = fs::read(dir.join("w")).unwrap();
         assert_eq!((w[0], w[4], w[64], w[68], w[72], w[80]), (2, 2, 0xef, 1, 12, 128));
         assert_eq!((w[128..131].to_vec(), w[196], w[256..258].to_vec()), (vec![0, 1, 6], 2, vec![10, 255]));
-        assert!(Blob { at: 0, src: 10, dims: vec![(2, 2)], hex: None, kind: 1 }.data(&onnx).is_none());
+        let one = 1f32.to_le_bytes().iter().chain(&(-2f32).to_le_bytes()).copied().collect::<Vec<u8>>();
+        fs::write(dir.join("f32"), &one).unwrap();
+        let narrowed = Blob { at: 0, src: 0, dims: vec![(4, 2)], hex: None, kind: 1, narrow: true };
+        assert_eq!(narrowed.data(&fs::File::open(dir.join("f32")).unwrap()).unwrap(), [0x00, 0x3c, 0x00, 0xc0]);
+        assert!(Blob { at: 0, src: 10, dims: vec![(2, 2)], hex: None, kind: 1, narrow: false }.data(&onnx).is_none());
         fs::remove_dir_all(dir).unwrap();
     }
 }

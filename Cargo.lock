@@ -2747,6 +2747,7 @@ version = "0.1.0"
 dependencies = [
  "block2",
  "bytemuck",
+ "half",
  "image 0.25.10",
  "jpegxl-rs",
  "jpegxl-sys",

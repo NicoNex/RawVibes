@@ -3,12 +3,12 @@
 
 Writes 0.mil and 0.bin (a compiled model less its weights) and 0.json: where in the file the app downloads anyway each
 weight is (byte offset, then [count, byte stride] an axis, 16 bits at a time), as tools/convert_sam3_coreml.py does for
-SAM 3's encoder (core/src/coreml.rs: raise its VERSION after a change). The weights stay 32-bit, as in the file: the
-program runs on the GPU.
+SAM 3's encoder (core/src/coreml.rs: raise its VERSION after a change). The weights stay 32-bit, as in the file, and
+the program runs on the GPU; with --half they are made 16-bit as the app assembles them, and it runs on the Neural Engine.
 
-Usage: convert_coreml.py <graph.onnx> <weights file> <out dir>   (models/coreml/<the weights file's name less its extension>)
-  models/deblur/nafnet.onnx  <models>/nafnet.safetensors   models/coreml/nafnet
-  models/deblur/lakdnet.onnx <models>/lakdnet.pth          models/coreml/lakdnet
+Usage: convert_coreml.py <graph.onnx> <weights file> <out dir> [--half]   (models/coreml/<the weights file's name less its extension>)
+  models/deblur/nafnet.onnx  <models>/nafnet.safetensors   models/coreml/nafnet  --half
+  models/deblur/lakdnet.onnx <models>/lakdnet.pth          models/coreml/lakdnet --half
   <models>/sam3-decoder.onnx <models>/sam3-decoder.onnx    models/coreml/sam3-decoder
 <models> is where the app downloads them (~/.local/share/rawvibes/models).
 Needs: macOS, Python 3.11, coremltools 9, torch 2.7, onnx2torch, onnxsim, onnx, numpy.
@@ -53,6 +53,8 @@ def _(node, graph):
 # What may be folded into a constant: what is larger is computed, its weights read from the file.
 SMALL = "64KB"
 graph, source, out = Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3])
+assert sys.argv[4:] in ([], ["--half"]), __doc__
+half = sys.argv[4:] == ["--half"]
 file = source.read_bytes()
 model = onnx.load(graph, load_external_data=False)
 external = any(t.external_data for t in model.graph.initializer)
@@ -178,20 +180,41 @@ for n in original.node:
         found[t.raw_data] = file.index(t.raw_data), tuple(t.dims)
 
 
-def where(blob):
-    """dims (count, byte stride) from its offset in the file, or None."""
+def where(blob, kind):
+    """dims (count, byte stride) from its offset in the file, and whether it is narrowed to 16 bits; or None."""
+    if kind == 1:
+        return narrowed(blob)
     if blob in found:
-        return found[blob][0], [(len(blob) // 2, 2)]
+        return found[blob][0], [(len(blob) // 2, 2)], False
     # A part of one (attention's queries, keys and values are in one matrix).
     if len(blob) >= 4096 and (at := file.find(blob)) >= 0:
-        return at, [(len(blob) // 2, 2)]
+        return at, [(len(blob) // 2, 2)], False
     # A matrix the converter transposed.
     for data, (at, dims) in found.items():
         if len(data) == len(blob) and len(dims) == 2:
             a = np.frombuffer(data, "<f4").reshape(dims)
             if a.T.tobytes() == blob:
                 r, c = dims
-                return at, [(c, 4), (r, 4 * c), (2, 2)]
+                return at, [(c, 4), (r, 4 * c), (2, 2)], False
+    return None
+
+
+# The same, rounded to 16 bits.
+halves = {np.frombuffer(d, "<f4").astype("<f2").tobytes(): (at, dims) for d, (at, dims) in found.items()}
+
+
+def narrowed(blob):
+    """A 16-bit weight as where() places it: the 32-bit one of the file it rounds."""
+    if blob in halves:
+        return halves[blob][0], [(len(blob), 2)], True
+    if len(blob) >= 4096:
+        for data, (at, _) in halves.items():
+            if (k := data.find(blob)) >= 0 and k % 2 == 0:
+                return at + 2 * k, [(len(blob), 2)], True
+    for data, (at, dims) in halves.items():
+        if len(data) == len(blob) and len(dims) == 2 and np.frombuffer(data, "<f2").reshape(dims).T.tobytes() == blob:
+            r, c = dims
+            return at, [(c, 4), (r, 4 * c), (2, 2)], True
     return None
 
 
@@ -207,10 +230,11 @@ if "zero" in dict(inputs):
     pipeline.remove_passes(["common::const_elimination"])
 mlmodel = ct.convert(
     traced,
-    inputs=[ct.TensorType(name=n, shape=s) for n, s in inputs],
-    outputs=[ct.TensorType(name=n) for n in outputs],
+    # 32-bit in and out, whatever it computes in: the app hands over and reads 32-bit floats.
+    inputs=[ct.TensorType(name=n, shape=s, dtype=np.float32) for n, s in inputs],
+    outputs=[ct.TensorType(name=n, dtype=np.float32) for n in outputs],
     convert_to="mlprogram",
-    compute_precision=ct.precision.FLOAT32,
+    compute_precision=ct.precision.FLOAT16 if half else ct.precision.FLOAT32,
     minimum_deployment_target=ct.target.iOS18,
     pass_pipeline=pipeline,
     skip_model_load=True,
@@ -228,9 +252,9 @@ for at in sorted({int(o) for o in re.findall(r"offset = (?:tensor<uint64, \[\]>|
     kind, size, data = struct.unpack("<IQQ", weights[at + 4 : at + 24])
     assert data == at + 64
     blob = weights[data : data + size]
-    w = where(blob)
+    w = where(blob, kind)
     if w:
-        blobs.append({"at": at, "src": w[0], "dims": w[1], "kind": kind})
+        blobs.append({"at": at, "src": w[0], "dims": w[1], "kind": kind} | ({"narrow": True} if w[2] else {}))
     else:
         missing += size
         blobs.append({"at": at, "hex": blob.hex(), "kind": kind})

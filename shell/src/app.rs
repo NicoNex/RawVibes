@@ -2190,10 +2190,12 @@ impl App {
             }
             Msg::RemoveModel(i) => {
                 let Some(&model) = Model::ALL.get(i) else { return };
-                // Not while it is being downloaded: its download would end in nothing.
-                let fetching = matches!(self.ai_masks, Some(gpu::AiMasks::Downloading(m, _)) if m == model)
-                    || matches!(self.deblur, gpu::Deblur::Downloading(m, _) if m == model);
-                if fetching {
+                // Not while it is being downloaded, or may be at work: the one would end in nothing, the other fail.
+                let busy = matches!(self.ai_masks, Some(gpu::AiMasks::Downloading(m, _)) if m == model)
+                    || matches!(self.deblur, gpu::Deblur::Downloading(m, _) if m == model)
+                    || model.deblurs() && matches!(self.deblur, gpu::Deblur::Running(_))
+                    || !model.deblurs() && matches!(self.ai_masks, Some(gpu::AiMasks::Looking(_)));
+                if busy {
                     return;
                 }
                 if let Err(e) = model.remove() {

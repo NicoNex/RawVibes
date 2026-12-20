@@ -6,13 +6,12 @@ struct EditorView: View {
     @Environment(Engine.self) private var engine
     @State private var inspector = true
     @Environment(\.accessibilityReduceMotion) private var still
-    @Environment(\.colorScheme) private var scheme
     @AppStorage("showStrip") private var showStrip = true
     @FocusState private var canvasFocus: Bool
 
     private var s: Doc { engine.s }
     /// The floating tools' width, and their distance from the window's edges.
-    private static let panel: CGFloat = 380, gap: CGFloat = 10
+    private static let panel: CGFloat = 380, gap: CGFloat = 10, corner: CGFloat = 22
 
     var body: some View {
         NavigationStack {
@@ -42,13 +41,14 @@ struct EditorView: View {
                     Inspector()
                         .frame(width: Self.panel)
                         .frame(maxHeight: .infinity)
-                        // The tools scroll inside the glass, which bends the photo running on under it at its edges.
-                        .clipShape(.rect(cornerRadius: 22))
-                        // All of it takes the pointer: glass does not, and the photo's gestures lie under it.
-                        .contentShape(.rect(cornerRadius: 22))
-                        // A light wash of the scheme's base: plain glass over a bright photo left the text grey on grey, a heavy
-                        // one made the panel a black slab. The sections' own fills carry the rest.
-                        .glassEffect(.regular.tint(scheme == .dark ? .black.opacity(0.15) : .white.opacity(0.2)), in: .rect(cornerRadius: 22))
+                        // A material, not glass: glass mirrored the photo into the panel even where none lay under it, and
+                        // turned the text by what lay behind.
+                        .background(.regularMaterial)
+                        .clipShape(.rect(cornerRadius: Self.corner))
+                        // All of it takes the pointer: the photo's gestures lie under it.
+                        .contentShape(.rect(cornerRadius: Self.corner))
+                        .overlay { RoundedRectangle(cornerRadius: Self.corner).strokeBorder(.white.opacity(0.08)) }
+                        .shadow(color: .black.opacity(0.25), radius: 18, y: 6)
                         .padding(Self.gap)
                         .transition(still ? .identity : .move(edge: .trailing))
                 }

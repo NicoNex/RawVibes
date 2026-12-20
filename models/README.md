@@ -58,5 +58,6 @@ iPadOS has no ONNX Runtime: Core ML runs the networks there, as programs less th
 `tools/convert_coreml.py` writes from the ONNX graphs, each weight a byte range of the file the app downloads
 anyway (as `sam3/coreml/`), in `coreml/` by that file's name: `sam3-decoder` (SAM 3's decoder, under the SAM License),
 `nafnet` and `lakdnet` (under their networks' licences). The app puts each together with its weights the first
-time, next to the download. The subject and the background come from Apple's Vision instead of BiRefNet, which is too
+time, next to the download. `nafnet` and `lakdnet` take their weights in 16 bits, for the Neural Engine, and deblur
+so on a Mac with Apple silicon too: four to five times as fast as the ONNX Runtime. The subject and the background come from Apple's Vision instead of BiRefNet, which is too
 large for an iPad: nothing to download for them.

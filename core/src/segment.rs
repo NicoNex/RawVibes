@@ -420,8 +420,7 @@ pub(crate) struct Net(crate::coreml::Programs);
 #[cfg(target_os = "ios")]
 impl Net {
     pub(crate) fn load(path: PathBuf, _gpu: bool) -> Result<Self, String> {
-        let name = format!("coreml/{}", path.file_stem().and_then(|s| s.to_str()).ok_or("not a model")?);
-        Ok(Self(crate::coreml::Programs::open(&path, &name, objc2_core_ml::MLComputeUnits::All)?))
+        Ok(Self(crate::coreml::Programs::of(&path)?))
     }
 
     pub(crate) fn run(&mut self, inputs: &[(&str, &Value)], outputs: &[&str]) -> Result<Vec<Value>, String> {

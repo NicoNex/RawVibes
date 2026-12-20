@@ -1121,7 +1121,13 @@ impl App {
             msg,
             Msg::Library(
                 LibraryMsg::Thumb(..) | LibraryMsg::Seen(..) | LibraryMsg::Act(rawvibes_core::library::Act::Hover(_))
-            ) | Msg::Gpu(Done::Graded { .. } | Done::Thumb { .. } | Done::RollFrame { .. } | Done::Lab { .. } | Done::Base { .. })
+            ) | Msg::Gpu(
+                Done::Graded { .. }
+                    | Done::Thumb { .. }
+                    | Done::RollFrame { .. }
+                    | Done::Lab { .. }
+                    | Done::Base { .. }
+            )
         );
         self.dirty |= !frame_only && !matches!(msg, Msg::MaskPointer(MaskPointer::Hover { .. }));
         self.resync |= matches!(

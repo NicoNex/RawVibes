@@ -101,12 +101,16 @@ impl Zoom {
         let extra = beyond.min(room).floor().max(0.0);
         let w = out[0] + extra as u32;
         let region = Region {
-            center: crop.point([(z.center[0] - 0.5) * crop.size[0] + extra * self.scale / 2.0, (z.center[1] - 0.5) * crop.size[1]]),
+            center: crop.point([
+                (z.center[0] - 0.5) * crop.size[0] + extra * self.scale / 2.0,
+                (z.center[1] - 0.5) * crop.size[1],
+            ]),
             size: [w as f32 * self.scale, out[1] as f32 * self.scale],
             angle: crop.angle,
         };
         let [left, top] = [0, 1].map(|i| z.center[i] - out[i] as f32 * self.scale / crop.size[i] / 2.0);
-        let span = [left, top, left + w as f32 * self.scale / crop.size[0], top + out[1] as f32 * self.scale / crop.size[1]];
+        let span =
+            [left, top, left + w as f32 * self.scale / crop.size[0], top + out[1] as f32 * self.scale / crop.size[1]];
         (region, w, out[1], span)
     }
 

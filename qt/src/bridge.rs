@@ -62,10 +62,10 @@ pub mod qobject {
     impl cxx_qt::Initialize for Backend {}
 }
 
-use rawvibes_shell::{App, Host, Msg};
 use core::pin::Pin;
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::QString;
+use rawvibes_shell::{App, Host, Msg};
 
 pub use qobject::{rv_drop, rv_install_images, rv_set_image, rv_shrink};
 

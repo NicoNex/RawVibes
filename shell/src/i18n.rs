@@ -134,7 +134,7 @@ mod tests {
         }
         let mut b = Vec::new();
         for w in [0x9504_12de, 0, n as u32, orig as u32, trans as u32, 0, 0] {
-            b.extend((w as u32).to_le_bytes());
+            b.extend(w.to_le_bytes());
         }
         b.extend(tables.0);
         b.extend(tables.1);

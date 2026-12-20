@@ -5,8 +5,8 @@ use std::mem::{Discriminant, discriminant};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-use crate::app::Msg;
 use crate::Tx;
+use crate::app::Msg;
 
 struct Due(Instant, u64, Msg);
 

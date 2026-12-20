@@ -1418,7 +1418,8 @@ impl App {
         let (r, w, h, span) = z.view_past(&crop, self.canvas, self.past_room);
         // Past 100% the canvas upsamples a 1:1 develop, so detail radii keep their full-resolution meaning.
         let k = (r.size[0] / w as f32).min(r.size[1] / h as f32).min(1.0);
-        let (w, h) = self.draft_size((((w as f32 * k).round() as u32).max(1), ((h as f32 * k).round() as u32).max(1)), true);
+        let (w, h) =
+            self.draft_size((((w as f32 * k).round() as u32).max(1), ((h as f32 * k).round() as u32).max(1)), true);
         self.view_gen += 1;
         let (s, generation, profile) = (self.tx.clone(), self.view_gen, self.profile);
         if d.is_raw() {

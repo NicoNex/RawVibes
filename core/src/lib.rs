@@ -50,5 +50,8 @@ pub fn set_share_dir(dir: PathBuf) {
 
 /// The installed data: as set, else `<prefix>/share` beside `<prefix>/bin`.
 pub fn share_dir() -> Option<PathBuf> {
-    SHARE.get().cloned().or_else(|| std::env::current_exe().ok().and_then(|exe| Some(exe.parent()?.parent()?.join("share"))))
+    SHARE
+        .get()
+        .cloned()
+        .or_else(|| std::env::current_exe().ok().and_then(|exe| Some(exe.parent()?.parent()?.join("share"))))
 }

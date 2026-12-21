@@ -7,7 +7,7 @@
 typedef struct {
     void *ctx;
     void (*wake)(void *ctx);
-    // kind: state, constants, gallery, libraryPhotos, library, roll, frames, live, or written (a path, as a JSON string).
+    // kind: state, constants, gallery, libraryPhotos, library, roll, or written (a path, as a JSON string).
     void (*publish)(void *ctx, const char *kind, const char *json);
     void (*image)(void *ctx, const char *key, const uint8_t *pixels, size_t len, uint32_t width, uint32_t height, bool half);
     void (*drop_image)(void *ctx, const char *key);

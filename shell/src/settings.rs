@@ -43,13 +43,34 @@ pub const BACKGROUND: &str = "background";
 pub fn value(key: &str) -> Option<String> {
     let vibinglut = config_dir().join("vibinglut").join(key);
     let text = std::fs::read_to_string(file(key)).or_else(|_| std::fs::read_to_string(vibinglut)).ok()?;
-    Some(text.trim().to_owned())
+    let text = text.trim();
+    #[cfg(target_os = "ios")]
+    return Some(text.lines().map(here).collect::<Vec<_>>().join("\n"));
+    #[cfg(not(target_os = "ios"))]
+    Some(text.to_owned())
+}
+
+/// A stored `path` as it is now. iPadOS moves the app's container at an update: the paths in it follow. Another app's
+/// folder, reached where it is, exists and stays.
+#[cfg(target_os = "ios")]
+pub fn here(path: &str) -> String {
+    match dirs::home_dir() {
+        Some(home) if !Path::new(path).exists() => rebase(path, &home.to_string_lossy()),
+        _ => path.to_owned(),
+    }
+}
+
+/// `path` in an app's container (`…/Data/Application/<UUID>/…`) as it is in the one at `home`; any other unchanged.
+#[cfg(any(target_os = "ios", test))]
+fn rebase(path: &str, home: &str) -> String {
+    let inside = path.split_once("/Data/Application/").and_then(|(_, rest)| rest.split_once('/'));
+    inside.map_or_else(|| path.to_owned(), |(_, rest)| format!("{home}/{rest}"))
 }
 
 pub fn set_value(key: &str, value: &str) -> std::io::Result<()> {
     let f = file(key);
     std::fs::create_dir_all(f.parent().expect("config file has a parent"))?;
-    std::fs::write(f, value)
+    rawvibes_core::write_whole(&f, value.as_bytes(), false).map_err(std::io::Error::other)
 }
 
 pub fn folder(key: &str) -> Option<PathBuf> {
@@ -96,4 +117,19 @@ pub fn flag(key: &str, default: bool) -> bool {
 
 pub fn set_flag(key: &str, on: bool) -> std::io::Result<()> {
     set_value(key, if on { "1" } else { "0" })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::rebase;
+
+    #[test]
+    fn container_paths_follow_the_app() {
+        let home = "/var/mobile/Containers/Data/Application/NEW";
+        let old = "/private/var/mobile/Containers/Data/Application/OLD/Documents/LUTs";
+        assert_eq!(rebase(old, home), format!("{home}/Documents/LUTs"));
+        for other in ["/private/var/mobile/Containers/Shared/AppGroup/X/a.RW2", "auto", ""] {
+            assert_eq!(rebase(other, home), other);
+        }
+    }
 }

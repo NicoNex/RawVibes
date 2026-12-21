@@ -14,7 +14,7 @@ pub struct RvCallbacks {
     pub ctx: *mut c_void,
     /// Any thread: messages wait; call `rv_pump` on the UI thread soon.
     pub wake: extern "C" fn(*mut c_void),
-    /// What changed: `kind` is state, constants, gallery, libraryPhotos, library, roll, frames, live, or written
+    /// What changed: `kind` is state, constants, gallery, libraryPhotos, library, roll, or written
     /// (the path of a file an export wrote, as a JSON string); `json` its document.
     pub publish: extern "C" fn(*mut c_void, *const c_char, *const c_char),
     /// A frame to keep under `key`: RGBA8, or RGBA16F when `half`; the pixels are copied before returning.
@@ -93,6 +93,10 @@ fn with_app<R>(f: impl FnOnce(&mut App) -> R) -> Option<R> {
 
 fn publish(cb: &RvCallbacks, mut p: Published) {
     for (kind, doc) in p.documents() {
+        // The frames came through `image`: their generations are for QML's URLs.
+        if matches!(kind, "frames" | "live") {
+            continue;
+        }
         (cb.publish)(cb.ctx, c(kind).as_ptr(), c(&doc).as_ptr());
     }
     for (t, action, id) in p.toasts {

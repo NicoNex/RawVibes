@@ -29,7 +29,7 @@ QtObject {
     readonly property var f: JSON.parse(Backend.frames || "{}")
     // The frames each render replaces (photo, hdr, scopes, lab): apart, so thumbnails do not rebind per frame.
     readonly property var lf: JSON.parse(Backend.live || "{}")
-    readonly property var liveKeys: ["photo", "hdr", "hist", "wave", "vec", "lab"]
+    readonly property var liveKeys: ["photo", "base", "hdr", "hist", "wave", "vec", "lab"]
     // The generation of frame `key`, 0 until there is one.
     function gen(key) {
         return (liveKeys.indexOf(key) >= 0 ? lf : f)[key] || 0

@@ -49,18 +49,17 @@ struct Inspector: View {
                     .scrollDismissesKeyboard(.interactively)
                     // No animation on a tab change: the pages swap at once.
                     .transaction(value: tab) { $0.animation = nil }
-                    // The tools pass under the tabs (and the pinned scopes). An empty bar their height has the system back
-                    // them all with one hard edge effect; they lie over it, as on the Mac a bar's own controls took no clicks.
-                    .safeAreaBar(edge: .top, spacing: 0) {
-                        Color.black.opacity(0.001).frame(height: headerHeight)
-                    }
-                    .scrollEdgeEffectStyle(.hard, for: .top)
+                    // The tools start under the tabs (and the pinned scopes), and pass under them.
+                    .safeAreaInset(edge: .top, spacing: 0) { Color.clear.frame(height: headerHeight) }
                     // Beside the scroll, not its overlay: an overlay went with the scroll's id, and the tabs, remade on
                     // every change, lost their drop's slide.
                     VStack(spacing: 0) {
                         bar
                         if header { Scopes(pinned: $pinned).padding(.horizontal, 14) }
                     }
+                    // Frosted, so the tools under it blur away: the system's edge effect, behind an empty bar, was not
+                    // drawn on iPadOS and left them sharp under the tabs.
+                    .background(.thickMaterial)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { headerHeight = $0 }
                 }
             }

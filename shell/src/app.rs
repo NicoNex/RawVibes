@@ -325,6 +325,8 @@ pub enum Msg {
     MatchAmount(f64),
     Overlay(bool),
     SkinLine(bool),
+    /// Greys out what the skin protection does not take for skin.
+    SkinShow(bool),
     PresetsRefresh,
     PresetSave,
     PresetSaveAs(String),
@@ -511,6 +513,7 @@ pub struct UiState {
     pub photo_span: Option<[f32; 4]>,
     pub picker: bool,
     pub skin: bool,
+    pub skin_show: bool,
     pub grid: bool,
     pub roll_filter: u32,
     /// "empty", "busy" or "set".
@@ -1160,6 +1163,7 @@ impl App {
                 | Msg::Compare(_)
                 | Msg::Overlay(_)
                 | Msg::SkinLine(_)
+                | Msg::SkinShow(_)
                 | Msg::Browse(_)
                 | Msg::Background(_)
                 | Msg::HdrPreview(_)
@@ -1685,6 +1689,10 @@ impl App {
                 self.render();
             }
             Msg::SkinLine(on) => self.ui.skin = on,
+            Msg::SkinShow(on) => {
+                self.ui.skin_show = on;
+                self.render();
+            }
             Msg::PresetsRefresh => {
                 self.ui.presets = self.presets().into_iter().map(|(p, path)| (p.name, path)).collect();
             }
@@ -2164,9 +2172,13 @@ impl App {
             Msg::Tab(tab) => {
                 let was_lab = self.in_lab();
                 let was_masks = self.in_masks();
+                // Its switch stays behind.
+                let shown = self.ui.tab != tab && std::mem::take(&mut self.ui.skin_show);
                 self.ui.tab = tab;
                 if self.in_masks() != was_masks {
                     self.editor.leave();
+                }
+                if shown || self.in_masks() != was_masks {
                     self.render();
                 }
                 if self.in_lab() != was_lab {

@@ -10,7 +10,7 @@ use wgpu::util::DeviceExt;
 use crate::deblur;
 use crate::develop::Develop;
 use crate::export::{self, Exported, PhotoFormat};
-use crate::grade::{CURVE_RES, CURVES, Grade, Params};
+use crate::grade::{CURVE_RES, CURVES, Grade, Params, Stage};
 use crate::lab::{self, Blend, Layer, Source, Stack};
 use crate::lut::{Format, Lut3d};
 use crate::masks::{
@@ -33,6 +33,7 @@ pub struct Gpu {
     masked: std::cell::OnceCell<Renders>,
     apply: wgpu::ComputePipeline,
     bake: wgpu::ComputePipeline,
+    bake_skin: wgpu::ComputePipeline,
     /// Persistent uniforms, rewritten per frame with `queue.write_buffer`.
     params: wgpu::Buffer,
     curves: wgpu::Buffer,
@@ -206,7 +207,7 @@ impl Gpu {
         .map_err(|e| e.to_string())?;
         let pipeline = shader(&device, "grade.wgsl", &without_masks(GRADE));
         let renders = Renders::new(&pipeline);
-        let [apply, bake] = ["apply_lut", "bake"].map(&pipeline);
+        let [apply, bake, bake_skin] = ["apply_lut", "bake", "bake_skin"].map(&pipeline);
         drop(pipeline); // it borrows `device`, which moves into Self below
         let uniform = |size: usize| {
             device.create_buffer(&wgpu::BufferDescriptor {
@@ -221,6 +222,7 @@ impl Gpu {
             masked: Default::default(),
             apply,
             bake,
+            bake_skin,
             params: uniform(std::mem::size_of::<Params>()),
             curves: uniform(CURVES * CURVE_RES * 4),
             no_lut: uniform(16),
@@ -596,9 +598,9 @@ impl Gpu {
         self.run_all(pipeline, &bind, photo.width * photo.height, outputs)
     }
 
-    /// Photo seen through an external LUT (tetrahedral), as RGBA8.
-    pub fn apply_lut(&self, photo: &GpuPhoto, lut: &GpuLut, split: f32) -> Vec<u8> {
-        self.write_params(Params::default(), photo.width, photo.height, lut.size, split);
+    /// Photo seen through an external LUT (tetrahedral), as RGBA8, its skin protected as `params` ask.
+    pub fn apply_lut(&self, photo: &GpuPhoto, params: Params, lut: &GpuLut, split: f32) -> Vec<u8> {
+        self.write_params(params, photo.width, photo.height, lut.size, split);
         let bind = self.bind(&self.apply, &[(0, &self.params), (2, &photo.src), (3, &photo.out), (5, &lut.buf)]);
         self.run(&self.apply, &bind, photo.width * photo.height, &photo.out, &photo.staging)
     }
@@ -610,23 +612,40 @@ impl Gpu {
         self.queue.write_buffer(&self.curves, 0, bytemuck::cast_slice(&grade.curve_samples()));
         let (out, staging) = self.output(n as u64 * 16);
         let bind = self.bind(&self.bake, &[(0, &self.params), (1, &self.curves), (4, &out)]);
-        let bytes = self.run(&self.bake, &bind, n, &out, &staging);
-        let data = bytemuck::cast_slice::<u8, [f32; 4]>(&bytes).iter().map(|&[r, g, b, _]| [r, g, b]).collect();
+        let data = lattice(&self.run(&self.bake, &bind, n, &out, &staging));
         Lut3d { title, size, data, format: Default::default() }
     }
+
+    /// `looked`, a grade and the looks after it, with the skin protected as `params` ask.
+    fn bake_skin(&self, params: Params, looked: Lut3d) -> Lut3d {
+        if params.skin == 0.0 && params.skin_even == 0.0 {
+            return looked;
+        }
+        let n = looked.data.len() as u32;
+        self.write_params(params, 0, 0, looked.size as u32, 0.0);
+        let (out, staging) = self.output(n as u64 * 16);
+        let lut = self.upload_lut(&looked);
+        let bind = self.bind(&self.bake_skin, &[(0, &self.params), (4, &out), (5, &lut.buf)]);
+        Lut3d { data: lattice(&self.run(&self.bake_skin, &bind, n, &out, &staging)), ..looked }
+    }
+}
+
+/// A baked lattice as read back.
+fn lattice(bytes: &[u8]) -> Vec<[f32; 3]> {
+    bytemuck::cast_slice::<u8, [f32; 4]>(bytes).iter().map(|&[r, g, b, _]| [r, g, b]).collect()
 }
 
 impl Gpu {
     /// The grade followed by `look` (as on the Grade page) on an N³ lattice.
     pub fn bake_with_look(&self, grade: Grade, look: Stack, size: usize, title: String) -> Lut3d {
-        let baked = self.bake(&grade, size, title.clone());
         if look.layers.is_empty() {
-            return baked;
+            return self.bake(&grade, size, title);
         }
-        // Grade baked on the export lattice itself, so its nodes are exact.
-        let baked = Arc::new(baked);
+        let params = grade.params;
         let base = ThumbBase { grade, looks: look, input: Profile::Standard };
-        Lut3d { title, ..base.compose(size, &|_| baked.clone()) }
+        // Grade baked on the export lattice itself, so its nodes are exact.
+        let looked = base.compose(size, &|g| Arc::new(self.bake(g, size, String::new())));
+        self.bake_skin(params, Lut3d { title, ..looked })
     }
 }
 
@@ -644,9 +663,13 @@ pub struct ThumbBase {
 }
 
 impl ThumbBase {
-    /// grade → looks → back to `input`, on an N³ lattice.
+    /// grade → looks → back to `input`, on an N³ lattice. The skin is left to protect: from the looks too, so after them.
     fn compose(&self, size: usize, bake: &dyn Fn(&Grade) -> Arc<Lut3d>) -> Lut3d {
-        let grade = Layer { source: Source::Grade(Box::new(self.grade.clone())), intensity: 1.0, input: self.input };
+        let mut grade = self.grade.clone();
+        grade.bypass(Stage::Skin);
+        // Nor the hues it looks for, so that moving them bakes nothing again.
+        (grade.params.skin_hue, grade.params.skin_range) = (0.0, 0.0);
+        let grade = Layer { source: Source::Grade(Box::new(grade)), intensity: 1.0, input: self.input };
         let back = Layer { source: Source::Convert(self.input), intensity: 1.0, input: self.input };
         let looks = match self.looks.blend {
             // Mixed looks all take the grade's output: pre-mix them into one step.
@@ -1108,8 +1131,8 @@ struct Worker {
     thumb_src: Option<Arc<Photo>>,
     /// Composite of the Grade page's look LUTs.
     look: Option<GpuLut>,
-    /// What thumbnails are rendered on (grade + looks), composed at 33³.
-    base: Option<Lut3d>,
+    /// What thumbnails are rendered on (grade + looks), composed at 33³, and the skin to protect after them.
+    base: Option<(Lut3d, Params)>,
     /// Thumbnail pass in progress: generation, LUT files, next index.
     // ponytail: each pass re-reads the files (no lattice cache, keeps memory flat
     // for big libraries); cache by path + mtime if passes get slow.
@@ -1221,11 +1244,11 @@ impl Worker {
         let (generation, i) = (*generation, *index);
         *index += 1;
         if let Some(Ok(lut)) = paths.get(i).map(|p| Lut3d::load(p)) {
-            let lut = match &self.base {
-                Some(base) => after(base, &lut),
-                None => lut,
+            let (lut, params) = match &self.base {
+                Some((base, params)) => (after(base, &lut), *params),
+                None => (lut, Params::default()),
             };
-            let rgba = gpu.apply_lut(th, &gpu.upload_lut(&lut), 0.0);
+            let rgba = gpu.apply_lut(th, params, &gpu.upload_lut(&lut), 0.0);
             notify(Done::Thumb { generation, index: i, width: th.width, height: th.height, rgba });
         }
         if i + 1 >= paths.len() {
@@ -2036,7 +2059,7 @@ impl Worker {
             Job::SetThumbBase(base) => {
                 self.base = base.map(|b| {
                     let bake = |g: &Grade| self.bake_cached(gpu, g);
-                    b.compose(PREVIEW_LOOK, &bake)
+                    (b.compose(PREVIEW_LOOK, &bake), b.grade.params)
                 });
             }
             Job::Render(grade, split) => {
@@ -2050,7 +2073,8 @@ impl Worker {
                 } else {
                     (gpu.render(ph, &grade, self.look.as_ref(), split), None)
                 };
-                let scopes = (grade.params.mask_show == 0).then(|| Scopes::compute(&rgba, ph.width, ph.height, split));
+                let scopes = (grade.params.mask_show == 0 && grade.params.overlay != 2)
+                    .then(|| Scopes::compute(&rgba, ph.width, ph.height, split));
                 // The span is the view's while one is shown, else the whole crop.
                 let span = if self.view.is_some() { self.view_span } else { crate::view::WHOLE };
                 notify(Done::Graded { width: ph.width, height: ph.height, rgba, hdr, scopes, span });
@@ -2107,7 +2131,7 @@ impl Worker {
                 let Some(ph) = self.shown() else { return };
                 // ponytail: preview lattice; exports compose at EXPORT_LOOK.
                 let lut = lab::compose(&stack, PREVIEW_LOOK, &|g| self.bake_cached(gpu, g));
-                let rgba = gpu.apply_lut(ph, &gpu.upload_lut(&lut), split);
+                let rgba = gpu.apply_lut(ph, Params::default(), &gpu.upload_lut(&lut), split);
                 notify(Done::Lab { width: ph.width, height: ph.height, rgba });
             }
             Job::ExportLab { stack, size, format, title, path } => {
@@ -2808,7 +2832,7 @@ mod tests {
         };
         let gp = gpu.upload(&photo);
         let direct = gpu.render(&gp, &grade, None, 0.0);
-        let via_lut = gpu.apply_lut(&gp, &gpu.upload_lut(&gpu.bake(&grade, 65, "t".into())), 0.0);
+        let via_lut = gpu.apply_lut(&gp, Params::default(), &gpu.upload_lut(&gpu.bake(&grade, 65, "t".into())), 0.0);
         let diff: Vec<u8> = direct.iter().zip(&via_lut).map(|(a, b)| a.abs_diff(*b)).collect();
         let worst = *diff.iter().max().unwrap();
         let mean = diff.iter().map(|&d| d as f32).sum::<f32>() / diff.len() as f32;
@@ -2918,7 +2942,7 @@ mod tests {
             assert!(worst <= Some(1), "{name}: {worst:?}");
         };
         // Every float a mask adds, by its place in Params: not the black & white mixer (61–65), the
-        // match (68–74), nor what comes after the hue.
+        // match (68–74), nor what comes after the hue (the skin's have a test of their own).
         for i in (0..61).chain([66, 67, 75, 76]) {
             // The wheels' fourth value is unused.
             if (12..28).contains(&i) && i % 4 == 3 {
@@ -3162,6 +3186,83 @@ mod tests {
         let mut g = Grade::default();
         g.params.overlay = 1;
         assert_eq!(&render(&g)[16..19], &[46, 107, 255], "crushed black not marked");
+    }
+
+    /// Skin of any tone keeps the photo's hue and saturation through a strong grade and a LUT, all else takes
+    /// them in full; the exported LUT and a mask do as the preview.
+    #[test]
+    fn skin_is_protected() {
+        use crate::masks::{Mask, Shape};
+        let Ok(gpu) = Gpu::new() else { return eprintln!("no GPU, skipped") };
+        // Tones of the Monk and Fitzpatrick scales and the ColorChecker, then what is not skin.
+        let skin = [
+            0xeadaba, 0xd7bd96, 0xa07e56, 0x825c43, 0x604134, 0xf4d0b1, 0xe7b48f, 0xd29f7c, 0xba7750, 0x735244,
+            0xc29682,
+        ];
+        let other = [0x627a9d, 0x576c43, 0x808080, 0xf5f5f5, 0xaf363c, 0xe7c71f, 0xbb5695, 0x0885a1, 0x101010];
+        let colour = |c: u32| [16, 8, 0].map(|s| (c >> s & 255) as f32 / 255.0);
+        let source: Vec<_> = skin.into_iter().chain(other).map(colour).collect();
+        let pixels = source.iter().map(|c| [c[0], c[1], c[2], 1.0]).collect();
+        let photo = gpu.upload(&Photo { width: source.len() as u32, height: 1, pixels });
+        let mut swapped = Lut3d::identity(33, Format::Cube);
+        swapped.data.iter_mut().for_each(|c| *c = [c[0] * 0.8 + 0.1, c[2] * 0.5 + c[1] * 0.5, c[2] * 0.7 + 0.2]);
+        let look = gpu.upload_lut(&swapped);
+        let mut grade = Grade::default();
+        (grade.params.saturation, grade.params.hue, grade.params.gain) = (30.0, 25.0, [-0.2, -0.1, 0.0, 0.0]);
+        let render = |g: &Grade| -> Vec<[f32; 3]> {
+            let px = gpu.render(&photo, g, Some(&look), 0.0);
+            px.as_chunks::<4>().0.iter().map(|p| [0, 1, 2].map(|k| p[k] as f32 / 255.0)).collect()
+        };
+        let plain = render(&grade);
+        grade.params.skin = 100.0;
+        let kept = render(&grade);
+        let polar = |c: [f32; 3]| {
+            let [l, a, b] = lab::to_oklab(c);
+            (b.atan2(a).to_degrees(), a.hypot(b) / l)
+        };
+        for i in 0..skin.len() {
+            let ((h0, s0), (h, s), (hp, _)) = (polar(source[i]), polar(kept[i]), polar(plain[i]));
+            // The palest and yellowest are at the edge of the hues: most of the way.
+            let allowed = if h0 > 77.0 { 0.6 * (hp - h0).abs() } else { 4.0 };
+            assert!((h - h0).abs() <= allowed, "{:06x}: hue {h0} → {h}, unprotected {hp}", skin[i]);
+            assert!(h0 > 77.0 || (s / s0 - 1.0).abs() < 0.12, "{:06x}: saturation {s0} → {s}", skin[i]);
+        }
+        assert_eq!(kept[skin.len()..], plain[skin.len()..], "not skin");
+
+        // A LUT holds it as finely as its lattice.
+        let layer = Layer { source: Source::Lut(Arc::new(swapped)), intensity: 1.0, input: Profile::Standard };
+        let stack = Stack { input: Profile::Standard, layers: vec![layer], blend: Blend::Chain };
+        let baked = gpu.bake_with_look(grade.clone(), stack, 65, String::new());
+        for (c, k) in source.iter().zip(&kept) {
+            let b = baked.sample(*c);
+            assert!((0..3).all(|i| (b[i] - k[i]).abs() < 0.02), "{c:?}: {k:?} previewed, {b:?} in the LUT");
+        }
+
+        // A mask adds to it, or takes it away.
+        let mask = |skin, even| {
+            let all = Shape::Luminance { low: 0.0, high: 100.0, feather: 100.0 };
+            Mask { adjust: Params { skin, skin_even: even, ..Default::default() }, ..Mask::new(all) }
+        };
+        assert_eq!(render(&Grade { masks: vec![mask(-100.0, 0.0)], ..grade.clone() }), plain);
+        grade.params.skin = 0.0;
+        assert_eq!(render(&Grade { masks: vec![mask(100.0, 0.0)], ..grade.clone() }), kept);
+        let evened = render(&Grade { masks: vec![mask(0.0, 100.0)], ..Default::default() });
+        grade = Grade::default();
+        grade.params.skin_even = 100.0;
+        assert_eq!(render(&grade), evened);
+
+        // Its colour, not the clipped grade's: what went out of range does not come back over it.
+        let mut hot = Grade::default();
+        (hot.params.skin, hot.params.gain) = (100.0, [0.6, 0.0, 30.0, 0.0]);
+        let shown = gpu.render(&photo, &hot, None, 0.0);
+        let light = skin.iter().position(|c| *c == 0xc29682).expect("listed");
+        let got = polar([0, 1, 2].map(|k| shown[4 * light + k] as f32 / 255.0));
+        assert!((got.0 - polar(source[light]).0).abs() < 4.0, "hue {} → {}", polar(source[light]).0, got.0);
+
+        // Black & white stays so.
+        (grade.params.skin, grade.params.mixer_mono) = (100.0, 1.0);
+        let grey = gpu.render(&photo, &grade, None, 0.0);
+        assert!(grey.as_chunks::<4>().0.iter().all(|p| p[0].abs_diff(p[1]) < 2 && p[1].abs_diff(p[2]) < 2));
     }
 
     /// A look made of an identity LUT leaves the exported grade unchanged;

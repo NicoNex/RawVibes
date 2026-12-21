@@ -207,6 +207,8 @@ enum Msg {
     /// Preview aids: clipping stripes on the image, skin tone line on the vectorscope.
     Overlay(bool),
     SkinLine(bool),
+    /// Greys out what the skin protection does not take for skin.
+    SkinShow(bool),
     PresetsRefresh,
     PresetSave,
     PresetSaveAs(String),
@@ -610,6 +612,7 @@ struct App {
     gallery_gen: u64,
     /// Clipping stripes on the Grade preview.
     overlay: bool,
+    skin_show: bool,
     /// Filmstrip photos and the one being edited.
     roll: Vec<RollItem>,
     active: Option<usize>,
@@ -773,7 +776,7 @@ impl App {
     fn render(&mut self) {
         self.sync_mask_canvas();
         let mut grade = self.graded();
-        grade.params.overlay = self.overlay as u32;
+        grade.params.overlay = if self.skin_show { 2 } else { self.overlay as u32 };
         if self.show_chart {
             grade.masks.clear(); // they are the photo's
         } else if self.masks_tab {
@@ -826,6 +829,8 @@ impl App {
         if let MaskMsg::Tab(on) = m {
             self.masks_tab = on;
             let sb = &self.ui.sidebar;
+            self.skin_show = false;
+            sb.skin_show.set_active(false);
             // The grading tools serve both tabs.
             sb.tools.unparent();
             if on {
@@ -1661,6 +1666,12 @@ impl App {
         let (p, curves) = self.look();
         SHOWING.set(true);
         let sb = &self.ui.sidebar;
+        // A mask takes from the photo's protection too; which hues are skin is the photo's.
+        for adj in &sb.skin_amounts {
+            adj.set_lower(if self.masks_tab { -100.0 } else { 0.0 });
+        }
+        sb.skin_photo.set_visible(!self.masks_tab);
+        sb.skin_mask.set_visible(self.masks_tab);
         for (s, field) in &sb.sliders {
             s.adj.set_value(*field(&mut p.clone()) as f64);
         }
@@ -2749,9 +2760,10 @@ scale.track-ch0 trough { background-image: linear-gradient(to right, #1b1b1b, #e
 scale.track-ch1 trough { background-image: linear-gradient(to right, #1b1b1b, #57c46a); }
 scale.track-ch2 trough { background-image: linear-gradient(to right, #1b1b1b, #5b8def); }
 scale.track-film-sat trough { background-image: linear-gradient(to right, #8a8580, #b34a3c, #5a1f2a); }
+scale.track-skin trough { background-image: linear-gradient(to right, #c98a86, #c79a72, #bfa468); }
 scale.track-film-density trough { background-image: linear-gradient(to right, #d9774f, #7a2c22); }
 scale.track-ch0 trough highlight, scale.track-ch1 trough highlight, scale.track-ch2 trough highlight,
-scale.track-film-sat trough highlight, scale.track-film-density trough highlight { background: none; }
+scale.track-film-sat trough highlight, scale.track-film-density trough highlight, scale.track-skin trough highlight { background: none; }
 .reference { border-radius: 8px; }
 .canvas-tools { border-radius: 10px; }
 .clip-swatch { min-width: 10px; min-height: 10px; border-radius: 3px; }
@@ -2902,6 +2914,11 @@ struct Sidebar {
     /// The grading tools, which the Masks tab shows too.
     tools: gtk::Box,
     sliders: Vec<(Slider, Field)>,
+    /// Skin protection: its amounts, then what only the photo has and what only a mask says.
+    skin_amounts: [gtk::Adjustment; 2],
+    skin_photo: gtk::Box,
+    skin_mask: gtk::Label,
+    skin_show: adw::SwitchRow,
     film: gtk::DropDown,
     wheels: Vec<(ColorWheel, Slider)>,
     hue: [Slider; 3],
@@ -3508,7 +3525,9 @@ fn build_sidebar(
         let snd = sender.clone();
         s.connect(move |v| edit(&snd, Msg::Set(field, v)));
         bx.append(&s.root);
+        let adj = s.adj.clone();
         sliders.push((s, field));
+        adj
     };
 
     let wb = vbox(4);
@@ -3547,6 +3566,34 @@ fn build_sidebar(
         "Soft light deepens shadows and lifts highlights, as RawTherapee's; 30 is its default.",
     )));
     let film_sec = eye_section(&gettext("Film colour"), &film, true, &[], sender, Off::Grade(Stage::Film));
+
+    let skin_box = vbox(4);
+    let skin_amounts = [
+        add(&skin_box, &gettext("Protection"), 0.0, 100.0, 0, None, |p| &mut p.skin),
+        add(&skin_box, &gettext("Evenness"), 0.0, 100.0, 0, None, |p| &mut p.skin_even),
+    ];
+    let skin_photo = vbox(4);
+    add(&skin_photo, &gettext("Skin hue"), -100.0, 100.0, 0, Some("track-skin"), |p| &mut p.skin_hue);
+    add(&skin_photo, &gettext("Hue range"), -100.0, 100.0, 0, None, |p| &mut p.skin_range);
+    skin_photo.append(&caption(&gettext(
+        "Skin keeps the colour that warmth and tone give it, while the rest of the grade, the reference match and the LUTs change all around it. Evenness brings its reds and yellows together.",
+    )));
+    skin_photo.append(&caption(&gettext(
+        "Wood and sand can share skin's hues: to leave them out, protect a mask of the skin instead.",
+    )));
+    let skin_mask = caption(&gettext("Added to the photo's own: below zero, the colour changes reach the skin here."));
+    let skin_show = adw::SwitchRow::builder()
+        .title(gettext("Show the skin found"))
+        .subtitle(gettext("All else turns grey"))
+        .build();
+    let snd = sender.clone();
+    skin_show.connect_active_notify(move |b| snd.input(Msg::SkinShow(b.is_active())));
+    let list = meta_ui::list();
+    list.append(&skin_show);
+    skin_box.append(&skin_photo);
+    skin_box.append(&skin_mask);
+    skin_box.append(&list);
+    let skin_sec = eye_section(&gettext("Skin protection"), &skin_box, true, &[], sender, Off::Grade(Stage::Skin));
 
     // HSL mixer (OKLCh bands)
     let hsl = vbox(6);
@@ -3725,7 +3772,7 @@ fn build_sidebar(
     tools.append(&warmth_sec);
     let phases = [
         (gettext("Primaries"), vec![&tone_sec, &curves_sec, &wheels_sec, &color_sec]),
-        (gettext("Secondaries"), vec![&selective_sec, &hue_sec]),
+        (gettext("Secondaries"), vec![&selective_sec, &hue_sec, &skin_sec]),
         (gettext("Finishing"), vec![&film_sec, &mixer_sec]),
     ];
     for (phase, sections) in phases {
@@ -3820,6 +3867,10 @@ fn build_sidebar(
         grade,
         tools,
         sliders,
+        skin_amounts,
+        skin_photo,
+        skin_mask,
+        skin_show,
         film,
         wheels,
         hue,
@@ -4774,6 +4825,7 @@ impl SimpleComponent for App {
             load_gen: 0,
             gallery_gen: 0,
             overlay: false,
+            skin_show: false,
             roll: Vec::new(),
             active: None,
             opening: false,
@@ -5490,6 +5542,10 @@ impl SimpleComponent for App {
                 self.render();
             }
             Msg::SkinLine(on) => self.ui.sidebar.skin.set_visible(on),
+            Msg::SkinShow(on) => {
+                self.skin_show = on;
+                self.render();
+            }
             Msg::PresetsRefresh => {
                 let list: Vec<(String, PathBuf)> = self.presets().into_iter().map(|(p, path)| (p.name, path)).collect();
                 self.ui.presets.fill(&list, &sender);

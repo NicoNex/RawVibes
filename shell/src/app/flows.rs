@@ -90,7 +90,7 @@ impl App {
     /// The grade the canvas shows, its vignette placed for the zoomed view (or, `whole`, the whole photo).
     pub(super) fn canvas_grade(&self, whole: bool) -> Grade {
         let mut grade = self.graded();
-        grade.params.overlay = self.overlay as u32;
+        grade.params.overlay = if self.ui.skin_show { 2 } else { self.overlay as u32 };
         if self.show_chart {
             grade.masks.clear(); // they are the photo's
         } else if self.in_masks() {

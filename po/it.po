@@ -2984,3 +2984,33 @@ msgstr "Scuro"
 
 msgid "Theme"
 msgstr "Tema"
+
+msgid "Skin protection"
+msgstr "Protezione incarnato"
+
+msgid "Protection"
+msgstr "Protezione"
+
+msgid "Evenness"
+msgstr "Uniformità"
+
+msgid "Skin hue"
+msgstr "Tonalità dell'incarnato"
+
+msgid "Hue range"
+msgstr "Ampiezza della tonalità"
+
+msgid "Show the skin found"
+msgstr "Mostra l'incarnato trovato"
+
+msgid "All else turns grey"
+msgstr "Tutto il resto diventa grigio"
+
+msgid "Skin keeps the colour that warmth and tone give it, while the rest of the grade, the reference match and the LUTs change all around it. Evenness brings its reds and yellows together."
+msgstr "L'incarnato mantiene il colore dato da calore e tono, mentre il resto del grade, l'abbinamento a un riferimento e i LUT cambiano tutto intorno. L'uniformità avvicina i suoi rossi e i suoi gialli."
+
+msgid "Wood and sand can share skin's hues: to leave them out, protect a mask of the skin instead."
+msgstr "Legno e sabbia possono avere le tonalità dell'incarnato: per escluderli, proteggi invece una maschera della pelle."
+
+msgid "Added to the photo's own: below zero, the colour changes reach the skin here."
+msgstr "Si aggiunge a quella della foto: sotto zero, le modifiche al colore raggiungono l'incarnato in quest'area."

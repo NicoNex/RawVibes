@@ -1,6 +1,6 @@
 // RawVibes grade pipeline. Input and output are display-encoded
 // (sRGB / Rec.709) in 0..1 — the signal a camera "Standard" profile carries,
-// so baking `grade()` on a lattice gives an exact .cube for that profile.
+// so baking the grade on a lattice gives an exact .cube for that profile.
 
 struct Params {
     temperature: f32, tint: f32, exposure: f32, contrast: f32,
@@ -13,6 +13,7 @@ struct Params {
     match_amount: f32, match_ab: array<f32, 6>, soft_light: f32, hue: f32,
     vignette: f32, vignette_mid: f32, vignette_round: f32, vignette_feather: f32,
     grain: f32, grain_size: f32, grain_roughness: f32, grain_color: f32, grain_shadows: f32, grain_highlights: f32,
+    skin: f32, skin_even: f32, skin_hue: f32, skin_range: f32,
     input: u32, gamut: array<f32, 9>, split: f32, width: u32, height: u32, lut_size: u32, overlay: u32,
     vignette_view: array<f32, 4>, vignette_aspect: f32,
     hdr_stops: f32, scene: u32,
@@ -40,7 +41,7 @@ struct Params {
 
 // masks.rs
 const MAX_MASKS: u32 = 32u;
-const HEAD: u32 = 23u;
+const HEAD: u32 = 25u;
 // The controls at the pixel being graded: the grade's own plus what its masks add.
 var<private> q: Params;
 // How much of each mask applies there.
@@ -472,8 +473,61 @@ fn grade_unclamped(input: vec3<f32>) -> vec3<f32> {
     return d + excess;
 }
 
-fn grade(input: vec3<f32>) -> vec3<f32> {
-    return clamp(grade_unclamped(input), vec3(0.0), vec3(1.0));
+// -------------------------------------------------------- skin protection
+// Skin of any ethnicity lies on one narrow wedge of hues, its saturation set by melanin and blood: a soft
+// qualifier in OKLCh finds it by hue and by chroma over lightness, which exposure and tone do not move. There
+// the result takes back the hue and saturation the photo had with only its corrections (warmth, exposure,
+// tone), at the lightness the grade gave it. Per pixel, and after the look LUT: so in the exported LUTs too.
+
+// OKLab hue in the middle of the Monk and Fitzpatrick scales' tones.
+const SKIN_HUE: f32 = 0.995;  // 57°
+// How much of skin the pixel is, by `protect_skin`.
+var<private> skin_found: f32;
+
+fn rotate(v: vec2<f32>, a: f32) -> vec2<f32> {
+    return vec2(v.x * cos(a) - v.y * sin(a), v.x * sin(a) + v.y * cos(a));
+}
+
+// How far the hue of `ab` is from the skin's, −π..π.
+fn skin_offset(ab: vec2<f32>) -> f32 {
+    let v = rotate(ab, -(SKIN_HUE + p.skin_hue * 0.0035));  // ±20°
+    return select(atan2(v.y, v.x), 0.0, dot(v, v) < 1e-12);
+}
+
+fn skin_weight(lab: vec3<f32>) -> f32 {
+    let s = length(lab.yz) / max(lab.x, 1e-3);
+    let reach = 0.7 * exp2(p.skin_range * 0.01);  // 40°, half of it in full
+    return (1.0 - smoothstep(0.5 * reach, reach, abs(skin_offset(lab.yz))))
+        * smoothstep(0.015, 0.045, s) * (1.0 - smoothstep(0.2, 0.32, s))
+        * smoothstep(0.1, 0.22, lab.x);  // the noise of deep shadows has any hue
+}
+
+// The graded `g` of input `c`, its skin protected.
+fn protect_skin(c: vec3<f32>, g: vec3<f32>) -> vec3<f32> {
+    skin_found = 0.0;
+    let keep = clamp(q.skin * 0.01, 0.0, 1.0);
+    let even = clamp(q.skin_even * 0.01, 0.0, 1.0);
+    if keep == 0.0 && even == 0.0 && p.overlay != 2u { return g; }
+    let photo = lin_to_oklab(fit_gamut(tone(white_balance(srgb_to_lin(to_display(c))) * exp2(q.exposure))));
+    skin_found = skin_weight(photo);
+    // Black & white has no colour to give back.
+    if skin_found * (keep + even) == 0.0 || p.mixer_mono > 0.5 { return g; }
+    let lab = lin_to_oklab(srgb_to_lin(clamp(g, vec3(0.0), vec3(1.0))));
+    let ab = mix(lab.yz, photo.yz * (lab.x / max(photo.x, 1e-3)), skin_found * keep);
+    // All turned by what brings the photo's own hue to the skin's centre: blotches of red and yellow meet there.
+    let turned = rotate(ab, -skin_offset(photo.yz) * skin_found * even);
+    // Into the gamut at the same lightness and hue.
+    let grey = vec3(lab.x * lab.x * lab.x);
+    let away = oklab_to_lin(vec3(lab.x, turned)) - grey;
+    let edge = select(grey, 1.0 - grey, away > vec3(0.0));
+    let fits = edge / max(max(edge, abs(away)), vec3(1e-6));
+    let k = max(min(fits.r, min(fits.g, fits.b)), 0.0);
+    return lin_to_srgb(grey + away * k);
+}
+
+// What is not skin in dark grey.
+fn show_skin(g: vec3<f32>) -> vec3<f32> {
+    return mix(vec3(dot(g, LUMA) * 0.4), g, skin_found);
 }
 
 // ---------------------------------------------------------------- 3D LUT
@@ -814,6 +868,7 @@ fn local_controls(idx: u32, c: vec3<f32>) -> vec3<f32> {
             q.film_sat += w * control(i, 66u); q.film_density += w * control(i, 67u);
             q.soft_light += w * control(i, 75u); q.hue += w * control(i, 76u);
             q.grain += w * control(i, 81u);
+            q.skin += w * control(i, 87u); q.skin_even += w * control(i, 88u);
         }
         if (groups & 2u) != 0u {
             for (var n = 0u; n < 4u; n++) {
@@ -858,7 +913,7 @@ fn look_graded(idx: u32, source: vec3<f32>) -> vec3<f32> {
     //}
     var g = grade_unclamped(c);
     if p.lut_size > 0u { g = tetrahedral(clamp(g, vec3(0.0), vec3(1.0))); }
-    return grain(idx, vignette(idx, g));
+    return grain(idx, vignette(idx, protect_skin(c, g)));
 }
 
 // Workgroups are laid out on a 2-D grid (`raw::grid`): x alone tops out at 65535 × 256 ≈ 16.7 M pixels.
@@ -874,6 +929,7 @@ fn preview(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workgroups
     var g = look_graded(idx, c);
     if p.overlay == 1u { g = mark_clipping(idx, g); }
     g = clamp(g, vec3(0.0), vec3(1.0));
+    if p.overlay == 2u { g = show_skin(g); }
     //{
     g = show_mask(g);
     //}
@@ -905,6 +961,10 @@ fn preview_hdr(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workgr
         if any(marked != g) { gain = 1.0; }
         g = marked;
     }
+    if p.overlay == 2u {
+        gain = 1.0;
+        g = show_skin(g);
+    }
     //{
     gain = mix(gain, 1.0, shown_mask);
     g = show_mask(g);
@@ -922,7 +982,7 @@ fn apply_lut(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workgrou
     let idx = flat(id, wg);
     if idx >= p.width * p.height { return; }
     let c = src[idx].rgb;
-    dst_px[idx] = finish(idx, tetrahedral(c), c);
+    dst_px[idx] = finish(idx, protect_skin(c, tetrahedral(c)), c);
 }
 
 @compute @workgroup_size(256)
@@ -930,8 +990,25 @@ fn bake(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workgroups) w
     let n = p.lut_size;
     let idx = flat(id, wg);
     if idx >= n * n * n { return; }
-    let rgb = vec3<f32>(vec3(idx % n, (idx / n) % n, idx / (n * n))) / f32(n - 1u);
-    dst_lut[idx] = vec4(grade(rgb), 1.0);
+    dst_lut[idx] = vec4(baked(lattice(idx), grade_unclamped(lattice(idx))), 1.0);
+}
+
+// `ext_lut`, the grade and the looks after it on the same lattice, with the skin protected.
+@compute @workgroup_size(256)
+fn bake_skin(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workgroups) wg: vec3<u32>) {
+    let n = p.lut_size;
+    let idx = flat(id, wg);
+    if idx >= n * n * n { return; }
+    dst_lut[idx] = vec4(baked(lattice(idx), ext_lut[idx].rgb), 1.0);
+}
+
+fn lattice(idx: u32) -> vec3<f32> {
+    let n = p.lut_size;
+    return vec3<f32>(vec3(idx % n, (idx / n) % n, idx / (n * n))) / f32(n - 1u);
+}
+
+fn baked(c: vec3<f32>, g: vec3<f32>) -> vec3<f32> {
+    return clamp(protect_skin(c, g), vec3(0.0), vec3(1.0));
 }
 
 // Photo export: preview without overlay or split, as RGBA16 (two u32 per pixel);

@@ -192,6 +192,7 @@ pub fn state(app: &App) -> Value {
         "split": app.split,
         "overlay": app.overlay,
         "skin": app.ui.skin,
+        "skinShow": app.ui.skin_show,
         "picker": app.ui.picker,
         "zoomed": app.zoom.is_some(),
         "zoomPercent": app.zoom_percent().round(),

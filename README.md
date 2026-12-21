@@ -182,6 +182,10 @@ geometry.
 - **Primary colour wheels:** lift, gamma, gain and offset, each with a luma control.
 - **Selective colour** for eight hue bands, and **hue curves** (hue vs hue, hue vs
   saturation, luminance vs saturation).
+- **Skin protection:** skin, of any tone, keeps its hue and saturation while the grade, the
+  reference match and the LUTs change the colours around it, in the exported LUT too. A soft
+  OKLCh qualifier finds it whatever the exposure, and can show what it found; *Evenness*
+  brings blotchy reds and yellows together. A mask can protect only the skin AI selected.
 - **Curves:** master and R/G/B, monotone (Fritsch–Carlson) so they never overshoot.
 - **Soft light.**
 - **Reference match:** pick a photo whose colour you like and RawVibes fits the

@@ -262,14 +262,16 @@ fn grade_cases() -> Vec<Case> {
         ));
     }
     let bands = ["red", "orange", "yellow", "green", "aqua", "blue", "purple", "magenta"];
-    for (k, band) in bands.into_iter().enumerate() {
-        let hue = move |px: &[[f32; 3]]| {
+    let hue = |k: usize| {
+        move |px: &[[f32; 3]]| {
             let (a, b) = (mean(px, patch(k, 1, 1), |c| c[1]), mean(px, patch(k, 1, 1), |c| c[2]));
             // Unwrapped around the band's own hue.
             let d = b.atan2(a) - HUES[k];
             (d + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI
-        };
-        cases.push(case(&format!("hue {band}"), move |p, v| p.hue_shift[k] = v, (-100.0, 100.0), hue, Dir::Up));
+        }
+    };
+    for (k, band) in bands.into_iter().enumerate() {
+        cases.push(case(&format!("hue {band}"), move |p, v| p.hue_shift[k] = v, (-100.0, 100.0), hue(k), Dir::Up));
         // The low-chroma patch: the high one reaches the sRGB gamut edge.
         cases.push(case(
             &format!("hue sat {band}"),
@@ -298,6 +300,15 @@ fn grade_cases() -> Vec<Case> {
             Dir::Any,
         ));
     }
+    // Skin: a saturated grade held back, and hues that meet at the skin's centre.
+    let mut c =
+        case("skin protection", |p, v| p.skin = v, (0.0, 100.0), move |px| mean(px, patch(1, 1, 0), chroma), Dir::Down);
+    c.base = Box::new(|p| p.saturation = 100.0);
+    cases.push(c);
+    cases.push(case("skin evenness", |p, v| p.skin_even = v, (0.0, 100.0), hue(0), Dir::Up));
+    let mut c = case("skin hue", |p, v| p.skin_hue = v, (-100.0, 100.0), hue(1), Dir::Up);
+    c.base = Box::new(|p| p.skin_even = 100.0);
+    cases.push(c);
     // Mono colour filter: a band of that channel's colour against its complement.
     for (k, (lit, dim)) in [(0, (0, 4)), (1, (3, 7)), (2, (5, 1))] {
         let mut c = case(

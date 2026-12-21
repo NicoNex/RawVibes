@@ -152,6 +152,27 @@ ColumnLayout {
         }
     }
 
+    Section {
+        title: Store.tr("Skin protection")
+        eye: tools.mask ? "" : "g:Skin"
+        Param { label: Store.tr("Protection"); key: "skin"; from: tools.mask ? -100 : 0 }
+        Param { label: Store.tr("Evenness"); key: "skin_even"; from: tools.mask ? -100 : 0 }
+        // Which hues are skin is the photo's.
+        Param { visible: !tools.mask; label: Store.tr("Skin hue"); key: "skin_hue"; track: ["#c98a86", "#c79a72", "#bfa468"] }
+        Param { visible: !tools.mask; label: Store.tr("Hue range"); key: "skin_range" }
+        Switch2 {
+            title: Store.tr("Show the skin found"); subtitle: Store.tr("All else turns grey")
+            checked: tools.s.skinShow === true
+            onToggled: (on) => Store.cmd("skinShow", { on: on })
+        }
+        Caption {
+            text: tools.mask
+                ? Store.tr("Added to the photo's own: below zero, the colour changes reach the skin here.")
+                : Store.tr("Skin keeps the colour that warmth and tone give it, while the rest of the grade, the reference match and the LUTs change all around it. Evenness brings its reds and yellows together.")
+        }
+        Caption { visible: !tools.mask; text: Store.tr("Wood and sand can share skin's hues: to leave them out, protect a mask of the skin instead.") }
+    }
+
     PhaseLabel { text: Store.tr("Finishing") }
     Section {
         title: Store.tr("Film colour")

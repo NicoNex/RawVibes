@@ -94,6 +94,12 @@ pub struct Params {
     pub grain_color: f32,
     pub grain_shadows: f32,
     pub grain_highlights: f32,
+    /// Skin protection: how much skin keeps its colour through the grade and the LUTs, how much its hues
+    /// even out (0..100 both), and which hues are skin: their centre and spread, −100..100 around the defaults.
+    pub skin: f32,
+    pub skin_even: f32,
+    pub skin_hue: f32,
+    pub skin_range: f32,
     /// Input decoder id ([`Profile::curve`]); 0 = display-referred Rec.709.
     #[serde(skip)]
     pub input: u32,
@@ -109,7 +115,7 @@ pub struct Params {
     pub height: u32,
     #[serde(skip)]
     pub lut_size: u32,
-    /// Preview only: 1 = mark clipped and out-of-gamut pixels.
+    /// Preview only: 1 = mark clipped and out-of-gamut pixels, 2 = grey out what is not skin.
     #[serde(skip)]
     pub overlay: u32,
     /// The rendered image's rectangle in crop coordinates (x0, y0, x1, y1;
@@ -219,10 +225,11 @@ pub enum Stage {
     Match,
     Vignette,
     Grain,
+    Skin,
 }
 
 impl Stage {
-    pub const ALL: [Stage; 12] = [
+    pub const ALL: [Stage; 13] = [
         Stage::Match,
         Stage::WhiteBalance,
         Stage::Tone,
@@ -233,6 +240,7 @@ impl Stage {
         Stage::HueCurves,
         Stage::Wheels,
         Stage::Curves,
+        Stage::Skin,
         Stage::Vignette,
         Stage::Grain,
     ];
@@ -286,6 +294,8 @@ impl Grade {
                 (p.vignette_round, p.vignette_feather) = (d.vignette_round, d.vignette_feather);
             }
             Stage::Grain => p.set_grain(d.grain_values()),
+            // Not which hues are skin: that does nothing alone, and the masks' own protection reads it.
+            Stage::Skin => (p.skin, p.skin_even) = (d.skin, d.skin_even),
             Stage::HueCurves => (HUE_HUE..=LUM_SAT).for_each(|c| curves[c] = neutral_curve(c)),
             Stage::Match => {
                 (p.match_amount, p.match_ab) = (d.match_amount, d.match_ab);
@@ -378,6 +388,7 @@ mod tests {
         (p.whites, p.lift, p.hue_lum[3]) = (7.0, [0.1, 0.0, 0.2, 0.0], 30.0);
         (p.mixer[1], p.mixer_mono, p.film_sat, p.film_density) = (20.0, 1.0, 30.0, 40.0);
         (p.match_amount, p.match_ab[4]) = (80.0, 0.01);
+        (p.skin, p.skin_even) = (60.0, 30.0);
         g.curves[2] = vec![(0.0, 0.1), (1.0, 0.9)];
         g.curves[HUE_SAT] = vec![(0.0, 0.5), (0.3, 0.7), (1.0, 0.5)];
         g.curves[MATCH_L] = vec![(0.0, 0.1), (1.0, 1.0)];
@@ -394,10 +405,10 @@ mod tests {
     fn params_layout_matches_wgsl() {
         // 12 scalars + 4×4 wheels + 3×8 hue + mixer 9+1+3+1 + film 2 + match 1+6
         // + soft light + vignette 4 + input + 3×3 gamut + split,width,height,lut_size,overlay
-        // + vignette view 4 + aspect + hdr stops, scene + image map 6 + mask 1+3 + hue + grain 6
+        // + vignette view 4 + aspect + hdr stops, scene + image map 6 + mask 1+3 + hue + grain 6 + skin 4
         assert_eq!(
             std::mem::size_of::<Params>(),
-            (12 + 16 + 24 + 14 + 2 + 7 + 1 + 4 + 1 + 9 + 5 + 5 + 2 + 10 + 1 + 6) * 4
+            (12 + 16 + 24 + 14 + 2 + 7 + 1 + 4 + 1 + 9 + 5 + 5 + 2 + 10 + 1 + 6 + 4) * 4
         );
     }
 

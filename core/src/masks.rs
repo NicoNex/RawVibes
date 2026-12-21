@@ -133,7 +133,7 @@ pub struct Mask {
     /// The shapes it is made of, combined in order.
     pub parts: Vec<Part>,
     /// The grade's controls, added to the photo's own: all but the channel mixer's black & white,
-    /// the reference match, the vignette and the grain's character.
+    /// the reference match, the vignette, the grain's character and which hues are skin.
     #[serde(default)]
     pub adjust: Params,
     /// Curves after the photo's own.
@@ -519,7 +519,7 @@ pub fn source_lab(rgb: [f32; 3], profile: Profile) -> [f32; 3] {
 /// `developed` are the detailed copies there are; `layers`, for each brush and concept, the raster it is in: a
 /// mask with one still to come does nothing.
 pub(crate) fn pack(masks: &[Mask], developed: &[LocalDetail], layers: &[Option<usize>]) -> Vec<[f32; 4]> {
-    const HEAD: usize = 23;
+    const HEAD: usize = 25;
     let masks = &masks[..masks.len().min(MAX)];
     let mut out = vec![[masks.len() as f32, 0.0, 0.0, 0.0]];
     let mut first = 1 + HEAD * masks.len();
@@ -590,7 +590,7 @@ const HUE_CURVES: u32 = 32;
 fn groups(f: &Mask) -> u32 {
     let look = Grade { params: f.adjust, curves: f.curves.clone(), masks: Vec::new() };
     let on = [
-        &[Stage::WhiteBalance, Stage::Tone, Stage::Color, Stage::Film, Stage::Grain][..],
+        &[Stage::WhiteBalance, Stage::Tone, Stage::Color, Stage::Film, Stage::Grain, Stage::Skin][..],
         &[Stage::Wheels],
         &[Stage::Selective],
         &[Stage::Mixer],

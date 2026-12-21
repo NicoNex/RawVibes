@@ -27,6 +27,7 @@ struct GradeTools: View {
 
     private func eye(_ key: String) -> String { mask ? "" : key }
     private static let filmSat = ["#8a8580", "#b34a3c", "#5a1f2a"].map(Color.init(hex:))
+    private static let skinHues = ["#c98a86", "#c79a72", "#bfa468"].map(Color.init(hex:))
     private static let filmDensity = ["#d9774f", "#7a2c22"].map(Color.init(hex:))
 
     var body: some View {
@@ -76,6 +77,25 @@ struct GradeTools: View {
         ToolSection(tr("Hue curves"), eye: eye("g:HueCurves"), open: false) {
             CurveEditor(first: 4, last: 6, names: [tr("Hue vs Hue"), tr("Hue vs Sat"), tr("Lum vs Sat")],
                         hint: tr("The middle line is no change. Pull a hue up or down to shift it, saturate or desaturate it; Lum vs Sat works by brightness."))
+        }
+        ToolSection(tr("Skin protection"), eye: eye("g:Skin")) {
+            let amount: ClosedRange<Double> = mask ? -100...100 : 0...100
+            ParamSlider(tr("Protection"), "skin", range: amount)
+            ParamSlider(tr("Evenness"), "skin_even", range: amount)
+            if !mask {
+                // Which hues are skin is the photo's.
+                ParamSlider(tr("Skin hue"), "skin_hue", track: Self.skinHues)
+                ParamSlider(tr("Hue range"), "skin_range")
+            }
+            SwitchRow(title: tr("Show the skin found"), subtitle: tr("All else turns grey"), on: engine.s["skinShow"].bool) {
+                engine.cmd("skinShow", ["on": $0])
+            }
+            if mask {
+                Caption(tr("Added to the photo's own: below zero, the colour changes reach the skin here."))
+            } else {
+                Caption(tr("Skin keeps the colour that warmth and tone give it, while the rest of the grade, the reference match and the LUTs change all around it. Evenness brings its reds and yellows together."))
+                Caption(tr("Wood and sand can share skin's hues: to leave them out, protect a mask of the skin instead."))
+            }
         }
         PhaseLabel(text: tr("Finishing"))
         ToolSection(tr("Film colour"), eye: eye("g:Film")) {

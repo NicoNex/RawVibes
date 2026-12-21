@@ -2887,3 +2887,33 @@ msgstr ""
 
 msgid "Theme"
 msgstr ""
+
+msgid "Skin protection"
+msgstr ""
+
+msgid "Protection"
+msgstr ""
+
+msgid "Evenness"
+msgstr ""
+
+msgid "Skin hue"
+msgstr ""
+
+msgid "Hue range"
+msgstr ""
+
+msgid "Show the skin found"
+msgstr ""
+
+msgid "All else turns grey"
+msgstr ""
+
+msgid "Skin keeps the colour that warmth and tone give it, while the rest of the grade, the reference match and the LUTs change all around it. Evenness brings its reds and yellows together."
+msgstr ""
+
+msgid "Wood and sand can share skin's hues: to leave them out, protect a mask of the skin instead."
+msgstr ""
+
+msgid "Added to the photo's own: below zero, the colour changes reach the skin here."
+msgstr ""

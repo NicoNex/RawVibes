@@ -67,10 +67,10 @@ struct EditorView: View {
             .onKeyPress(phases: .down) { key in keys(key) }
             .onAppear { canvasFocus = true }
             .sheet(isPresented: Binding(get: { s["export"]["open"].bool }, set: { if !$0 { engine.cmd("exportClosed") } })) {
-                ExportSheet()
+                ExportSheet().modifier(FilePicker())
             }
             #if os(iOS)
-            .sheet(isPresented: Bindable(engine).showPrefs) { NavigationStack { PreferencesView() } }
+            .sheet(isPresented: Bindable(engine).showPrefs) { NavigationStack { PreferencesView() }.modifier(FilePicker()) }
             #endif
         }
     }

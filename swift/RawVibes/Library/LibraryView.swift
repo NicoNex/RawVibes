@@ -183,9 +183,9 @@ private struct LibraryGrid: View {
                     )
                 }
             }
-            // The photo last seen large, or in the editor.
-            .onChange(of: lib["reveal"][1].int) {
-                guard let at = lib["reveal"][0].int else { return }
+            // The photo last seen large, or in the editor; the grid may come after it was asked for.
+            .onChange(of: lib["reveal"][1].int, initial: true) {
+                guard (lib["reveal"][1].int ?? 0) > 0, let at = lib["reveal"][0].int else { return }
                 withAnimation(.smooth) { proxy.scrollTo(at, anchor: .center) }
             }
         }
@@ -429,10 +429,11 @@ struct ImportFromPhotos: View {
             importing = true
             Task {
                 let dir = Access.ownFolder("Imported")
-                for item in picked {
-                    _ = try? await item.loadTransferable(type: PickedFile.self)
-                }
+                var failed = 0
+                for item in picked where (try? await item.loadTransferable(type: PickedFile.self)) == nil { failed += 1 }
                 importing = false
+                if failed > 0 { engine.toast(tr("Photos that could not be imported: {}", String(failed))) }
+                guard failed < picked.count else { return }
                 engine.cmd("library", ["act": ["Open": dir.path]])
             }
         }
@@ -455,14 +456,7 @@ nonisolated struct PickedFile: Transferable {
 
     /// Into Documents/Imported, under a name not taken yet.
     static func copy(_ file: URL) throws -> URL {
-        let dir = Access.ownFolder("Imported")
-        let (stem, ext) = (file.deletingPathExtension().lastPathComponent, file.pathExtension)
-        var dest = dir.appending(path: file.lastPathComponent)
-        var n = 1
-        while FileManager.default.fileExists(atPath: dest.path) {
-            n += 1
-            dest = dir.appending(path: "\(stem) \(n).\(ext)")
-        }
+        let dest = Access.freeURL(in: Access.ownFolder("Imported"), name: file.lastPathComponent)
         try FileManager.default.copyItem(at: file, to: dest)
         return dest
     }

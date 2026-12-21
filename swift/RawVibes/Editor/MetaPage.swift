@@ -17,7 +17,7 @@ struct MetaPage: View {
         let field = { (key: String, title: String) in
             VStack(alignment: .leading, spacing: 4) {
                 Text(title).font(.caption).foregroundStyle(.secondary)
-                CommitField(title: title, value: m[key].string ?? "", live: true, prompt: "") { engine.cmd("meta", ["field": key, "text": $0]) }
+                CommitField(title: title, value: m[key].string ?? "", prompt: "") { engine.cmd("meta", ["field": key, "text": $0]) }
                     // A field per photo: text typed for one never lands on the next one.
                     .id(engine.s["title"].string)
                     .textFieldStyle(.roundedBorder)

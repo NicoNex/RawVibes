@@ -50,6 +50,9 @@ struct Stars: View {
                 .accessibilityLabel("\(tr("Stars")) \(n)")
             }
         }
+        // On the group, not a "selected" star: a library tile, which reads as one element, would pass for a picked one.
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("\(tr("Stars")) \(rating)/5")
         .sensoryFeedback(.selection, trigger: rating)
     }
 }

@@ -35,6 +35,9 @@ struct RawVibesApp: App {
 
 #if os(macOS)
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    /// No tabs, whose "+" opens a second window on the one editor.
+    func applicationWillFinishLaunching(_ notification: Notification) { NSWindow.allowsAutomaticWindowTabbing = false }
+
     func applicationWillTerminate(_ notification: Notification) {
         Engine.shared.shutdown()
     }
@@ -115,6 +118,10 @@ struct Root: View {
         .overlay(alignment: .bottom) { ToastStack() }
         .modifier(DialogHost())
         .onChange(of: appearance, initial: true) { applyAppearance() }
+        #if os(iOS)
+        // The iPad locking itself would suspend a long export.
+        .onChange(of: engine.s["export"]["busy"].bool) { _, busy in UIApplication.shared.isIdleTimerDisabled = busy }
+        #endif
         .task {
             // Started with no photos: back to where it was closed (Qt does the same after 500 ms, for the Finder's).
             try? await Task.sleep(for: .milliseconds(400))
@@ -124,7 +131,7 @@ struct Root: View {
             }
         }
         .onOpenURL { url in
-            Access.keep(url)
+            Access.keep([url])
             engine.cmd("rollAdd", ["paths": [url.path]])
         }
     }

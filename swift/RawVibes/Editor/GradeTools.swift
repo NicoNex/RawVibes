@@ -215,7 +215,9 @@ struct ColorWheel: View {
             )
         }
         .aspectRatio(1, contentMode: .fit)
+        .accessibilityElement()
         .accessibilityLabel(name)
+        .accessibilityAction(named: tr("Reset")) { moved(0, 0) }
         .accessibilityValue("\(Int(hypot(x, y) * 100))%")
     }
 }
@@ -232,6 +234,7 @@ struct CurveEditor: View {
     /// The points while a finger moves one: drawn at once, sent with every move.
     @State private var pts: [[Double]]?
     @State private var dragged: Int?
+    @GestureState private var held = false
     @State private var origin = CGPoint.zero
     @State private var tap = DoubleTap()
 
@@ -265,6 +268,7 @@ struct CurveEditor: View {
                     .contentShape(reach(curves, samples, sx: sx, sy: sy))
                     .gesture(
                         DragGesture(minimumDistance: 0)
+                            .updating($held) { _, held, _ in held = true }
                             .onChanged { v in drag(v, curves, sx: sx, sy: sy, iw: iw, ih: ih) }
                             .onEnded { v in
                                 dragged = nil
@@ -273,6 +277,8 @@ struct CurveEditor: View {
                             }
                     )
             }
+            // A drag the system cancels does not end.
+            .onChange(of: held) { if !held { (pts, dragged) = (nil, nil) } }
             .frame(height: 240)
             .background(Color.black.opacity(0.3), in: .rect(cornerRadius: 12))
             Button(tr("Reset curve")) { send(neutral(ch)) }.buttonStyle(.borderless).font(.callout)

@@ -171,5 +171,8 @@ private struct LutCard: View {
             }
         }
         .help(card["tip"].string ?? "")
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+        .accessibilityAction { engine.cmd("selectLut", ["i": i]) }
     }
 }

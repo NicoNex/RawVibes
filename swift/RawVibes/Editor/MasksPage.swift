@@ -81,6 +81,7 @@ struct MasksPage: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(tips[safe: i] ?? "")
+                    .accessibilityAddTraits(f["tint"].int == i ? .isSelected : [])
                 }
                 let hidden = f["show"] == .bool(false)
                 Button(tr("Show the overlay (O)"), systemImage: hidden ? "eye.slash" : "eye") { edit(["Show": hidden]) }
@@ -221,8 +222,10 @@ private struct MaskRow<Trailing: View>: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Image(systemName: symbol(icon)).frame(width: 22)
+            Image(systemName: symbol(icon)).frame(width: 22).accessibilityHidden(true)
             Text(name).lineLimit(1)
+                .accessibilityAddTraits(current ? [.isButton, .isSelected] : .isButton)
+                .accessibilityAction(.default, pick)
             if ai { Image(systemName: "sparkle").font(.caption2).foregroundStyle(.purple) }
             Spacer()
             trailing.labelStyle(.iconOnly).buttonStyle(.borderless)

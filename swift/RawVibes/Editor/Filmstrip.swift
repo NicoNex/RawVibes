@@ -96,7 +96,7 @@ struct RollCard: View {
         .animation(.spring(duration: 0.3), value: active)
         .contentShape(.rect)
         .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isButton)
+        .accessibilityAddTraits(active ? [.isButton, .isSelected] : .isButton)
     }
 }
 

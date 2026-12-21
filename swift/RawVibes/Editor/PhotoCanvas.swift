@@ -12,9 +12,14 @@ struct PhotoCanvas: View {
     private enum Mode { case pan, split, mask, crop, level }
     @State private var mode: Mode?
     @State private var last = CGPoint.zero
+    /// How far the pointer went since the press; infinite once a pinch took over: no tap, no mask.
     @State private var travelled: CGFloat = 0
+    /// The editor has heard of the press on the mask.
+    @State private var maskHeld = false
     @State private var pinch: CGFloat = 1
     @State private var pinching = false
+    @GestureState private var pinched = false
+    @State private var start = CGPoint.zero
     @State private var pointer: CGPoint?
     @State private var level: (CGPoint, CGPoint)?
     @State private var lastTap: (Date, CGPoint)?
@@ -76,7 +81,7 @@ struct PhotoCanvas: View {
             .background { ScrollCatcher(area: area, scale: scale) }
             #endif
             .dropDestination(for: URL.self) { urls, _ in
-                urls.forEach(Access.keep)
+                Access.keep(urls)
                 engine.cmd("rollAdd", ["paths": urls.map(\.path)])
                 return true
             }
@@ -91,6 +96,7 @@ struct PhotoCanvas: View {
         }
         #endif
         .clipped()
+        .onChange(of: pinched) { if !pinched { endPinch() } }
         #if os(iOS)
         // Under the bar at the top too: iPadOS's toolbar is glass over the content, not a band of its own.
         .background(background.ignoresSafeArea())
@@ -144,9 +150,11 @@ struct PhotoCanvas: View {
     private func drag(shown: CGRect) -> some Gesture {
         DragGesture(minimumDistance: 0, coordinateSpace: .local)
             .onChanged { v in
-                if mode == nil { press(v.startLocation, shown: shown) }
-                guard !pinching else { return }
+                // A drag the system cancelled never ended: another start is another press.
+                if mode == nil || v.startLocation != start { press(v.startLocation, shown: shown) }
                 let p = v.location
+                // Followed through a pinch: the finger left on the photo then goes on from where it is.
+                guard !pinching else { return last = p }
                 travelled += abs(p.x - last.x) + abs(p.y - last.y)
                 defer { last = p }
                 switch mode {
@@ -158,6 +166,9 @@ struct PhotoCanvas: View {
                     split(at: p, shown)
                 case .mask:
                     pointer = p
+                    // Not at the touch: it may be the first finger of a pinch, which would leave a dab or a shape.
+                    guard travelled > 4, travelled.isFinite else { return }
+                    if !maskHeld { maskPress(v.startLocation) }
                     var a = px(p)
                     a["snap"] = Self.held("shift")
                     engine.cmd("maskMove", a)
@@ -169,10 +180,9 @@ struct PhotoCanvas: View {
             }
             .onEnded { v in
                 switch mode {
-                case .mask:
-                    var a = px(v.location)
-                    a["tol"] = 4 * scale
-                    engine.cmd("maskRelease", a)
+                case .mask where travelled.isFinite:
+                    if !maskHeld { maskPress(v.startLocation) }
+                    maskRelease(v.location)
                 case .level:
                     if let (a, b) = level { engine.cmd("cropLevel", ["dx": b.x - a.x, "dy": b.y - a.y]) }
                     level = nil
@@ -184,7 +194,8 @@ struct PhotoCanvas: View {
     }
 
     private func press(_ p: CGPoint, shown: CGRect) {
-        last = p
+        if maskHeld { maskRelease(last) }
+        (start, last, level) = (p, p, nil)
         travelled = 0
         if s["crop"]["editing"].bool {
             mode = s["crop"]["levelling"].bool ? .level : .crop
@@ -195,16 +206,27 @@ struct PhotoCanvas: View {
         } else if tools {
             mode = .mask
             pointer = p
-            var a = px(p)
-            a["tol"] = 12 * scale
-            a["erase"] = Self.held("option")
-            engine.cmd("maskPress", a)
         } else if s["compare"].bool {
             mode = .split
             split(at: p, shown)
         } else {
             mode = .pan
         }
+    }
+
+    private func maskPress(_ p: CGPoint) {
+        maskHeld = true
+        var a = px(p)
+        a["tol"] = 12 * scale
+        a["erase"] = Self.held("option")
+        engine.cmd("maskPress", a)
+    }
+
+    private func maskRelease(_ p: CGPoint) {
+        maskHeld = false
+        var a = px(p)
+        a["tol"] = 4 * scale
+        engine.cmd("maskRelease", a)
     }
 
     /// A tap picks (a grey, a colour); two quick ones toggle 100%.
@@ -222,8 +244,12 @@ struct PhotoCanvas: View {
 
     private var magnify: some Gesture {
         MagnifyGesture()
+            .updating($pinched) { _, on, _ in on = true }
             .onChanged { v in
                 pinching = true
+                travelled = .infinity
+                // A stroke already begun ends where it got to.
+                if maskHeld { maskRelease(last) }
                 let r = v.magnification / pinch
                 pinch = v.magnification
                 guard r > 0, abs(r - 1) > 0.001 else { return }
@@ -233,10 +259,13 @@ struct PhotoCanvas: View {
                 a["dy"] = -2 * log2(r)
                 engine.cmd("zoom", a)
             }
-            .onEnded { _ in
-                pinch = 1
-                pinching = false
-            }
+            .onEnded { _ in endPinch() }
+    }
+
+    /// Also when the system cancels one, which does not end (`pinched`).
+    private func endPinch() {
+        pinch = 1
+        pinching = false
     }
 
     /// The before/after line to `p`.

@@ -142,7 +142,8 @@ struct ValueSlider: View {
         .accessibilityLabel(label)
         .accessibilityValue(text(value))
         .accessibilityAdjustableAction { dir in
-            let by = (range.upperBound - range.lowerBound) / 50
+            // At least a step: less rounds back to the same value.
+            let by = max(step, (range.upperBound - range.lowerBound) / 50)
             send(value + (dir == .increment ? by : -by))
         }
     }
@@ -169,6 +170,8 @@ struct ToolSection<Content: View, Header: View>: View {
         _open = State(initialValue: open)
     }
 
+    private func toggle() { withAnimation(.snappy(duration: 0.25)) { open.toggle() } }
+
     var body: some View {
         let off = !eye.isEmpty && engine.s["off"].strings.contains(eye)
         VStack(alignment: .leading, spacing: 0) {
@@ -177,7 +180,11 @@ struct ToolSection<Content: View, Header: View>: View {
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
                     .rotationEffect(.degrees(open ? 90 : 0))
+                    .accessibilityHidden(true)
                 Text(title).font(.headline).foregroundStyle(off ? .tertiary : .primary)
+                    .accessibilityAddTraits([.isHeader, .isButton])
+                    .accessibilityValue(open ? tr("Expanded") : tr("Collapsed"))
+                    .accessibilityAction { toggle() }
                 Spacer()
                 header
                 if !eye.isEmpty {
@@ -192,7 +199,7 @@ struct ToolSection<Content: View, Header: View>: View {
             }
             .frame(minHeight: 40)
             .contentShape(.rect)
-            .onTapGesture { withAnimation(.snappy(duration: 0.25)) { open.toggle() } }
+            .onTapGesture(perform: toggle)
             if open {
                 VStack(alignment: .leading, spacing: 10) { content }
                     .padding(.bottom, 12)

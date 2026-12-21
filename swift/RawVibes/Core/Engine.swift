@@ -106,7 +106,7 @@ final class Doc {
     func answer(_ id: Int, paths: [URL] = [], name: String = "", cancelled: Bool = false) {
         // A late answer (the Mac's save panel) leaves a newer request alone.
         if dialog?.id == id { dialog = nil }
-        paths.forEach(Access.keep)
+        Access.keep(paths)
         cmd("dialogAnswer", ["id": id, "paths": paths.map(\.path), "name": name, "cancelled": cancelled])
     }
 
@@ -165,9 +165,11 @@ final class Doc {
         }
     }
 
-    fileprivate func toast(_ text: String, _ action: String, _ id: Int32) {
+    func toast(_ text: String, _ action: String = "", _ id: Int32 = 0) {
         let t = Toast(text: text, action: action, actionID: id)
         toasts.append(t)
+        // It comes and goes away from VoiceOver's cursor.
+        AccessibilityNotification.Announcement(text).post()
         Task {
             try? await Task.sleep(for: .seconds(action.isEmpty ? 4 : 8))
             dismiss(t)

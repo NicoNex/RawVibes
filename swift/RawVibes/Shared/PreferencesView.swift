@@ -66,7 +66,7 @@ struct PreferencesView: View {
                     ForEach(Array(policies.enumerated()), id: \.offset) { i, p in Text(p["name"].string ?? "").tag(i) }
                 }
                 Caption(engine.c["policies"][pr["policy"].int ?? 0]["hint"].string ?? "")
-                CommitField(title: tr("File name suffix"), value: pr["suffix"].string ?? "", live: true) { engine.cmd("exportSuffix", ["text": $0]) }
+                CommitField(title: tr("File name suffix"), value: pr["suffix"].string ?? "") { engine.cmd("exportSuffix", ["text": $0]) }
                 Caption(tr("Exported photos are named after the original plus this suffix (_edit when empty)."))
             }
             Section(tr("Author")) {
@@ -111,11 +111,10 @@ private struct AiModels: View {
     }
 }
 
-/// A text field that sends what was typed when done (or as typed, `live`), and follows the editor otherwise.
+/// A text field that sends what is typed as it is, so none is lost when the field goes, and follows the editor otherwise.
 struct CommitField: View {
     let title: String
     let value: String
-    var live = false
     /// Shown while empty; the title by default, nothing where the title is already over the field.
     var prompt: String?
     let commit: (String) -> Void
@@ -127,9 +126,11 @@ struct CommitField: View {
             .focused($focused)
             .onAppear { text = value }
             .onChange(of: value) { if !focused { text = value } }
-            .onChange(of: text) { if live && focused { commit(text) } }
-            .onChange(of: focused) { if !focused && !live && text != value { commit(text) } }
+            // Also what the keyboard corrects as the field is left.
+            .onChange(of: text) { if focused || text != value { commit(text) } }
             .onSubmit { commit(text) }
+            // What the editor made of it: a name left empty is the default one.
+            .onChange(of: focused) { if !focused { text = value } }
     }
 }
 

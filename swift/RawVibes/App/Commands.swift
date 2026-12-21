@@ -10,13 +10,19 @@ struct EditorCommands: Commands {
     private var inEditor: Bool { !s["library"].bool }
     private func cmd(_ name: String, _ args: [String: Any] = [:]) { engine.cmd(name, args) }
 
-    /// A text field being typed in undoes its own typing: `action` goes to it, and `true` says so.
-    private func textField(_ action: String) -> Bool {
+    /// A text field being typed in undoes (or redoes) its own typing; `true` says there is one.
+    private func textField(redo: Bool) -> Bool {
         #if os(macOS)
         guard NSApp.keyWindow?.firstResponder is NSText else { return false }
-        return NSApp.sendAction(Selector(action), to: nil, from: nil)
+        return NSApp.sendAction(Selector(redo ? "redo:" : "undo:"), to: nil, from: nil)
         #else
-        return false
+        UIResponder.first = nil
+        UIApplication.shared.sendAction(#selector(UIResponder.noteFirst), to: nil, from: nil, for: nil)
+        guard let field = UIResponder.first, field is UITextInput else { return false }
+        if let typing = field.undoManager {
+            if redo, typing.canRedo { typing.redo() } else if !redo, typing.canUndo { typing.undo() }
+        }
+        return true
         #endif
     }
 
@@ -38,12 +44,11 @@ struct EditorCommands: Commands {
                 .disabled(!inEditor)
         }
         CommandGroup(replacing: .undoRedo) {
-            Button(tr("Undo")) { if !textField("undo:") { cmd("undo") } }
+            // Never disabled: a text field may have typing to undo where the photo has no edit.
+            Button(tr("Undo")) { if !textField(redo: false), inEditor { cmd("undo") } }
                 .keyboardShortcut("z")
-                .disabled(!s["undo"].bool)
-            Button(tr("Redo")) { if !textField("redo:") { cmd("redo") } }
+            Button(tr("Redo")) { if !textField(redo: true), inEditor { cmd("redo") } }
                 .keyboardShortcut("z", modifiers: [.command, .shift])
-                .disabled(!s["redo"].bool)
         }
         CommandGroup(after: .pasteboard) {
             Divider()
@@ -82,7 +87,16 @@ struct EditorCommands: Commands {
                 cmd("browse", ["on": true])
             }
             .keyboardShortcut("f")
+            .disabled(!inEditor)
             Button(tr("Reload LUTs")) { cmd("reload") }
         }
     }
 }
+
+#if os(iOS)
+extension UIResponder {
+    /// The first responder, once an action sent to it has called `noteFirst`.
+    fileprivate static weak var first: UIResponder?
+    @objc fileprivate func noteFirst() { UIResponder.first = self }
+}
+#endif

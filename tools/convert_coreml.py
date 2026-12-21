@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""An ONNX network as a Core ML program, for iPadOS, which has no ONNX Runtime.
+"""An ONNX network as a Core ML program, for iPadOS, which has no ONNX Runtime, and for Macs, where it is faster.
 
 Writes 0.mil and 0.bin (a compiled model less its weights) and 0.json: where in the file the app downloads anyway each
 weight is (byte offset, then [count, byte stride] an axis, 16 bits at a time), as tools/convert_sam3_coreml.py does for

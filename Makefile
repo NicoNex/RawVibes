@@ -30,13 +30,9 @@ DTMODEL    := target/models/rawdenoise-nind.dtmodel
 SAM3       := models/sam3/prompts.bin models/sam3/LICENSE
 # The graphs of the networks that deblur (tools/convert_deblur.py).
 DEBLUR     := models/deblur/nafnet.onnx models/deblur/lakdnet.onnx
-# And for Apple's Neural Engine, in the macOS bundles: SAM 3's image encoder (tools/convert_sam3_coreml.py) and the
-# networks that deblur (tools/convert_coreml.py).
-# SAM 3's decoder runs on the ONNX Runtime there.
-SAM3_COREML := $(wildcard models/sam3/coreml/*)
-COREML_MAC := $(SAM3_COREML) $(wildcard models/coreml/nafnet/* models/coreml/lakdnet/*)
-# iPadOS has no ONNX Runtime: every network as Core ML programs.
-COREML_IOS := $(SAM3_COREML) $(wildcard models/coreml/*/*)
+# The same networks as Core ML programs, in the macOS bundles and on iPadOS, which has no ONNX Runtime: SAM 3's image
+# encoder (tools/convert_sam3_coreml.py), its decoder and the networks that deblur (tools/convert_coreml.py).
+COREML     := $(wildcard models/sam3/coreml/* models/coreml/*/*)
 # ONNX Runtime (MIT), which runs the AI masks' networks, for the macOS and Windows bundles: Linux has it as a
 # package. On Windows the DirectML build, for any GPU, with the DirectML it needs.
 ORT        := target/onnxruntime
@@ -108,9 +104,9 @@ target/locale/%/LC_MESSAGES/$(BIN).mo: po/%.po
 
 pot:
 	xgettext -L Rust --from-code=UTF-8 -k --keyword=gettext --keyword='gettext!' \
-	  --package-name=RawVibes -o po/$(BIN).pot gtk/src/*.rs qt/src/*.rs qt/src/app/*.rs
-	# The Qt interface's QML: Store.tr("…") reads the same catalogue.
-	xgettext -L JavaScript --from-code=UTF-8 -k --keyword=tr -j -o po/$(BIN).pot qt/qml/*.qml
+	  --package-name=RawVibes -o po/$(BIN).pot gtk/src/*.rs qt/src/*.rs shell/src/*.rs shell/src/app/*.rs
+	# The Qt interface's QML and the Swift app: tr("…") reads the same catalogue. JavaScript is near enough to Swift.
+	xgettext -L JavaScript --from-code=UTF-8 -k --keyword=tr -j -o po/$(BIN).pot qt/qml/*.qml $$(find swift/RawVibes -name '*.swift' | sort)
 	for l in $(LINGUAS); do msgmerge -U --backup=none po/$$l.po po/$(BIN).pot; done
 
 target/release/$(BIN):
@@ -166,10 +162,9 @@ run-swift run-swift-debug:
 	open -a "$(CURDIR)/$(call SWIFTAPP,$(CONF))" $(FILE)
 
 # The Swift app's bundle data (swift/scripts/rust.sh): `make share-into RES=<Resources> FRAMEWORKS=<Frameworks>`, MAC=1 for the
-# Mac (the Neural Engine's programs), else iPadOS's Core ML programs. ONNX Runtime goes beside it in Frameworks only on
-# the Mac, if downloaded.
+# Mac, whose ONNX Runtime goes beside it in Frameworks, if downloaded.
 share-into: locale lensfun
-	$(call share_data,$(RES),$(if $(MAC),$(COREML_MAC),$(COREML_IOS)))
+	$(call share_data,$(RES),$(COREML))
 	$(if $(MAC),$(if $(wildcard $(ORT)/$(ORT_MAC)),$(call ort_mac,$(FRAMEWORKS),$(RES)/share/licenses/onnxruntime)))
 
 # install-gtk and install-qt take the binaries as built (`make release` builds both).
@@ -230,7 +225,7 @@ dmg: release models target/RawVibes.icns $(ORT)/$(ORT_MAC)
 	install -m755 target/release/$(BIN) $(APP)/Contents/MacOS/$(BIN)-bin
 	install -m755 packaging/macos/launcher $(APP)/Contents/MacOS/$(BIN)
 	$(call plist,RawVibes,$(APP_ID),$(BIN)) > $(APP)/Contents/Info.plist
-	$(call share_data,$(APP)/Contents,$(COREML_MAC))
+	$(call share_data,$(APP)/Contents,$(COREML))
 	install -m644 $(BREW)/share/glib-2.0/schemas/gschemas.compiled $(APP)/Contents/share/glib-2.0/schemas/
 	cp -RL $(BREW)/share/icons $(APP)/Contents/share/
 	install -d $(APP)/Contents/share/icons/hicolor/scalable/actions
@@ -269,7 +264,7 @@ dmg-qt: qt models target/RawVibes.icns $(ORT)/$(ORT_MAC)
 	install -m755 target/release/$(BIN)-qt $(QTAPP)/Contents/MacOS/$(BIN)-qt
 	$(call plist,RawVibes Qt,$(APP_ID).Qt,$(BIN)-qt) > $(QTAPP)/Contents/Info.plist
 	cp target/RawVibes.icns $(QTAPP)/Contents/Resources/
-	$(call share_data,$(QTAPP)/Contents,$(COREML_MAC))
+	$(call share_data,$(QTAPP)/Contents,$(COREML))
 	macdeployqt $(QTAPP) -qmldir=qt/qml
 	$(call ort_mac,$(QTAPP)/Contents/Frameworks,$(QTAPP)/Contents/share/licenses/onnxruntime)
 	codesign --force --deep -s - $(QTAPP)

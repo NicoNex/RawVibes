@@ -515,20 +515,22 @@ fn ai_pack(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) n: vec
     tensor[i] = out[y * p.width + x] / p.clip[colour(x, y)];
 }
 
-var<workgroup> sums: array<vec2<f32>, 256>;
+var<workgroup> sums: array<vec3<f32>, 256>;
 
 /// gain[0] = mean(input) / mean(output), or 1 when the output's mean is ~0.
+/// gain[1] = 1 if the net ran: not when nothing but zeros came of an input that is not.
 @compute @workgroup_size(256)
 fn ai_gain(@builtin(local_invocation_index) lid: u32) {
     let tt = ai.tw * ai.th;
     let nin = ai_channels() * tt;
     let nout = 3u * tt * ai.s * ai.s;
-    var s = vec2<f32>(0.0);
+    // Sums of the input, of the output and of its magnitudes.
+    var s = vec3<f32>(0.0);
     // Bayer: each G plane at half weight, so both means are over R, G and B once.
     for (var i = lid; i < nin; i += 256u) {
         s.x += tensor[i] * select(1.0, 0.5, nin == 4u * tt && (i / tt == 1u || i / tt == 2u));
     }
-    for (var i = lid; i < nout; i += 256u) { s.y += net[i]; }
+    for (var i = lid; i < nout; i += 256u) { s += vec3<f32>(0.0, net[i], abs(net[i])); }
     sums[lid] = s;
     workgroupBarrier();
     for (var k = 128u; k > 0u; k >>= 1u) {
@@ -536,8 +538,9 @@ fn ai_gain(@builtin(local_invocation_index) lid: u32) {
         workgroupBarrier();
     }
     if lid == 0u {
-        let m = sums[0] / vec2<f32>(f32(3u * tt), f32(nout));
+        let m = sums[0].xy / vec2<f32>(f32(3u * tt), f32(nout));
         gain[0] = select(1.0, m.x / m.y, abs(m.y) > 1e-6 * abs(m.x));
+        gain[1] = select(1.0, 0.0, sums[0].z == 0.0 && m.x != 0.0);
     }
 }
 

@@ -8,7 +8,9 @@
 //! They see the photo at full size, in overlapping tiles: at half or a quarter first, where a blur spans as few pixels
 //! as in the small photos they learned from, they restored 2–10 dB less (`deblurs_what_it_is_for`).
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use rayon::prelude::*;
 
@@ -47,21 +49,33 @@ fn load(model: Model) -> Result<Net, String> {
     Net::load(graph, true)
 }
 
+/// A network: a tile's planes in, the same sharp.
 type Tiles = Box<dyn FnMut(Vec<f32>) -> Result<Vec<f32>, String>>;
+/// What loads one, on the thread that runs it.
+type Load = Box<dyn FnOnce() -> Result<Tiles, String> + Send>;
 
-/// A tile's planes in, the same sharp: by its Core ML program on Apple silicon, in 16 bits on the Neural Engine, five
-/// times as fast as the ONNX Runtime; which an older macOS (before 15) runs instead.
-fn tiles(model: Model) -> Result<Tiles, String> {
+/// The network, once for each processor to run it on. On Apple silicon its Core ML program, in 16 bits on the Neural
+/// Engine, five times as fast as the ONNX Runtime (which an older macOS, before 15, runs instead); on a Mac on the GPU
+/// too, which takes what tiles it can meanwhile. An iPad has no memory for both.
+fn tiles(model: Model) -> Vec<Load> {
     #[cfg(any(all(target_os = "macos", target_arch = "aarch64"), target_os = "ios"))]
     if objc2::available!(ios = 18.0, macos = 15.0) {
-        let net = crate::coreml::Programs::of(&model.path()?)?;
-        return Ok(Box::new(move |tile: Vec<f32>| {
-            net.run(&[("image", &[1, 3, TILE, TILE], &tile)], &["sharp"])?
-                .pop()
-                .ok_or("the network gave no photo".into())
-        }));
+        use objc2_core_ml::MLComputeUnits as Units;
+        let on: &[Units] =
+            if cfg!(target_os = "ios") { &[Units::All] } else { &[Units::CPUAndNeuralEngine, Units::CPUAndGPU] };
+        let load = |units: Units| -> Load {
+            Box::new(move || {
+                let net = crate::coreml::Programs::of(&model.path()?, units)?;
+                Ok(Box::new(move |tile: Vec<f32>| {
+                    net.run(&[("image", &[1, 3, TILE, TILE], &tile)], &["sharp"])?
+                        .pop()
+                        .ok_or("the network gave no photo".into())
+                }))
+            })
+        };
+        return on.iter().map(|units| load(*units)).collect();
     }
-    onnx(model)
+    vec![Box::new(move || onnx(model))]
 }
 
 #[cfg(not(target_os = "ios"))]
@@ -91,18 +105,15 @@ pub(crate) fn run(
     if cancel.load(Ordering::Relaxed) {
         return Ok(None);
     }
-    let work = || restore(&mut tiles(model)?, px, size, cancel, progress);
+    let work = || restore(tiles(model), px, size, cancel, progress);
     #[cfg(any(all(target_os = "macos", target_arch = "aarch64"), target_os = "ios"))]
     return crate::coreml::guarded(&model.path()?, work);
     #[cfg(not(any(all(target_os = "macos", target_arch = "aarch64"), target_os = "ios")))]
     work()
 }
 
-/// A network: a tile's planes in, the same sharp.
-type See<'a> = dyn FnMut(Vec<f32>) -> Result<Vec<f32>, String> + 'a;
-
 fn restore(
-    net: &mut See,
+    nets: Vec<Load>,
     mut px: Vec<Px>,
     (w, h): (usize, usize),
     cancel: &AtomicBool,
@@ -112,21 +123,59 @@ fn restore(
     let (xs, ys) = (starts(w), starts(h));
     let (wx, wy) = (weights(&xs, w), weights(&ys, h));
     let seen = |p: &Px| p.map(|v| encode((v * gain).clamp(0.0, 1.0)));
+    let tile = |k: usize| -> Vec<Px> {
+        let (x0, y0) = (xs[k % xs.len()], ys[k / xs.len()]);
+        let at = |i: usize| mirror(y0 + i / TILE, h) * w + mirror(x0 + i % TILE, w);
+        (0..TILE * TILE).into_par_iter().map(|i| seen(&px[at(i)])).collect()
+    };
+    let count = xs.len() * ys.len();
     // What the network adds to what it sees.
     let mut added = vec![[0.0; 3]; px.len()];
-    for (i, (y0, wy)) in ys.iter().zip(&wy).enumerate() {
-        for (j, (x0, wx)) in xs.iter().zip(&wx).enumerate() {
-            if cancel.load(Ordering::Relaxed) {
-                return Ok(None);
+    let mut done = 0;
+    // The tiles left to take, and how many are not done: a network that fails gives its tile back, and ends.
+    let (left, undone) = (Mutex::new((0..count).rev().collect::<Vec<_>>()), AtomicUsize::new(count));
+    let tiles = || left.lock().unwrap_or_else(|e| e.into_inner());
+    // Each network takes the next tile when it is free; one at a time waits to be added.
+    let run = |load: Load, send: std::sync::mpsc::SyncSender<(usize, Vec<Px>, Vec<f32>)>| -> Result<(), String> {
+        let mut net = load()?;
+        while !cancel.load(Ordering::Relaxed) {
+            let next = tiles().pop();
+            let Some(k) = next else {
+                if undone.load(Ordering::Relaxed) == 0 {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(5)); // the other's may come back
+                continue;
+            };
+            let work = || -> Result<_, String> {
+                let tile = tile(k);
+                let sharp = net((0..3).flat_map(|c| tile.iter().map(move |p| p[c])).collect())?;
+                Ok((tile, sharp))
+            };
+            let result = catch_unwind(AssertUnwindSafe(work)).unwrap_or_else(|_| Err("the network failed".into()));
+            let (tile, sharp) = result.inspect_err(|_| tiles().push(k))?;
+            undone.fetch_sub(1, Ordering::Relaxed);
+            if send.send((k, tile, sharp)).is_err() {
+                break;
             }
-            let tile: Vec<Px> = (0..TILE * TILE)
-                .into_par_iter()
-                .map(|k| seen(&px[mirror(y0 + k / TILE, h) * w + mirror(x0 + k % TILE, w)]))
-                .collect();
-            let planes = (0..3).flat_map(|c| tile.iter().map(move |p| p[c])).collect();
-            let sharp = net(planes)?;
-            added[y0 * w..].par_chunks_mut(w).zip(wy).enumerate().for_each(|(y, (row, wy))| {
-                for (x, (a, wx)) in row[*x0..].iter_mut().zip(wx).enumerate() {
+        }
+        Ok(())
+    };
+    let run = &run;
+    let failed = std::thread::scope(|scope| {
+        let (send, sharpened) = std::sync::mpsc::sync_channel(1);
+        let running: Vec<_> = nets
+            .into_iter()
+            .map(|load| {
+                let send = send.clone();
+                scope.spawn(move || run(load, send))
+            })
+            .collect();
+        drop(send);
+        for (k, tile, sharp) in sharpened {
+            let (x0, wx, wy) = (xs[k % xs.len()], &wx[k % xs.len()], &wy[k / xs.len()]);
+            added[ys[k / xs.len()] * w..].par_chunks_mut(w).zip(wy).enumerate().for_each(|(y, (row, wy))| {
+                for (x, (a, wx)) in row[x0..].iter_mut().zip(wx).enumerate() {
                     let was = tile[y * TILE + x];
                     for c in 0..3 {
                         let v = sharp[(c * TILE + y) * TILE + x] - was[c];
@@ -135,8 +184,14 @@ fn restore(
                     }
                 }
             });
-            progress((i * xs.len() + j + 1) as f32 / (xs.len() * ys.len()) as f32);
+            done += 1;
+            progress(done as f32 / count as f32);
         }
+        running.into_iter().find_map(|t| t.join().unwrap_or_else(|_| Err("the network failed".into())).err())
+    });
+    if done < count {
+        // No network was left to take them.
+        return if cancel.load(Ordering::Relaxed) { Ok(None) } else { Err(failed.unwrap_or_default()) };
     }
     // Blur moves light around, no further than its size: sharp or not, an area is as bright and of the same colour.
     let tint = shrink(&added, (w, h));
@@ -221,6 +276,10 @@ fn enlarged(img: &[Px], (w, h): (usize, usize), x: usize, y: usize) -> Px {
 mod tests {
     use super::*;
 
+    fn net(f: impl FnMut(Vec<f32>) -> Result<Vec<f32>, String> + Send + 'static) -> Load {
+        Box::new(|| Ok(Box::new(f)))
+    }
+
     /// Soft shapes of many sizes, some past white.
     fn scene(w: usize, h: usize) -> Vec<Px> {
         let wave = |x: f32, y: f32, f: f32| 0.5 + 0.5 * ((x * f).sin() * (y * f * 0.8).cos() * 4.0).tanh();
@@ -246,7 +305,7 @@ mod tests {
     fn a_network_that_does_nothing_changes_nothing() {
         for (w, h) in [(300, 200), (512, 512), (1031, 777)] {
             let px = scene(w, h);
-            let out = restore(&mut Ok, px.clone(), (w, h), &AtomicBool::new(false), &|_| {}).unwrap().unwrap();
+            let out = restore(vec![net(Ok)], px.clone(), (w, h), &AtomicBool::new(false), &|_| {}).unwrap().unwrap();
             let worst = px.iter().flatten().zip(out.iter().flatten()).map(|(a, b)| (a - b).abs()).fold(0.0, f32::max);
             assert!(worst < 1e-4, "{w}×{h}: {worst}");
         }
@@ -257,21 +316,47 @@ mod tests {
         let said = std::cell::RefCell::new(Vec::new());
         let tell = |f| said.borrow_mut().push(f);
         let px = scene(700, 600);
-        assert!(restore(&mut Ok, px.clone(), (700, 600), &AtomicBool::new(true), &tell).unwrap().is_none());
+        assert!(restore(vec![net(Ok)], px.clone(), (700, 600), &AtomicBool::new(true), &tell).unwrap().is_none());
         assert!(said.borrow().is_empty());
-        restore(&mut Ok, px, (700, 600), &AtomicBool::new(false), &tell).unwrap().unwrap();
+        restore(vec![net(Ok)], px, (700, 600), &AtomicBool::new(false), &tell).unwrap().unwrap();
         assert!(said.borrow().is_sorted() && said.borrow().last() == Some(&1.0));
+    }
+
+    /// Two networks share the tiles; one that cannot load or fails leaves them to the other. None left is an error.
+    #[test]
+    fn networks_share_the_tiles() {
+        let px = scene(1031, 777);
+        let go = |nets| restore(nets, px.clone(), (1031, 777), &AtomicBool::new(false), &|_| {}).map(Option::unwrap);
+        let absent = || -> Load { Box::new(|| Err("absent".into())) };
+        let fails = || net(|_| Err("full".into()));
+        let crashes = || net(|_| panic!("a crash"));
+        for nets in [
+            vec![net(Ok), net(Ok)],
+            vec![absent(), net(Ok)],
+            vec![fails(), net(Ok)],
+            vec![net(Ok), fails()],
+            vec![crashes(), net(Ok)],
+        ] {
+            let out = go(nets).unwrap();
+            let worst = px.iter().flatten().zip(out.iter().flatten()).map(|(a, b)| (a - b).abs()).fold(0.0, f32::max);
+            assert!(worst < 1e-4, "{worst}");
+        }
+        // As much on a photo of one tile.
+        let small = restore(vec![fails(), net(Ok)], scene(300, 200), (300, 200), &AtomicBool::new(false), &|_| {});
+        assert!(small.unwrap().is_some());
+        assert_eq!(go(vec![absent()]), Err("absent".into()));
+        assert_eq!(go(vec![fails(), fails()]), Err("full".into()));
     }
 
     /// A network that tints the photo does not get through; what it sharpens does.
     #[test]
     fn colours_stay() {
         let px = scene(700, 600);
-        let mut green = |t: Vec<f32>| {
+        let green = |t: Vec<f32>| {
             let of = |(i, v): (usize, f32)| v + [-0.02, 0.02, -0.01][i / (TILE * TILE)] + 0.05 * (i % 2) as f32 - 0.025;
             Ok(t.into_iter().enumerate().map(of).collect())
         };
-        let out = restore(&mut green, px.clone(), (700, 600), &AtomicBool::new(false), &|_| {}).unwrap().unwrap();
+        let out = restore(vec![net(green)], px.clone(), (700, 600), &AtomicBool::new(false), &|_| {}).unwrap().unwrap();
         let mean = |px: &[Px], c: usize| px.iter().map(|p| encode(p[c].min(1.0))).sum::<f32>() / px.len() as f32;
         for c in 0..3 {
             assert!((mean(&out, c) - mean(&px, c)).abs() < 0.003, "channel {c}");
@@ -302,8 +387,9 @@ mod tests {
     #[test]
     fn what_is_not_a_number_is_left_out() {
         let px = scene(300, 200);
-        let mut broken = |t: Vec<f32>| Ok(vec![f32::NAN; t.len()]);
-        let out = restore(&mut broken, px.clone(), (300, 200), &AtomicBool::new(false), &|_| {}).unwrap().unwrap();
+        let broken = |t: Vec<f32>| Ok(vec![f32::NAN; t.len()]);
+        let out =
+            restore(vec![net(broken)], px.clone(), (300, 200), &AtomicBool::new(false), &|_| {}).unwrap().unwrap();
         assert_eq!(px, out);
     }
 

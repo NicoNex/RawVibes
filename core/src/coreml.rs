@@ -102,21 +102,33 @@ fn weights(recipe: &Recipe, source: &fs::File, to: &fs::File) -> Option<()> {
     })
 }
 
-/// The programs that come with the app in `models/<name>`, with the weights of `source`, in a folder beside it; made if
-/// it is not there.
-fn programs(source: &Path, name: &str, dir: &Path) -> Result<usize, String> {
-    let count = (0..).take_while(|i| crate::segment::shipped(&format!("{name}/{i}.mil")).is_some()).count();
-    if count == 0 {
-        return Err(format!("models/{name} is missing"));
-    }
+/// How many programs come with the app in `models/<name>`.
+fn shipped_programs(name: &str) -> usize {
+    (0..).take_while(|i| crate::segment::shipped(&format!("{name}/{i}.mil")).is_some()).count()
+}
+
+/// How many programs of `name` are in `dir`; `None` unless all are, as they come with the app.
+fn made(name: &str, dir: &Path) -> Option<usize> {
+    let count = shipped_programs(name);
     // Made, and of these programs: one that changed is of another length (else raise VERSION).
     let len = |f: Option<std::path::PathBuf>| f.and_then(|f| fs::metadata(f).ok()).map(|m| m.len());
-    let made = |i| {
+    let same = |i| {
         len(Some(dir.join(format!("{i}.mlmodelc/model.mil"))))
             == len(crate::segment::shipped(&format!("{name}/{i}.mil")))
     };
-    if fs::read_to_string(dir.join("version")).is_ok_and(|v| v == VERSION) && (0..count).all(made) {
+    let version = fs::read_to_string(dir.join("version")).is_ok_and(|v| v == VERSION);
+    (count > 0 && version && (0..count).all(same)).then_some(count)
+}
+
+/// The programs that come with the app in `models/<name>`, with the weights of `source`, in a folder beside it; made if
+/// it is not there.
+fn programs(source: &Path, name: &str, dir: &Path) -> Result<usize, String> {
+    if let Some(count) = made(name, dir) {
         return Ok(count);
+    }
+    let count = shipped_programs(name);
+    if count == 0 {
+        return Err(format!("models/{name} is missing"));
     }
     let err = |e: std::io::Error| e.to_string();
     let part = dir.with_extension("part");
@@ -179,16 +191,18 @@ pub(crate) fn encode(onnx: &Path, image: &[f32]) -> Result<[Vec<f32>; 4], String
     if let Some(why) = &*failed {
         return Err(why.clone());
     }
-    let seen = guarded(onnx, || Programs::open(onnx, "sam3/coreml", MLComputeUnits::CPUAndNeuralEngine)?.encode(image))
-        .inspect_err(|e| *failed = Some(e.clone()))?;
+    let work = || Programs::open(onnx, "sam3/coreml", MLComputeUnits::CPUAndNeuralEngine)?.encode(image);
+    // Not what `guarded` refuses: deleting the network, as it says, lets it run again.
+    let seen = guarded(onnx, || work().inspect_err(|e| *failed = Some(e.clone())))?;
     let [a, b, c] = seen;
     Ok([a, b, c, positions()])
 }
 
-/// `work` with the network of `source`, unless it ended RawVibes the last time: iPadOS kills an app that asks too
+/// `work` with the network of `source`, unless it ended RawVibes the last two times: iPadOS kills an app that asks too
 /// much memory, with no error to catch, and the photo left open would run it again at every start. Then it says so
-/// instead. Another build of the app tries again, as does the network downloaded again. One run at a time, so that
-/// the mark is the one that did not come back.
+/// instead. Twice, as an app closed from the switcher, or in the background, leaves the same mark. Another build of the
+/// app tries again, as does the network downloaded again. One run at a time, so that the mark is the one that did not
+/// come back.
 pub(crate) fn guarded<T>(source: &Path, work: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
     if !cfg!(any(target_os = "ios", test)) {
         return work();
@@ -202,12 +216,15 @@ pub(crate) fn guarded<T>(source: &Path, work: impl FnOnce() -> Result<T, String>
         }
     }
     let mark = Mark(source.with_extension("running"));
-    if fs::read_to_string(&mark.0).is_ok_and(|b| b == build()) {
+    let build = build();
+    let before = fs::read_to_string(&mark.0).unwrap_or_default();
+    let times = before.lines().filter(|b| *b == build).count();
+    if times >= 2 {
         // Kept: not this run's to take away.
         std::mem::forget(mark);
-        return Err("it closed RawVibes the last time: delete it in the settings to try again".into());
+        return Err("it closed RawVibes the last times: delete it in the settings to try again".into());
     }
-    let _ = fs::write(&mark.0, build());
+    let _ = fs::write(&mark.0, format!("{build}\n").repeat(times + 1));
     work()
 }
 
@@ -221,20 +238,29 @@ fn build() -> String {
 pub(crate) struct Programs(Vec<Retained<MLModel>>);
 
 impl Programs {
-    /// The program the app comes with for the network in `source` (`models/coreml/<its name>`), on whichever units
-    /// Core ML picks: the Neural Engine for one in 16 bits.
-    pub(crate) fn of(source: &Path) -> Result<Self, String> {
+    /// The program the app comes with for the network in `source` (`models/coreml/<its name>`), on `units`.
+    pub(crate) fn of(source: &Path, units: MLComputeUnits) -> Result<Self, String> {
         let name = format!("coreml/{}", source.file_stem().and_then(|s| s.to_str()).ok_or("not a model")?);
-        Self::open(source, &name, MLComputeUnits::All)
+        Self::open(source, &name, units)
     }
 
     /// `name`'s programs with the weights of `source` (see [`programs`]); the first time takes a while.
     pub(crate) fn open(source: &Path, name: &str, units: MLComputeUnits) -> Result<Self, String> {
         let dir = source.with_file_name(name.replace('/', "-"));
-        // One RawVibes at a time.
+        // Several may load them at once, on the Neural Engine and on the GPU; one at a time makes them.
         let lock = fs::File::create(dir.with_extension("lock")).map_err(|e| e.to_string())?;
-        lock.lock().map_err(|e| e.to_string())?;
-        let count = programs(source, name, &dir)?;
+        let count = loop {
+            lock.lock_shared().map_err(|e| e.to_string())?;
+            if let Some(count) = made(name, &dir) {
+                break count;
+            }
+            lock.unlock().map_err(|e| e.to_string())?;
+            // Else another makes them: waited for above, not here, where its load too would be waited for.
+            if lock.try_lock().is_ok() {
+                programs(source, name, &dir)?;
+                lock.unlock().map_err(|e| e.to_string())?;
+            }
+        };
         let open = || {
             autoreleasepool(|_| {
                 // SAFETY: Core ML's, as documented.
@@ -248,8 +274,12 @@ impl Programs {
                 (0..count).map(open).collect::<Result<_, String>>().map(Self)
             })
         };
-        // Made again next time.
-        open().inspect_err(|_| drop(fs::remove_dir_all(&dir)))
+        open().inspect_err(|_| {
+            // Made again next time, unless another is loading them.
+            if lock.unlock().is_ok() && lock.try_lock().is_ok() {
+                let _ = fs::remove_dir_all(&dir);
+            }
+        })
     }
 
     /// `outputs` of the first program, from those of `inputs` it takes: (name, shape, values).
@@ -357,8 +387,17 @@ mod tests {
     fn what_ended_the_app_is_not_run_again() {
         let source = std::env::temp_dir().join(format!("rawvibes-guard-{}.onnx", std::process::id()));
         assert_eq!(guarded(&source, || Ok(1)), Ok(1));
-        // As a run that never came back leaves it.
-        fs::write(source.with_extension("running"), build()).unwrap();
+        // As runs that never came back leave it: once may be the user closing the app.
+        let left = |times| fs::write(source.with_extension("running"), format!("{}\n", build()).repeat(times)).unwrap();
+        left(1);
+        assert_eq!(guarded(&source, || Ok(1)), Ok(1));
+        left(1);
+        guarded(&source, || {
+            assert_eq!(fs::read_to_string(source.with_extension("running")).unwrap().lines().count(), 2);
+            Ok(())
+        })
+        .unwrap();
+        left(2);
         assert!(guarded(&source, || Ok(1)).is_err());
         fs::write(source.with_extension("running"), "another build").unwrap();
         assert_eq!(guarded(&source, || Ok(2)), Ok(2));

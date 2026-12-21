@@ -29,9 +29,9 @@ const WIDTHS: [u32; 4] = [32, 64, 128, 256];
 
 pub struct UNet {
     variant: Variant,
-    /// Every weight and bias, as `Weights::data`.
+    /// Every weight and bias, laid out as `unet.wgsl` reads them.
     weights: wgpu::Buffer,
-    /// (offset of weight, offset of bias) by tensor name stem, e.g. "convs1.0".
+    /// (offset of weight, offset of bias) in fours, by tensor name stem, e.g. "convs1.0".
     layers: HashMap<String, (u32, u32)>,
     conv: wgpu::ComputePipeline,
     convt: wgpu::ComputePipeline,
@@ -58,19 +58,46 @@ struct Op<'a> {
 
 impl UNet {
     pub fn new(gpu: &Gpu, w: &Weights) -> Self {
-        let pipeline = crate::gpu::shader(&gpu.device, "unet.wgsl", include_str!("unet.wgsl"));
+        // `conv` fills its `tile` before it reads it: zeroed first in every workgroup, as WebGPU has it, a photo took
+        // several times as long on Apple's GPUs.
+        let options =
+            wgpu::PipelineCompilationOptions { zero_initialize_workgroup_memory: false, ..Default::default() };
+        let pipeline = crate::gpu::shader_with(&gpu.device, "unet.wgsl", include_str!("unet.wgsl"), options);
+        // By output block, input block, tap: 8 outputs × 8 inputs, in fours of outputs; zeros past the last.
+        let mut data: Vec<f32> = Vec::with_capacity(w.data.len() + 1024);
         let layers = w
             .tensors
             .as_chunks::<2>()
             .0
             .iter()
-            .map(|pair| {
-                (pair[0].name.trim_end_matches(".weight").to_string(), (pair[0].offset as u32, pair[1].offset as u32))
+            .map(|[weight, bias]| {
+                let name = weight.name.trim_end_matches(".weight");
+                let [a, b, k, _] = weight.shape[..] else { panic!("a kernel of four dimensions") };
+                // ONNX: [cout, cin, k, k], transposed convolutions [cin, cout, k, k].
+                let up = name.starts_with("up");
+                let (cout, cin) = if up { (b, a) } else { (a, b) };
+                let from = &w.data[weight.offset..];
+                let w_off = data.len() as u32 / 4;
+                for o0 in (0..cout).step_by(8) {
+                    for i0 in (0..cin).step_by(8) {
+                        for tap in 0..k * k {
+                            for n in 0..64 {
+                                let (o, i) = (o0 + n / 32 * 4 + n % 4, i0 + n / 4 % 8);
+                                let at = if up { i * cout + o } else { o * cin + i };
+                                data.push(if o < cout && i < cin { from[at * k * k + tap] } else { 0.0 });
+                            }
+                        }
+                    }
+                }
+                let b_off = data.len() as u32 / 4;
+                data.extend_from_slice(&w.data[bias.offset..][..cout]);
+                data.resize(data.len().next_multiple_of(8), 0.0);
+                (name.to_string(), (w_off, b_off))
             })
             .collect();
         Self {
             variant: w.variant,
-            weights: gpu.storage(bytemuck::cast_slice(&w.data)),
+            weights: gpu.storage(bytemuck::cast_slice(&data)),
             layers,
             conv: pipeline("conv"),
             convt: pipeline("convt"),
@@ -102,8 +129,7 @@ impl UNet {
     /// Runs the network on `input` (planar, 4 channels for Bayer, 3 for
     /// linear, `w` × `h`, both multiples of 16). The output is 3 planar
     /// channels at `w` × `h` (linear) or `2w` × `2h` (Bayer).
-    // shortcut: allocates every intermediate, params buffer and bind group per call;
-    // keep them per tile size once tiling runs it per tile.
+    // Buffers and bind groups are made anew for each tile: next to a tile's work it does not show (measured).
     pub fn run(&self, gpu: &Gpu, input: &wgpu::Buffer, w: u32, h: u32) -> wgpu::Buffer {
         debug_assert!(w.is_multiple_of(16) && h.is_multiple_of(16), "UtNet2 needs multiples of 16, got {w}×{h}");
         let bayer = self.variant == Variant::Bayer;

@@ -38,7 +38,7 @@ struct AiParams {
 /// The largest tile edge (packed pixels) whose biggest UtNet2 buffer, the
 /// first decoder concat (64 channels × T² f32), the GPU can bind. At most
 /// 512: a tile's activations take ~1132·T² bytes (300 MB), which a 2 GB GPU
-/// holds next to the photo, and a tile keeps the worker busy for ~60 ms.
+/// holds next to the photo, and a tile keeps the worker busy for ~0.3 s on an M2.
 pub(crate) fn tile_edge(max_binding: u64) -> Result<u32, String> {
     [512, 256]
         .into_iter()
@@ -68,11 +68,10 @@ pub(crate) struct AiRun {
     /// The result, complete once [`AiRun::done`].
     pub(crate) level0: wgpu::Buffer,
     /// What the net reads (the reconstructed mosaic, or un-balanced
-    /// Rec.2020 pixels), the `RawParams`, one tile's input and its gain.
+    /// Rec.2020 pixels), the `RawParams`, one tile's input.
     source: wgpu::Buffer,
     params: wgpu::Buffer,
     tensor: wgpu::Buffer,
-    gain: wgpu::Buffer,
     /// Alignment and tile size; the position is set per tile.
     tile: AiParams,
     /// The visible area of the sensor.
@@ -177,7 +176,6 @@ impl Gpu {
             source,
             params: self.raw_params(raw, [0; 4]),
             tensor: self.buffer(channels * tw as u64 * th as u64 * 4, wgpu::BufferUsages::empty()),
-            gain: self.buffer(4, wgpu::BufferUsages::empty()),
             tile: AiParams {
                 ox,
                 oy,
@@ -203,7 +201,7 @@ impl Gpu {
     /// Runs the next tile of `run` and waits for it.
     pub(crate) fn ai_step(&self, run: &mut AiRun, net: &UNet) -> Result<(), String> {
         debug_assert!(self.raw.batch.borrow().is_none(), "AI denoise waits per tile: no batch may be open");
-        let AiParams { ox, oy, pw, ph, tw, th, s, .. } = run.tile;
+        let AiParams { ox, oy, pw, ph, s, .. } = run.tile;
         let (sx, sy) = run.core;
         let (cx, cy) = (run.next % run.tiles.0 * sx, run.next / run.tiles.0 * sy);
         let core = [cx, cy, (cx + sx).min(pw), (cy + sy).min(ph)];
@@ -222,22 +220,36 @@ impl Gpu {
         ];
         let tile = AiParams { tx: cx as i32 - OVERLAP as i32, ty: cy as i32 - OVERLAP as i32, core, rect, ..run.tile };
         let ai = self.storage(bytemuck::bytes_of(&tile));
-        let (p, r) = (&self.raw, &*run);
+        // macOS stops a command that keeps the GPU too long, when others are at it too, and wgpu does not say: the tile
+        // would be black.
+        for _ in 0..3 {
+            let gain = self.buffer(8, wgpu::BufferUsages::COPY_SRC);
+            self.ai_tile(run, net, &ai, &gain, rect);
+            // Also frees this tile's activations before the next allocates its own.
+            self.device.poll(wgpu::PollType::wait_indefinitely()).map_err(|e| format!("GPU lost: {e}"))?;
+            if self.read_f32(&gain)[1] != 0.0 {
+                run.next += 1;
+                return Ok(());
+            }
+        }
+        Err("the GPU is too busy for AI denoise".into())
+    }
+
+    /// Submits a tile of `r`, which goes to `rect`.
+    fn ai_tile(&self, r: &AiRun, net: &UNet, ai: &wgpu::Buffer, gain: &wgpu::Buffer, rect: [u32; 4]) {
+        let p = &self.raw;
+        let AiParams { tw, th, .. } = r.tile;
         let n = (r.tensor.size() / 4) as u32;
-        self.passes(&[(&p.ai_pack, &[(0, &r.params), (2, &r.source), (12, &ai), (13, &r.tensor)], grid(n))]);
+        self.passes(&[(&p.ai_pack, &[(0, &r.params), (2, &r.source), (12, ai), (13, &r.tensor)], grid(n))]);
         let out = net.run(self, &r.tensor, tw, th);
         self.passes(&[
-            (&p.ai_gain, &[(12, &ai), (13, &r.tensor), (14, &out), (15, &r.gain)], (1, 1)),
+            (&p.ai_gain, &[(12, ai), (13, &r.tensor), (14, &out), (15, gain)], (1, 1)),
             (
                 &p.ai_unpack,
-                &[(0, &r.params), (10, &r.level0), (12, &ai), (14, &out), (15, &r.gain)],
+                &[(0, &r.params), (10, &r.level0), (12, ai), (14, &out), (15, gain)],
                 grid((rect[2] - rect[0]) * (rect[3] - rect[1])),
             ),
         ]);
-        // Also frees this tile's activations before the next allocates its own.
-        self.device.poll(wgpu::PollType::wait_indefinitely()).map_err(|e| format!("GPU lost: {e}"))?;
-        run.next += 1;
-        Ok(())
     }
 }
 
@@ -361,6 +373,20 @@ mod tests {
             let (m, _) = mean_std(&px.iter().map(|p| p[c]).collect::<Vec<_>>());
             assert!((m / 0.2 - 1.0).abs() < 0.01, "channel {c} mean {m}");
         }
+    }
+
+    /// A net that gives nothing, as one the GPU stopped, is an error: not a black photo. Black in, black out.
+    #[test]
+    fn a_lost_tile_is_an_error() {
+        let Some((gpu, _)) = setup() else { return };
+        let mut weights = Weights::load(&models_dir().unwrap(), Variant::Bayer).unwrap();
+        weights.data.fill(0.0);
+        let net = UNet::new(&gpu, &weights);
+        let go = |v: f32| {
+            gpu.ai_denoise_tiled(&bayer(64, 64, [1.0; 3], |_, _| v), &net, 256, &AtomicBool::new(false), &|_| {})
+        };
+        assert!(go(0.2).is_err());
+        assert!(go(0.0).is_ok());
     }
 
     #[test]

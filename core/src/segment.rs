@@ -420,7 +420,7 @@ pub(crate) struct Net(crate::coreml::Programs);
 #[cfg(target_os = "ios")]
 impl Net {
     pub(crate) fn load(path: PathBuf, _gpu: bool) -> Result<Self, String> {
-        Ok(Self(crate::coreml::Programs::of(&path)?))
+        Ok(Self(crate::coreml::Programs::of(&path, objc2_core_ml::MLComputeUnits::All)?))
     }
 
     pub(crate) fn run(&mut self, inputs: &[(&str, &Value)], outputs: &[&str]) -> Result<Vec<Value>, String> {
@@ -468,11 +468,21 @@ pub(crate) fn look_size(photo: (u32, u32)) -> (u32, u32) {
 
 /// What each of `concepts` covers of `photo` (whole, [`look_size`]); nothing for what is not there.
 pub fn segment(photo: &Photo, concepts: &[Concept]) -> Found {
+    segment_each(photo, concepts, |_, _| ())
+}
+
+/// [`segment`]; `each` has what is found at once, before a network after it can fail.
+fn segment_each(photo: &Photo, concepts: &[Concept], each: impl Fn(Concept, &Segment)) -> Found {
     let size = (photo.width, photo.height);
     let pyramid = Pyramid::new(photo.clone());
     let (subject, by_word): (Vec<Concept>, Vec<Concept>) =
         concepts.iter().partition(|c| Model::of(**c) == Model::BiRefNet);
     let mut out = Vec::new();
+    let mut add = |c, px| {
+        let s = Segment::new(px, size);
+        each(c, &s);
+        out.push((c, s));
+    };
     if !subject.is_empty() {
         let matte = Segment::new(matte(&pyramid)?, size);
         for c in subject {
@@ -483,13 +493,13 @@ pub fn segment(photo: &Photo, concepts: &[Concept]) -> Found {
                 let rows = px.par_chunks_mut(BRUSH_RES).take(h);
                 rows.for_each(|row| row[..w].iter_mut().for_each(|v| *v = 255 - *v));
             }
-            out.push((c, Segment::new(px, size)));
+            add(c, px);
         }
     }
     if !by_word.is_empty() {
         let mut sam = Sam::load()?;
         for c in by_word {
-            out.push((c, Segment::new(sam.segment(&pyramid, c)?, size)));
+            add(c, sam.segment(&pyramid, c)?);
         }
     }
     Ok(out)
@@ -497,9 +507,7 @@ pub fn segment(photo: &Photo, concepts: &[Concept]) -> Found {
 
 /// [`segment`], kept for the next time the photo in `file`, shown with `geometry`, is opened.
 pub(crate) fn look(photo: &Photo, file: &Path, geometry: &Detail, concepts: &[Concept]) -> Found {
-    let found = segment(photo, concepts)?;
-    found.iter().for_each(|(c, s)| write_cache(file, geometry, *c, s));
-    Ok(found)
+    segment_each(photo, concepts, |c, s| write_cache(file, geometry, c, s))
 }
 
 /// A raster from what it is at each point of the photo, (0, 0) to (1, 1).
@@ -619,11 +627,17 @@ fn words(c: Concept) -> &'static [&'static str] {
 /// SAM 3's input and mask sides.
 const SEES: usize = 1008;
 const DRAWS: usize = 288;
+/// The sides of what its encoder sees, as the decoder takes it.
+#[cfg(any(all(target_os = "macos", target_arch = "aarch64"), target_os = "ios"))]
+const SIDES: [usize; 4] = [DRAWS, DRAWS / 2, DRAWS / 4, DRAWS / 4];
 
 struct Sam {
     /// Loaded where the Neural Engine does not do its work.
     encoder: Option<Net>,
-    decoder: Net,
+    decoder: Option<Net>,
+    /// Its Core ML program, on a Mac's GPU: four times as fast as the ONNX Runtime, on the CPU or on the GPU.
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    program: Option<crate::coreml::Programs>,
     prompts: Vec<f32>,
     /// The photo as last looked at whole: one look serves several concepts.
     whole: Option<Vec<Value>>,
@@ -633,21 +647,31 @@ impl Sam {
     fn load() -> Result<Self, String> {
         Ok(Self {
             encoder: None,
-            // A Mac's CPU is as fast at it as its GPU.
-            decoder: Net::load(SAM3[1].local()?, !cfg!(target_os = "macos"))?,
+            decoder: None,
+            #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+            program: Self::program(),
             prompts: prompts()?,
             whole: None,
         })
+    }
+
+    /// None before macOS 15, or if Core ML cannot: the ONNX Runtime decodes then.
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    fn program() -> Option<crate::coreml::Programs> {
+        if !objc2::available!(macos = 15.0) {
+            return None;
+        }
+        let open = |path: PathBuf| crate::coreml::Programs::of(&path, objc2_core_ml::MLComputeUnits::CPUAndGPU);
+        SAM3[1].local().and_then(open).inspect_err(|e| eprintln!("SAM 3's decoder without Core ML: {e}")).ok()
     }
 
     /// The photo's `region`, as the decoder takes it.
     fn see(&mut self, photo: &Pyramid, region: &Region) -> Result<Vec<Value>, String> {
         let image = planes(photo, region, SEES, |_, v| v * 2.0 - 1.0);
         #[cfg(any(all(target_os = "macos", target_arch = "aarch64"), target_os = "ios"))]
-        match crate::coreml::encode(&SAM3[0].path().ok_or("no folder for the models")?, &image) {
+        match crate::coreml::encode(&SAM3[0].local()?, &image) {
             Ok(seen) => {
-                let sides = [DRAWS, DRAWS / 2, DRAWS / 4, DRAWS / 4];
-                return seen.into_iter().zip(sides).map(|(v, side)| tensor([1, 256, side, side], v)).collect();
+                return seen.into_iter().zip(SIDES).map(|(v, side)| tensor([1, 256, side, side], v)).collect();
             }
             // iPadOS has nothing else to run it on.
             Err(e) if cfg!(target_os = "ios") => return Err(e),
@@ -662,6 +686,59 @@ impl Sam {
         if seen.len() == 4 { Ok(seen) } else { Err("SAM 3 gave no features".into()) }
     }
 
+    /// How sure it is of each thing it found, their masks, and whether there is any: of the prompt `text` in what was
+    /// `seen`.
+    fn decode(&mut self, seen: &[Value], text: Vec<f32>) -> Result<[Vec<f32>; 3], String> {
+        const OUT: [&str; 3] = ["pred_logits", "pred_masks", "presence_logit"];
+        let three = |v: Vec<Vec<f32>>| v.try_into().map_err(|_| "SAM 3 gave no masks".to_string());
+        #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+        if let Some(program) = &self.program {
+            let shapes = SIDES.map(|side| [1, 256, side, side]);
+            let mut inputs: Vec<(&str, &[usize], &[f32])> = vec![("language_features", &[32, 1, 256], &text)];
+            for ((name, shape), v) in ["fpn_0", "fpn_1", "fpn_2", "pos_2"].iter().zip(&shapes).zip(seen) {
+                inputs.push((name, shape, floats(v)?));
+            }
+            match program.run(&inputs, &OUT) {
+                Ok(found) => return three(found),
+                Err(e) => eprintln!("SAM 3's decoder without Core ML: {e}"),
+            }
+            self.program = None;
+        }
+        let text = tensor([32, 1, 256], text)?;
+        let padding = tensor([1, 32], (0..32).map(|t| if t < 3 { 0.0 } else { 1.0 }).collect())?;
+        // No example boxes.
+        let boxes = tensor([8, 1, 4], vec![0.0; 32])?;
+        #[cfg(not(target_os = "ios"))]
+        let labels = Tensor::from_array(([8usize, 1], vec![0i64; 8])).map_err(|e| e.to_string())?.into_dyn();
+        // Part of the program (`tools/convert_coreml.py`), as the other example inputs.
+        #[cfg(target_os = "ios")]
+        let labels = tensor([8, 1], vec![0.0; 8])?;
+        let none = tensor([1, 8], vec![1.0; 8])?;
+        let decoder = match &mut self.decoder {
+            Some(d) => d,
+            // A Mac's CPU is as fast at it as its GPU, by the ONNX Runtime.
+            empty => empty.insert(Net::load(SAM3[1].local()?, !cfg!(target_os = "macos"))?),
+        };
+        let found = decoder.run(
+            &[
+                ("fpn_0", &seen[0]),
+                ("fpn_1", &seen[1]),
+                ("fpn_2", &seen[2]),
+                ("pos_2", &seen[3]),
+                ("language_features", &text),
+                ("language_padding", &padding),
+                ("exemplar_boxes", &boxes),
+                ("exemplar_labels", &labels),
+                ("exemplar_mask", &none),
+            ],
+            &OUT,
+        )?;
+        #[cfg(target_os = "ios")]
+        return three(found.into_iter().map(|v| v.1).collect());
+        #[cfg(not(target_os = "ios"))]
+        three(found.iter().map(|v| floats(v).map(<[f32]>::to_vec)).collect::<Result<_, _>>()?)
+    }
+
     /// Where `words` are in what was `seen`, 0–1: all it is surer of than `sure`.
     fn find(&mut self, seen: &[Value], words: &[&str], sure: f32) -> Result<Vec<f32>, String> {
         let mut out = vec![f32::NEG_INFINITY; DRAWS * DRAWS];
@@ -669,35 +746,9 @@ impl Sam {
             let i = WORDS.iter().position(|w| w == word).expect("a word there is a prompt for");
             let mut text = self.prompts[i * 3 * 256..][..3 * 256].to_vec();
             text.resize(32 * 256, 0.0);
-            let padding = (0..32).map(|t| if t < 3 { 0.0 } else { 1.0 }).collect();
-            let text = tensor([32, 1, 256], text)?;
-            let padding = tensor([1, 32], padding)?;
-            // No example boxes.
-            let boxes = tensor([8, 1, 4], vec![0.0; 32])?;
-            #[cfg(not(target_os = "ios"))]
-            let labels = Tensor::from_array(([8usize, 1], vec![0i64; 8])).map_err(|e| e.to_string())?.into_dyn();
-            // Part of the program (`tools/convert_coreml.py`), as the other example inputs.
-            #[cfg(target_os = "ios")]
-            let labels = tensor([8, 1], vec![0.0; 8])?;
-            let none = tensor([1, 8], vec![1.0; 8])?;
-            let found = self.decoder.run(
-                &[
-                    ("fpn_0", &seen[0]),
-                    ("fpn_1", &seen[1]),
-                    ("fpn_2", &seen[2]),
-                    ("pos_2", &seen[3]),
-                    ("language_features", &text),
-                    ("language_padding", &padding),
-                    ("exemplar_boxes", &boxes),
-                    ("exemplar_labels", &labels),
-                    ("exemplar_mask", &none),
-                ],
-                &["pred_logits", "pred_masks", "presence_logit"],
-            )?;
-            let [scores, masks, presence] = &found[..] else { return Err("SAM 3 gave no masks".into()) };
-            let there = sigmoid(floats(presence)?[0]);
-            let masks = floats(masks)?;
-            for (score, mask) in floats(scores)?.iter().zip(masks.as_chunks::<{ DRAWS * DRAWS }>().0) {
+            let [scores, masks, presence] = self.decode(seen, text)?;
+            let there = sigmoid(presence[0]);
+            for (score, mask) in scores.iter().zip(masks.as_chunks::<{ DRAWS * DRAWS }>().0) {
                 if sigmoid(*score) * there > sure {
                     out.iter_mut().zip(mask).for_each(|(o, m)| *o = o.max(*m));
                 }

@@ -1309,10 +1309,17 @@ impl Editor {
         (self.grab, self.peek) = (None, None);
     }
 
+    /// A mask picked by touch, which cannot peek, shows what it covers until an adjustment is changed or it is picked
+    /// again; the pointer that picks one in the list has seen it.
     pub fn select(&mut self, masks: &[Mask], i: Option<usize>) {
+        let again = i.is_some() && i == self.mask;
         self.mask = i.filter(|i| *i < masks.len());
         (self.part, self.armed, self.grab) = (0, None, None);
-        self.settle(masks);
+        if i.is_some() && i == self.peek {
+            self.settle(masks);
+        } else {
+            self.quiet = again && !self.quiet;
+        }
     }
 
     /// The mask was just worked on: it stays up until there is an adjustment to look at.
@@ -1478,11 +1485,12 @@ impl Editor {
             let to = if kind == Kind::Radial { [0.15, 0.15] } else { [0.0, 0.2] };
             *shape = drawn(kind, from, add(from, to), false);
         }
-        let was = self.grab.take().is_some();
-        if was {
+        let was = self.grab.take();
+        // One only picked stays shown.
+        if !matches!(was, None | Some(Grab::Held)) {
             self.settle(masks);
         }
-        was
+        was.is_some()
     }
 
     /// The masks after `m`.
@@ -1614,9 +1622,11 @@ impl Editor {
         params.mask_tint = TINTS[self.tint % TINTS.len()];
     }
 
-    /// Off the photo (another tab): the tool is put down, a drag ends where it is.
-    pub fn leave(&mut self) {
+    /// Off the photo (another tab, before and after): the tool is put down, a drag ends where it is, and an adjusted
+    /// mask's overlay goes.
+    pub fn leave(&mut self, masks: &[Mask]) {
         (self.armed, self.peek, self.grab) = (None, None, None);
+        self.settle(masks);
     }
 
     /// Escape: puts the tool down, then the selection. False with nothing to put down.
@@ -1705,12 +1715,44 @@ mod tests {
         assert_eq!(e.overlay(), Some(0));
         e.release(&mut f, [0.5, 0.5], 0.01);
         assert_eq!(e.overlay(), None);
+        e.select(&f, Some(0));
+        assert_eq!(e.overlay(), Some(0));
+        e.look(&mut f).expect("selected").0.exposure = 0.5;
+        assert_eq!(e.overlay(), None);
         e.peek = Some(0);
         assert_eq!(e.overlay(), Some(0));
         e.show = false;
         assert_eq!(e.overlay(), None);
         e.press(&mut f, [0.5, 0.5], 0.01, false, || None);
         assert_eq!(e.overlay(), Some(0));
+    }
+
+    /// A mask picked shows by touch, from the list or its pin, and is easily put away.
+    #[test]
+    fn a_picked_mask_shows_without_getting_in_the_way() {
+        let adjusted = |x| {
+            let shape = Shape::Radial { center: [x, 0.5], radii: [0.1, 0.1], angle: 0.0, feather: 50.0 };
+            Mask { adjust: Params { exposure: 1.0, ..Default::default() }, ..Mask::new(shape) }
+        };
+        let (mut e, mut f) = (Editor::default(), vec![adjusted(0.2), adjusted(0.8)]);
+        // Its pin, touched and let go.
+        assert!(e.press(&mut f, [0.8, 0.5], 0.01, false, || None));
+        assert!(e.release(&mut f, [0.8, 0.5], 0.01));
+        assert_eq!(e.overlay(), Some(1));
+        // Picked again: away, and back.
+        e.apply(&mut f, Edit::Select(1));
+        assert_eq!(e.overlay(), None);
+        e.apply(&mut f, Edit::Select(1));
+        assert_eq!(e.overlay(), Some(1));
+        // Another tab, or before and after.
+        e.leave(&f);
+        assert_eq!(e.overlay(), None);
+        // The pointer shows it on its way, and takes it along.
+        e.apply(&mut f, Edit::Peek(Some(0)));
+        e.apply(&mut f, Edit::Select(0));
+        assert_eq!(e.overlay(), Some(0));
+        e.apply(&mut f, Edit::Peek(None));
+        assert_eq!(e.overlay(), None);
     }
 
     #[test]

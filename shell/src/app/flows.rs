@@ -1117,7 +1117,7 @@ impl App {
     /// The pointer on the canvas, for the masks' tools (device pixels).
     pub(super) fn mask_pointer(&mut self, e: MaskPointer) {
         let Some(v) = self.mask_view() else {
-            return self.editor.leave();
+            return self.editor.leave(&self.grade.masks);
         };
         let masks = &mut self.grade.masks;
         let changed = match e {

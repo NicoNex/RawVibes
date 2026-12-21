@@ -1810,6 +1810,7 @@ impl App {
             }
             Msg::Compare(on) => {
                 self.compare = on;
+                self.editor.leave(&self.grade.masks);
                 self.refresh();
             }
             Msg::Split(x) => {
@@ -2176,7 +2177,7 @@ impl App {
                 let shown = self.ui.tab != tab && std::mem::take(&mut self.ui.skin_show);
                 self.ui.tab = tab;
                 if self.in_masks() != was_masks {
-                    self.editor.leave();
+                    self.editor.leave(&self.grade.masks);
                 }
                 if shown || self.in_masks() != was_masks {
                     self.render();

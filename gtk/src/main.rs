@@ -842,7 +842,8 @@ impl App {
                 let eyes = e.borrow();
                 eyes.iter().filter(|(p, _)| matches!(p, Off::Grade(_))).for_each(|(_, eye)| eye.set_visible(!on));
             });
-            self.ui.masks.canvas.borrow_mut().editor.leave();
+            let c = &mut *self.ui.masks.canvas.borrow_mut();
+            c.editor.leave(&c.masks);
         }
         // A slider moving or the pointer dragging leaves the other controls as they are.
         let moving = match &m {
@@ -5637,6 +5638,10 @@ impl SimpleComponent for App {
             Msg::Toast(text) => self.toast(&text),
             Msg::Compare(on) => {
                 self.compare = on;
+                {
+                    let c = &mut *self.ui.masks.canvas.borrow_mut();
+                    c.editor.leave(&c.masks);
+                }
                 self.refresh();
             }
             Msg::Split(x) => {

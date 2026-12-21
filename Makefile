@@ -6,6 +6,7 @@
 #   make install PREFIX=~/.local     the GTK interface; install-qt the Qt one (both share install-data)
 #   make arch / arch-qt         build the Arch Linux package with makepkg: rawvibes (GTK) or rawvibes-qt (Qt)
 #   make dmg / dmg-qt           build a macOS .dmg, GTK or Qt (run on macOS; dylibbundler / macdeployqt)
+#   make dmg-swift              the SwiftUI interface's .dmg (Xcode, xcodegen, dylibbundler)
 #   make setup-qt               the Qt interface's Windows installer (run in MSYS2 UCRT64, needs windeployqt6 and Inno Setup)
 #   make pot                    refresh po/rawvibes.pot and merge it into po/*.po
 #   make models                 fetch and convert the AI denoise weights (needs curl, unzip, python3 + onnx, numpy)
@@ -49,7 +50,7 @@ DML_SHA    := 4e7cb7ddce8cf837a7a75dc029209b520ca0101470fcdf275c1f49736a3615b9
 # macOS: shasum (its sha256sum -c reads no stdin); Linux: sha256sum.
 SHA256     := $(shell command -v shasum >/dev/null && echo shasum -a 256 || echo sha256sum)
 
-.PHONY: all build run release run-release qt run-qt qt-debug run-qt-debug test check fmt clean install install-data install-gtk install-qt uninstall arch arch-qt dmg dmg-qt setup-qt pot locale models lensfun share-into swift run-swift swift-debug run-swift-debug swift-icon
+.PHONY: all build run release run-release qt run-qt qt-debug run-qt-debug test check fmt clean install install-data install-gtk install-qt uninstall arch arch-qt dmg dmg-qt dmg-swift setup-qt pot locale models lensfun share-into swift run-swift swift-debug run-swift-debug swift-icon
 
 all: release
 
@@ -273,6 +274,21 @@ dmg-qt: qt models target/RawVibes.icns $(ORT)/$(ORT_MAC)
 	ln -s /Applications target/dmg-qt/Applications
 	sed 's/RawVibes\.app/RawVibes-Qt.app/g' packaging/macos/README.txt > target/dmg-qt/README.txt
 	$(call dmg_image,target/dmg-qt,RawVibes Qt,target/$(BIN)-qt-$(VERSION).dmg)
+
+# The SwiftUI app as a .dmg: Xcode's build phase puts the data and ONNX Runtime in, dylibbundler the Homebrew
+# libraries it links (libjxl) beside them in Frameworks. Needs Xcode, Homebrew xcodegen, jpeg-xl, gettext, lensfun and dylibbundler.
+SWAPP := target/dmg-swift/RawVibes.app
+dmg-swift: models $(ORT)/$(ORT_MAC)
+	rm -rf target/dmg-swift target/$(BIN)-swift-$(VERSION).dmg
+	$(call SWIFTBUILD,Release)
+	install -d target/dmg-swift
+	cp -R $(call SWIFTAPP,Release) $(SWAPP)
+	yes quit | dylibbundler -of -b -s $(BREW)/lib -d $(SWAPP)/Contents/Frameworks -p @executable_path/../Frameworks/ \
+	  -x $(SWAPP)/Contents/MacOS/RawVibes
+	codesign --force --deep -s - $(SWAPP)
+	ln -s /Applications target/dmg-swift/Applications
+	install -m644 packaging/macos/README.txt target/dmg-swift/README.txt
+	$(call dmg_image,target/dmg-swift,RawVibes,target/$(BIN)-swift-$(VERSION).dmg)
 
 # The Qt interface for Windows, from an MSYS2 UCRT64 shell: windeployqt6 brings Qt and the QML
 # modules, ldd every other UCRT64 DLL (the MinGW runtime, libjxl, libintl…), Inno Setup makes one .exe

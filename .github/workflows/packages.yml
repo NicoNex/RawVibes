@@ -84,6 +84,36 @@ jobs:
           path: target/rawvibes-qt-*.dmg
           if-no-files-found: error
 
+  macos-swift:
+    name: macOS disk image (Swift)
+    needs: [models]
+    runs-on: macos-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: swift
+      - name: Install build dependencies
+        run: |
+          brew install xcodegen dylibbundler gettext jpeg-xl cmake nasm lensfun
+          echo "GETTEXT_DIR=$(brew --prefix gettext)" >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@v8
+        with:
+          name: models
+          path: models/rawnind
+      - name: Build the .dmg
+        run: bash tools/ci-make.sh -o target/models/rawdenoise-nind.dtmodel dmg-swift
+      - uses: actions/upload-artifact@v7
+        with:
+          name: rawvibes-macos-swift
+          path: target/rawvibes-swift-*.dmg
+          if-no-files-found: error
+
   # The AI models, converted once for macOS and Windows (MSYS2 does not package onnx).
   models:
     name: AI denoise models
@@ -160,7 +190,7 @@ jobs:
   release:
     name: Publish the latest build
     if: github.ref == 'refs/heads/master'
-    needs: [arch, macos, windows]
+    needs: [arch, macos, macos-swift, windows]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -176,10 +206,10 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           gh release delete latest --cleanup-tag --yes || true
-          gh release create latest dist/* --target "$GITHUB_SHA" --title "Latest build" --latest --notes "Built from ${GITHUB_SHA::7} on master. RawVibes comes with two interfaces over the same engine and edits: GTK (Linux) and Qt (Linux, macOS, Windows; HDR preview on HDR screens).
+          gh release create latest dist/* --target "$GITHUB_SHA" --title "Latest build" --latest --notes "Built from ${GITHUB_SHA::7} on master. RawVibes comes with two interfaces over the same engine and edits: GTK (Linux), Qt (Linux, macOS, Windows; HDR preview on HDR screens) and SwiftUI (macOS).
 
           **Arch Linux:** \`sudo pacman -U rawvibes-[0-9]*.pkg.tar.zst\` (GTK) or \`rawvibes-qt-*.pkg.tar.zst\` (Qt), one of the two.
 
-          **macOS (Apple silicon):** open \`rawvibes-qt-*.dmg\`, drag the app to Applications, then run \`xattr -cr /Applications/RawVibes-Qt.app\` once: the app is not signed with an Apple Developer ID.
+          **macOS (Apple silicon):** open \`rawvibes-qt-*.dmg\`, drag the app to Applications, then run \`xattr -cr /Applications/RawVibes-Qt.app\` once: the app is not signed with an Apple Developer ID. The SwiftUI interface: \`rawvibes-swift-*.dmg\`, the same steps with \`/Applications/RawVibes.app\` (needs macOS 27.2).
 
           **Windows (x64):** run \`rawvibes-qt-*-windows-setup.exe\`, then open RawVibes from the Start menu. The installer is not signed: if SmartScreen stops it, choose *More info*, then *Run anyway*."

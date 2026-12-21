@@ -29,6 +29,7 @@ use rawvibes_core::photo::{Decoded, Photo};
 use rawvibes_core::preset::{self, Preset};
 use rawvibes_core::profiles::Profile;
 use rawvibes_core::raw::RawData;
+use rawvibes_core::segment::Model;
 use rawvibes_core::sidecar::{Label, LensChoice, LookRef, Meta, Off, Sidecar};
 use rawvibes_core::view::{Region, Zoom};
 
@@ -393,6 +394,10 @@ pub enum Msg {
     MaskModel(bool),
     /// The same of the deblurring.
     DeblurModel(bool),
+    /// Measure the AI networks kept, for the preferences.
+    Models,
+    /// Delete one of them (`Model::ALL`), to free space.
+    RemoveModel(usize),
     MaskPointer(MaskPointer),
     /// Straighten along a line: the next drag on the frame draws it.
     Level(bool),
@@ -658,6 +663,8 @@ pub struct App {
     pub editor: masks::Editor,
     /// What the AI masks are up to.
     pub ai_masks: Option<gpu::AiMasks>,
+    /// The AI networks this computer keeps, and how many bytes each (`Msg::Models`).
+    pub models: Vec<(Model, u64)>,
     pub deblur: gpu::Deblur,
     pub mask_cursor: Option<&'static str>,
     /// The masks' detail the RAW was last developed with.
@@ -834,6 +841,7 @@ impl App {
             roll_sent: None,
             ai_masks: None,
             deblur: Default::default(),
+            models: Vec::new(),
             match_file: false,
             match_gen: 0,
             crop: Crop::default(),
@@ -2177,6 +2185,22 @@ impl App {
                 gpu::Deblur::Downloading(m, _) if !get => self.send(Job::StopModel(*m)),
                 _ => {}
             },
+            Msg::Models => {
+                self.models = Model::ALL.into_iter().map(|m| (m, m.stored())).filter(|m| m.1 > 0).collect();
+            }
+            Msg::RemoveModel(i) => {
+                let Some(&model) = Model::ALL.get(i) else { return };
+                // Not while it is being downloaded: its download would end in nothing.
+                let fetching = matches!(self.ai_masks, Some(gpu::AiMasks::Downloading(m, _)) if m == model)
+                    || matches!(self.deblur, gpu::Deblur::Downloading(m, _) if m == model);
+                if fetching {
+                    return;
+                }
+                if let Err(e) = model.remove() {
+                    self.toast(&gettext!("{} could not be deleted: {}", model.name(), e));
+                }
+                self.update(Msg::Models);
+            }
             Msg::MaskPointer(e) => self.mask_pointer(e),
             Msg::CanvasSize(area, room) => {
                 let room = room.max(0.0);

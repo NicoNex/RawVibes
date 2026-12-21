@@ -240,6 +240,8 @@ pub fn command(name: &str, a: &Value) -> Option<Msg> {
         "mask" => Msg::Mask(typed(a, "edit")?),
         "maskModel" => Msg::MaskModel(b(a, "get")),
         "deblurModel" => Msg::DeblurModel(b(a, "get")),
+        "models" => Msg::Models,
+        "removeModel" => Msg::RemoveModel(a["i"].as_u64()? as usize),
         "maskPress" => Msg::MaskPointer(MaskPointer::Press {
             at: [f(a, "x") as f32, f(a, "y") as f32],
             tol: f(a, "tol") as f32,

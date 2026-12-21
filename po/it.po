@@ -1779,6 +1779,24 @@ msgstr "Mostra pannello"
 msgid "Hide panel"
 msgstr "Nascondi pannello"
 
+msgid "Delete"
+msgstr "Elimina"
+
+msgid "AI models"
+msgstr "Modelli AI"
+
+msgid "Delete {}?"
+msgstr "Eliminare {}?"
+
+msgid "No AI model downloaded."
+msgstr "Nessun modello AI scaricato."
+
+msgid "Downloaded the first time an AI mask or deblurring needs them. Deleted, they are downloaded again when needed."
+msgstr "Si scaricano la prima volta che una maschera AI o il deblur ne ha bisogno. Se li elimini, vengono riscaricati quando servono."
+
+msgid "{} could not be deleted: {}"
+msgstr "Impossibile eliminare {}: {}"
+
 #: gtk/src/main.rs:4472 qt/qml/Main.qml:352
 msgid ""
 "RAW development, colour grading and 3D .cube LUT creation, GPU accelerated "

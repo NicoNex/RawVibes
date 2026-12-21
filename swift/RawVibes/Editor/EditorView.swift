@@ -46,8 +46,9 @@ struct EditorView: View {
                         .clipShape(.rect(cornerRadius: 22))
                         // All of it takes the pointer: glass does not, and the photo's gestures lie under it.
                         .contentShape(.rect(cornerRadius: 22))
-                        // A wash of the scheme's base: over a bright photo or background, plain glass left the text grey on grey.
-                        .glassEffect(.regular.tint(scheme == .dark ? .black.opacity(0.45) : .white.opacity(0.45)), in: .rect(cornerRadius: 22))
+                        // A light wash of the scheme's base: plain glass over a bright photo left the text grey on grey, a heavy
+                        // one made the panel a black slab. The sections' own fills carry the rest.
+                        .glassEffect(.regular.tint(scheme == .dark ? .black.opacity(0.15) : .white.opacity(0.2)), in: .rect(cornerRadius: 22))
                         .padding(Self.gap)
                         .transition(still ? .identity : .move(edge: .trailing))
                 }

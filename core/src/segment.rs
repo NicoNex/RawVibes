@@ -116,6 +116,8 @@ const LAKDNET: [File; 1] = [File {
 }];
 
 impl Model {
+    pub const ALL: [Model; 4] = [Model::BiRefNet, Model::Sam3, Model::NafNet, Model::LakdNet];
+
     pub fn of(c: Concept) -> Self {
         if matches!(c, Concept::Subject | Concept::Background) { Model::BiRefNet } else { Model::Sam3 }
     }
@@ -163,6 +165,46 @@ impl Model {
     /// It deblurs: the others make masks.
     pub fn deblurs(self) -> bool {
         matches!(self, Model::NafNet | Model::LakdNet)
+    }
+
+    /// What of it this computer keeps, in bytes: its downloads and what was made of them (`coreml`).
+    pub fn stored(self) -> u64 {
+        fn size(p: &Path) -> u64 {
+            match std::fs::read_dir(p) {
+                Ok(dir) => dir.flatten().map(|e| size(&e.path())).sum(),
+                Err(_) => p.metadata().map_or(0, |m| m.len()),
+            }
+        }
+        self.kept().iter().map(|p| size(p)).sum()
+    }
+
+    /// Deletes all it keeps, to free the space: it is downloaded again when next needed.
+    pub fn remove(self) -> Result<(), String> {
+        for p in self.kept() {
+            let gone = if p.is_dir() { std::fs::remove_dir_all(&p) } else { std::fs::remove_file(&p) };
+            gone.map_err(|e| e.to_string())?;
+        }
+        Ok(())
+    }
+
+    /// What it keeps in the models' folder: its files, half downloaded or not, and their Core ML programs
+    /// (`sam3-coreml`, `coreml-nafnet`…), all named after it.
+    fn kept(self) -> Vec<PathBuf> {
+        let dir = data_dir("XDG_DATA_HOME", ".local/share").map(|d| d.join("models"));
+        dir.map(|d| self.kept_in(&d)).unwrap_or_default()
+    }
+
+    fn kept_in(self, dir: &Path) -> Vec<PathBuf> {
+        let ours = match self {
+            Model::BiRefNet => "birefnet",
+            Model::Sam3 => "sam3",
+            Model::NafNet => "nafnet",
+            Model::LakdNet => "lakdnet",
+        };
+        let entries = std::fs::read_dir(dir).into_iter().flatten().flatten();
+        let named =
+            |e: &std::fs::DirEntry| e.file_name().to_string_lossy().trim_start_matches("coreml-").starts_with(ours);
+        entries.filter(named).map(|e| e.path()).collect()
     }
 
     /// Its first file.
@@ -890,6 +932,39 @@ pub(crate) mod tests {
             assert!(words(c).iter().all(|w| WORDS.contains(w)));
             assert_eq!(words(c).is_empty(), Model::of(c) == Model::BiRefNet);
         }
+    }
+
+    /// Each network's files and programs are its own, never another's.
+    #[test]
+    fn models_keep_their_own_files() {
+        let dir = std::env::temp_dir().join(format!("rawvibes-kept-{}", std::process::id()));
+        let names = [
+            "birefnet-hr-matting.onnx",
+            "sam3-encoder.onnx",
+            "sam3-decoder.onnx",
+            "sam3-coreml",
+            "sam3-coreml.lock",
+            "coreml-sam3-decoder",
+            "nafnet.safetensors",
+            "nafnet.onnx",
+            "coreml-nafnet",
+            "lakdnet.pth.part",
+            "lock",
+        ];
+        std::fs::create_dir_all(&dir).unwrap();
+        names.iter().for_each(|n| std::fs::write(dir.join(n), "").unwrap());
+        let kept = |m: Model| {
+            let mut k: Vec<_> =
+                m.kept_in(&dir).iter().map(|p| p.file_name().unwrap().to_string_lossy().into_owned()).collect();
+            k.sort();
+            k
+        };
+        assert_eq!(kept(Model::BiRefNet), ["birefnet-hr-matting.onnx"]);
+        let sam = ["coreml-sam3-decoder", "sam3-coreml", "sam3-coreml.lock", "sam3-decoder.onnx", "sam3-encoder.onnx"];
+        assert_eq!(kept(Model::Sam3), sam);
+        assert_eq!(kept(Model::NafNet), ["coreml-nafnet", "nafnet.onnx", "nafnet.safetensors"]);
+        assert_eq!(kept(Model::LakdNet), ["lakdnet.pth.part"]);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     /// How alike two outputs are: 1 for the same.

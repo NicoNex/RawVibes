@@ -11,6 +11,7 @@ use rawvibes_core::library;
 use rawvibes_core::masks::{Concept, Grip, Kind, Mask, Mode, PartField, TINTS, Target};
 use rawvibes_core::meta::{self, Policy, RawMetadata};
 use rawvibes_core::profiles::Profile;
+use rawvibes_core::segment::Model;
 use rawvibes_core::sidecar::{Label, Meta};
 use serde_json::{Value, json};
 
@@ -250,6 +251,10 @@ pub fn state(app: &App) -> Value {
         "quality": crate::app::PreviewQuality::ALL.iter().position(|&q| q == app.quality).unwrap_or(0),
         "refine": app.refine,
         "asInCameraOnOpen": app.prefs.as_in_camera,
+        "models": app.models.iter().map(|(m, bytes)| {
+            let i = Model::ALL.iter().position(|a| a == m);
+            json!({ "i": i, "name": m.name(), "bytes": bytes, "deblurs": m.deblurs() })
+        }).collect::<Vec<_>>(),
         // Crop
         "crop": {
             "rect": app.crop.rect,

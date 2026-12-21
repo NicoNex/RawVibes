@@ -57,9 +57,18 @@ struct Inspector: View {
                         bar
                         if header { Scopes(pinned: $pinned).padding(.horizontal, 14) }
                     }
-                    // Frosted, so the tools under it blur away: the system's edge effect, behind an empty bar, was not
-                    // drawn on iPadOS and left them sharp under the tabs.
-                    .background(.thickMaterial)
+                    // Frosted, so the tools under it blur away (the system's edge effect, behind an empty bar, was not
+                    // drawn on iPadOS), and fading out past its grip rather than ending in a line.
+                    .background {
+                        Rectangle().fill(.regularMaterial)
+                            .mask {
+                                VStack(spacing: 0) {
+                                    Color.black
+                                    LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: 18)
+                                }
+                            }
+                            .padding(.bottom, -18)
+                    }
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { headerHeight = $0 }
                 }
             }

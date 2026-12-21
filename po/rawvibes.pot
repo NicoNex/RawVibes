@@ -1724,6 +1724,24 @@ msgstr ""
 msgid "Hide panel"
 msgstr ""
 
+msgid "Delete"
+msgstr ""
+
+msgid "AI models"
+msgstr ""
+
+msgid "Delete {}?"
+msgstr ""
+
+msgid "No AI model downloaded."
+msgstr ""
+
+msgid "Downloaded the first time an AI mask or deblurring needs them. Deleted, they are downloaded again when needed."
+msgstr ""
+
+msgid "{} could not be deleted: {}"
+msgstr ""
+
 #: gtk/src/main.rs:4472 qt/qml/Main.qml:352
 msgid ""
 "RAW development, colour grading and 3D .cube LUT creation, GPU accelerated "

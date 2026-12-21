@@ -52,6 +52,7 @@ struct PreferencesView: View {
                 SwitchRow(title: tr("Open RAWs as in camera"), subtitle: tr("A RAW you have not edited yet starts from the camera's white balance and exposure."),
                           on: s["asInCameraOnOpen"].bool) { engine.cmd("asInCameraOnOpen", ["on": $0]) }
             }
+            AiModels()
         }
         .formStyle(.grouped)
     }
@@ -76,6 +77,37 @@ struct PreferencesView: View {
             }
         }
         .formStyle(.grouped)
+    }
+}
+
+/// The AI networks downloaded, and how much room each takes: deleted to free it, downloaded again when next needed.
+private struct AiModels: View {
+    @Environment(Engine.self) private var engine
+    @State private var deleting: JSON?
+
+    var body: some View {
+        let models = engine.s["models"].array
+        Section(tr("AI models")) {
+            ForEach(models, id: \.self) { m in
+                LabeledContent {
+                    Button(tr("Delete"), systemImage: "trash", role: .destructive) { deleting = m }
+                        .labelStyle(.iconOnly)
+                        .buttonStyle(.borderless)
+                } label: {
+                    Text(m["name"].string ?? "")
+                    Text(m["deblurs"].bool ? tr("Deblur") : tr("Masks"))
+                    Text(Int64(m["bytes"].double ?? 0).formatted(.byteCount(style: .file)))
+                }
+            }
+            if models.isEmpty { Caption(tr("No AI model downloaded.")) }
+            Caption(tr("Downloaded the first time an AI mask or deblurring needs them. Deleted, they are downloaded again when needed."))
+        }
+        .onAppear { engine.cmd("models") }
+        .confirmationDialog(tr("Delete {}?", deleting?["name"].string ?? ""), isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible, presenting: deleting) { m in
+            Button(tr("Delete"), role: .destructive) { engine.cmd("removeModel", ["i": m["i"].int ?? -1]) }
+        } message: { m in
+            Text(Int64(m["bytes"].double ?? 0).formatted(.byteCount(style: .file)))
+        }
     }
 }
 

@@ -50,7 +50,7 @@ pub fn value(key: &str) -> Option<String> {
 pub fn set_value(key: &str, value: &str) -> std::io::Result<()> {
     let f = file(key);
     std::fs::create_dir_all(f.parent().expect("config file has a parent"))?;
-    std::fs::write(f, value)
+    rawvibes_core::write_whole(&f, value.as_bytes(), false).map_err(std::io::Error::other)
 }
 
 pub fn folder(key: &str) -> Option<PathBuf> {

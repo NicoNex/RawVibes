@@ -36,7 +36,7 @@ use std::collections::HashMap;
 use std::ffi::{CStr, CString};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, mpsc};
 
 use crop_ui::CropUi;
@@ -69,7 +69,9 @@ use rawvibes_core::preset::{self, Preset};
 use rawvibes_core::profiles::Profile;
 use rawvibes_core::raw::{RawData, read_raw};
 use rawvibes_core::scopes::{HIST_H, HIST_W, Scopes, VEC_SIZE};
-use rawvibes_core::sidecar::{Label, LensChoice, LookRef, Meta, Off, Sidecar};
+use rawvibes_core::sidecar::{
+    Label, LensChoice, LookRef, Meta, Off, Sidecar, look_removed, missing_looks, with_missing,
+};
 use rawvibes_core::view::{Region, Zoom};
 use rawvibes_core::{lens, lensdb};
 use relm4::adw::prelude::*;
@@ -152,7 +154,8 @@ enum Msg {
     ExportTo(Format, usize, What, PathBuf),
     ChooseFolder,
     Folder(PathBuf),
-    GalleryLoaded(Vec<LutEntry>, Vec<String>, bool),
+    /// The LUTs of folder scan `u64`.
+    GalleryLoaded(u64, Vec<LutEntry>, Vec<String>, bool),
     Group(u32),
     Search(String),
     /// Rescans the LUT folder.
@@ -200,9 +203,12 @@ enum Msg {
     Mixer(usize, f64),
     /// Reference match: pick a file, it is decoded, then matched on the GPU.
     MatchChoose,
-    MatchReference(PathBuf),
-    /// The decoded reference, with its thumbnail as RGBA8.
-    MatchLoaded(PathBuf, Result<(Arc<Photo>, Vec<u8>), String>),
+    /// The photo it was picked for first: another may open meanwhile.
+    MatchReference(Option<PathBuf>, PathBuf),
+    /// The decoded reference of match `u64`, with its thumbnail as RGBA8.
+    MatchLoaded(u64, PathBuf, Result<(Arc<Photo>, Vec<u8>), String>),
+    /// Not a `Set`: on the Masks tab that would be the selected mask's.
+    MatchAmount(f64),
     MatchClear,
     /// Preview aids: clipping stripes on the image, skin tone line on the vectorscope.
     Overlay(bool),
@@ -239,11 +245,11 @@ enum Msg {
     ExportGo,
     ExportPhotoTo(PathBuf),
     ExportClosed,
-    /// Undo of a preset load: the grade before it.
-    RestoreGrade(Box<Grade>),
+    /// Undo of a preset load: the photo, and the grade before it.
+    RestoreGrade(Option<PathBuf>, Box<Grade>),
     /// Undo of Reset all: every edit of the photo before it.
     /// Edits and the full look stack (path-less layers are not in the sidecar).
-    RestoreEdits(Box<(Sidecar, Vec<LabLayer>)>),
+    RestoreEdits(Option<PathBuf>, Box<Edits>),
     /// A Metadata tab field typed into.
     MetaEdit(MetaField, String),
     /// The camera's metadata of the photo loading as `load_gen`.
@@ -555,6 +561,8 @@ struct App {
     lab_layers: Vec<LabLayer>,
     /// LUTs applied after the grade on the Grade page, baked into its export.
     looks: Vec<LabLayer>,
+    /// The photo's LUTs whose file could not be read, with their places: kept for its sidecar.
+    missing: Vec<(usize, LookRef)>,
     /// Sections switched off with their eye toggle; they are left out of preview and export.
     /// Sorted, so a section switched off and on again reads back the same.
     off: Vec<Off>,
@@ -585,6 +593,8 @@ struct App {
     /// Watch the LUT folder and its sub-folders; `folder_changes` debounces their events.
     monitors: Vec<gio::FileMonitor>,
     folder_changes: u64,
+    /// The latest scan of the LUT folder; results of older ones are dropped.
+    folder_gen: u64,
     profile: Profile,
     /// The open file, decoded once; `photo` is it encoded for a profile.
     decoded: Option<Decoded>,
@@ -672,9 +682,11 @@ struct App {
     save_tick: u64,
     /// Sidecar looks still loading: nothing is saved meanwhile.
     looks_loading: bool,
+    /// "As in camera" is still setting the photo just opened: a batch export waits for it.
+    camera_pending: bool,
     /// Bumped whenever the looks are replaced: a sidecar load started before is stale.
     looks_gen: u64,
-    /// A sidecar write failed this session (reported once).
+    /// The last sidecar write failed (reported once, until one succeeds).
     save_failed: bool,
     encode_again: bool,
     encoded: Option<Region>,
@@ -753,10 +765,16 @@ impl App {
         self.refresh();
     }
 
-    /// The header's Export: the photo and the grade's LUTs, or in LUT Lab the Lab's LUT.
+    /// Whether there is something to export. Runs on every developed frame: the menu is `show_export`'s.
     fn sync_export(&self) {
+        let lab = matches!(self.page, Page::Lab);
+        self.ui.export.set_sensitive(if lab { !self.lab_layers.is_empty() } else { self.has_source() });
+    }
+
+    /// The header's Export for the page shown: the photo and the grade's LUTs, or in LUT Lab the Lab's LUT.
+    fn show_export(&self) {
+        self.sync_export();
         let (lab, e) = (matches!(self.page, Page::Lab), &self.ui.export);
-        e.set_sensitive(if lab { !self.lab_layers.is_empty() } else { self.has_source() });
         e.set_menu_model(Some(&export_menu(if lab { "lab-export" } else { "export" }, !lab)));
         e.set_tooltip_text(Some(&if lab {
             gettext("Export the LUT Lab result · 33³ .cube (Ctrl+E)")
@@ -842,8 +860,7 @@ impl App {
                 let eyes = e.borrow();
                 eyes.iter().filter(|(p, _)| matches!(p, Off::Grade(_))).for_each(|(_, eye)| eye.set_visible(!on));
             });
-            let c = &mut *self.ui.masks.canvas.borrow_mut();
-            c.editor.leave(&c.masks);
+            self.leave_masks();
         }
         // A slider moving or the pointer dragging leaves the other controls as they are.
         let moving = match &m {
@@ -874,6 +891,7 @@ impl App {
                 Some(LookRef { path, intensity: l.intensity, input: l.input, on: l.on })
             })
             .collect();
+        let looks = with_missing(looks, &self.missing);
         let (mut grade, look_blend) = (self.grade.clone(), self.look_blend);
         // The input decoding belongs to the photo, not its edits (`apply_grade` keeps it).
         let neutral = Grade::default().params;
@@ -935,21 +953,20 @@ impl App {
     fn step_history(&mut self, back: bool, sender: &ComponentSender<Self>) {
         self.record_edits(); // an edit made under a second ago is a step too
         let to = if back { self.undo_at.checked_sub(1) } else { Some(self.undo_at + 1) };
-        let Some((i, (mut sc, looks))) = to.and_then(|i| Some((i, self.history.get(i)?.clone()))) else { return };
+        let Some((i, edits)) = to.and_then(|i| Some((i, self.history.get(i)?.clone()))) else { return };
         self.undo_at = i;
-        (sc.rating, sc.label) = (self.rating, self.label);
-        self.restore_edits((sc, looks), sender);
+        self.restore_edits(edits, sender);
         self.sync_undo();
     }
 
     /// Puts `edits` on the open photo: develop, grade, crop and looks.
     fn restore_edits(&mut self, (mut sc, looks): Edits, sender: &ComponentSender<Self>) {
         let develop = self.develop;
-        // Metadata is not an edit: undo, paste and undoing a reset leave what was typed.
-        sc.meta = self.meta.clone();
-        sc.looks.clear();
+        // Stars, label and metadata are not edits: undo, paste and undoing a reset leave them.
+        (sc.rating, sc.label, sc.meta) = (self.rating, self.label, self.meta.clone());
+        let refs = std::mem::take(&mut sc.looks);
         self.restore_sidecar(sc, sender);
-        self.replace_looks(looks, sender);
+        self.replace_looks(looks, &refs, sender);
         if self.develop != develop {
             self.develop_changed(sender);
         }
@@ -970,12 +987,22 @@ impl App {
         self.ui.filmstrip.set_marks(&marks);
     }
 
+    /// Pastes the copied edits onto the open photo.
+    fn paste_edits(&mut self, sender: &ComponentSender<Self>) {
+        let Some((sc, looks)) = self.clipboard.clone().filter(|_| self.path.is_some()) else { return };
+        self.record_edits();
+        let sc = pasted(&sc, &self.sidecar_state());
+        self.restore_edits((sc, looks), sender);
+        self.toast(&gettext("Edits pasted: Ctrl+Z undoes it"));
+    }
+
     /// Pastes the copied edits onto every photo the filmstrip shows but the open one,
     /// straight into their sidecars. Returns how many took them, and the failures.
     fn paste_all(&mut self, (edits, looks): &Edits) -> (usize, Vec<String>) {
         let (mut n, mut failed) = (0, Vec::new());
-        for (i, it) in self.roll.iter_mut().enumerate() {
-            if Some(i) == self.active || !self.ui.filmstrip.shows(it.rating, it.label) {
+        for it in &mut self.roll {
+            // By path: while another photo loads, `active` already points at it.
+            if Some(&it.path) == self.path.as_ref() || !self.ui.filmstrip.shows(it.rating, it.label) {
                 continue;
             }
             let r = Sidecar::load(&it.path).and_then(|sc| {
@@ -1040,13 +1067,29 @@ impl App {
         }
     }
 
+    /// Off the photo: see `Editor::leave`.
+    fn leave_masks(&self) {
+        let c = &mut *self.ui.masks.canvas.borrow_mut();
+        c.editor.leave(&c.masks);
+    }
+
     /// Exports the batch's photo once it is open, its looks loaded.
     fn batch_ready(&mut self, sender: &ComponentSender<Self>) {
         let Some(b) = self.batch.as_mut() else { return };
-        if b.waiting.is_none() || b.waiting != self.path || self.looks_loading || self.decoded.is_none() {
+        let Some(path) = b.waiting.clone() else { return };
+        if self.path.as_ref() != Some(&path) {
+            // Another photo was opened over it (from a file manager): asked for again, unless on its way.
+            if self.active.is_none_or(|i| self.roll[i].path != path) {
+                b.waiting = None;
+                b.left.push(path);
+                self.batch_next(sender);
+            }
             return;
         }
-        let path = b.waiting.take().expect("checked above");
+        if self.looks_loading || self.camera_pending || self.decoded.is_none() {
+            return;
+        }
+        b.waiting = None;
         let ext = self.ui.export_photo.format().ext();
         let stem = stem_label(&path).unwrap_or_default();
         let suffix = export_suffix();
@@ -1161,6 +1204,8 @@ impl App {
         let _ = settings::set_value(settings::JPEG_QUALITY, &ui.quality().to_string());
         let (format, quality, headroom) = (ui.format(), ui.quality(), self.headroom);
         let mut grade = self.graded();
+        // A batch exports before the photo is shown, which sets it.
+        grade.params.set_input(self.profile);
         if format.hdr() {
             grade.params.hdr_stops = headroom;
         }
@@ -1187,11 +1232,17 @@ impl App {
         true
     }
 
-    /// Replaces the look stack: a sidecar load still in flight becomes stale.
-    /// Returns the stack it replaced.
-    fn replace_looks(&mut self, looks: Vec<LabLayer>, sender: &ComponentSender<Self>) -> Vec<LabLayer> {
+    /// Replaces the look stack, `refs` in its sidecar: those `looks` lacks stay there. A sidecar load still in flight
+    /// becomes stale. Returns the stack it replaced.
+    fn replace_looks(
+        &mut self,
+        looks: Vec<LabLayer>,
+        refs: &[LookRef],
+        sender: &ComponentSender<Self>,
+    ) -> Vec<LabLayer> {
         self.looks_gen += 1;
         self.looks_loading = false;
+        self.missing = missing_looks(refs, looks.iter().filter_map(|l| l.path.as_deref()));
         let old = std::mem::replace(&mut self.looks, looks);
         self.layers_changed(Layers::Look, true, sender);
         old
@@ -1209,6 +1260,21 @@ impl App {
         glib::timeout_add_local_once(SAVE_SETTLE, move || s.emit(Msg::SaveSidecar(tick)));
     }
 
+    /// Saves after a pause, but not before the camera's tone curve: a sidecar with its white balance and no curve would
+    /// stop "as in camera" from ever applying. Leaving the photo or closing saves anyway.
+    fn autosave(&mut self) {
+        if !self.camera_pending {
+            self.save_now();
+        }
+    }
+
+    fn set_look_blend(&mut self, blend: Blend) {
+        // Set now, as the profile: the toggle's echo comes too late for the state read back.
+        self.look_blend = blend;
+        let name = if blend == Blend::Mix { "mix" } else { "chain" };
+        self.ui.sidebar.look_blend_toggle.set_active_name(Some(name));
+    }
+
     /// Writes the open photo's sidecar if its edits changed since it was read or written.
     fn save_now(&mut self) {
         let Some(path) = self.path.clone().filter(|_| !self.looks_loading) else { return };
@@ -1217,7 +1283,7 @@ impl App {
             return;
         }
         match now.save(&path) {
-            Ok(()) => self.saved = Some(now),
+            Ok(()) => (self.saved, self.save_failed) = (Some(now), false),
             Err(e) if !std::mem::replace(&mut self.save_failed, true) => {
                 self.toast(&gettext!("Cannot save the edits next to the photo: {}", e))
             }
@@ -1248,11 +1314,7 @@ impl App {
             .unwrap_or(0);
         self.restore_crop(sc.crop, sc.ratio, row as u32);
         self.apply_grade(sc.grade);
-        self.ui.sidebar.look_blend_toggle.set_active_name(Some(if sc.look_blend == Blend::Mix {
-            "mix"
-        } else {
-            "chain"
-        }));
+        self.set_look_blend(sc.look_blend);
         if !sc.looks.is_empty() {
             self.looks_loading = true;
             let (s, refs, generation) = (sender.input_sender().clone(), sc.looks, self.looks_gen);
@@ -1270,10 +1332,11 @@ impl App {
     /// from their sidecars, in the current input profile.
     fn roll_grades(&self) -> Vec<(u64, Grade)> {
         let current = self.graded();
-        let loaded = self.roll.iter().enumerate().filter(|(_, it)| it.encoded.is_some());
+        let loaded = self.roll.iter().filter(|it| it.encoded.is_some());
         loaded
-            .map(|(i, it)| {
-                if self.active == Some(i) {
+            .map(|it| {
+                // By path: while another photo loads, `active` already points at it.
+                if Some(&it.path) == self.path.as_ref() {
                     return (it.id, current.clone());
                 }
                 let mut g = it.grade.clone();
@@ -1385,7 +1448,8 @@ impl App {
     /// Matches the photo on screen (as decoded, before any grading) to
     /// `reference`, from its small filmstrip copy when there is one.
     fn request_match(&mut self, reference: Arc<Photo>) {
-        let small = self.active.and_then(|i| self.roll.get(i)).and_then(|it| it.encoded.clone());
+        // By path: while another photo loads, `active` already points at it.
+        let small = self.roll.iter().find(|it| Some(&it.path) == self.path.as_ref()).and_then(|it| it.encoded.clone());
         let source = match (small, self.active()) {
             (Some((profile, photo)), Some((_, shown))) if profile == *shown && !self.show_chart => photo,
             (_, Some((photo, _))) => photo.clone(),
@@ -1586,12 +1650,18 @@ impl App {
         self.ui.info.set_label(&gettext("Loading…"));
         self.load_gen += 1;
         let (s, generation, profile) = (sender.input_sender().clone(), self.load_gen, self.profile);
+        // The photo last asked for: a decode queued behind others for one clicked past is skipped.
+        static WANTED: AtomicU64 = AtomicU64::new(0);
+        WANTED.store(generation, Ordering::Relaxed);
         std::thread::spawn(move || {
             // Headers only, before queuing behind another decode.
             s.emit(Msg::SourceMeta(generation, path.clone(), meta::read(&path).map(Arc::new)));
             // One full-resolution decode at a time: each peaks above 1 GB on a 24 MP RAW.
             static FULL_DECODE: std::sync::Mutex<()> = std::sync::Mutex::new(());
             let _one = FULL_DECODE.lock().unwrap_or_else(|e| e.into_inner());
+            if WANTED.load(Ordering::Relaxed) != generation {
+                return; // clicked past: the strip reads its own copy
+            }
             if is_raw(&path) {
                 // Developed on the GPU: the strip copy comes back with it (Done::RawLoaded).
                 return s.emit(Msg::RawRead(generation, path.clone(), read_raw(&path).map(Arc::new)));
@@ -1877,6 +1947,14 @@ impl App {
         });
     }
 
+    /// The preview being encoded never comes: the next ones must not wait for it.
+    fn encode_ended(&mut self, sender: &ComponentSender<Self>) {
+        self.encoding = false;
+        if std::mem::take(&mut self.encode_again) {
+            self.encode_photo(sender);
+        }
+    }
+
     fn camera(&self) -> Option<&Camera> {
         self.decoded.as_ref()?.camera()
     }
@@ -2007,17 +2085,15 @@ impl App {
         if matches!(part, CameraPart::All) {
             self.edit_develop(DevelopEdit::AsShot, sender);
             self.edit_develop(DevelopEdit::CameraExposure, sender);
-            let (Some(d), Some(develop)) = (self.decoded.clone(), self.as_shot()) else { return };
+            let (Some(d), Some(develop)) = (self.decoded.clone(), self.as_shot()) else {
+                self.camera_pending = false;
+                return self.batch_ready(sender);
+            };
             let library: Vec<PathBuf> = self.luts.iter().map(|l| l.path.clone()).collect();
             let cached = self.camera_jpeg.clone().filter(|c| c.0 == path).map(|c| c.1);
             let s = sender.input_sender().clone();
             std::thread::spawn(move || {
-                let jpeg = cached.or_else(|| rawvibes_core::photo::embedded_preview(&path).ok().map(Arc::new));
-                let curve = jpeg.as_ref().and_then(|jpeg| {
-                    // The master curve works on display values: Standard is the display encoding whatever the input profile.
-                    let neutral = as_shot_render(&d, &develop, Profile::Standard);
-                    rawvibes_core::histmatch::auto_tone_curve(&neutral, jpeg, d.size().0)
-                });
+                let (jpeg, curve) = rawvibes_core::histmatch::camera_curve(&path, cached, &d, &develop);
                 s.emit(Msg::CameraCurve(path.clone(), jpeg, curve));
                 // The Real Time LUTs are offered in place of the curve, not on top of it.
                 for lut in rawvibes_core::makernote::real_time_luts(&path) {
@@ -2609,13 +2685,6 @@ fn section_with(title: &str, child: &impl IsA<gtk::Widget>, header: &[gtk::Widge
     card.append(&top);
     card.append(&revealer);
     card
-}
-
-/// `d` developed `as_shot`, whole, fitting 1024 px, encoded in `profile`: what
-/// the camera JPEG is matched against.
-fn as_shot_render(d: &Decoded, as_shot: &Develop, profile: Profile) -> Arc<Photo> {
-    let (w, h) = d.size();
-    d.encode_fit(&Region::whole(w, h), 1024, profile, as_shot)
 }
 
 /// File extensions of the LUT files RawVibes reads.
@@ -3329,7 +3398,7 @@ fn build_match(sender: &ComponentSender<App>) -> MatchUi {
         gtk::Label::builder().ellipsize(gtk::pango::EllipsizeMode::Middle).css_classes(["caption"]).xalign(0.0).build();
     let amount = Slider::new(&gettext("Strength"), 0.0, 100.0, 100.0, 0, None);
     let snd = sender.clone();
-    amount.connect(move |v| snd.input(Msg::Set(|p| &mut p.match_amount, v)));
+    amount.connect(move |v| snd.input(Msg::MatchAmount(v)));
     let remove = gtk::Button::builder().label(gettext("Remove")).css_classes(["flat"]).build();
     let snd = sender.clone();
     remove.connect_clicked(move |_| snd.input(Msg::MatchClear));
@@ -4792,6 +4861,7 @@ impl SimpleComponent for App {
             page: Page::Grade,
             lab_layers: Vec::new(),
             looks: Vec::new(),
+            missing: Vec::new(),
             off: Vec::new(),
             meta: Meta::default(),
             lens_profile: None,
@@ -4809,6 +4879,7 @@ impl SimpleComponent for App {
             look_blend: Blend::Chain,
             monitors: Vec::new(),
             folder_changes: 0,
+            folder_gen: 0,
             profile: Profile::Standard,
             decoded: None,
             photo: None,
@@ -4860,6 +4931,7 @@ impl SimpleComponent for App {
             saved: None,
             save_tick: 0,
             looks_loading: false,
+            camera_pending: false,
             looks_gen: 0,
             save_failed: false,
             encode_again: false,
@@ -5041,6 +5113,8 @@ impl SimpleComponent for App {
                 if i >= self.roll.len() {
                     return;
                 }
+                // The open photo's last edits reach its sidecar before it may close.
+                self.save_now();
                 let was_active = self.drop_from_roll(i);
                 if was_active && self.roll.is_empty() {
                     // Nothing left to grade: back to the empty state; a decode in flight is stale.
@@ -5068,10 +5142,10 @@ impl SimpleComponent for App {
             Msg::Develop(edit) => self.edit_develop(edit, &sender),
             Msg::SaveSidecar(tick) if tick == self.save_tick => {
                 self.record_edits();
-                self.save_now();
+                self.autosave();
             }
             Msg::SaveSidecar(_) => {}
-            Msg::WriteSidecar(tick) if tick == self.save_tick => self.save_now(),
+            Msg::WriteSidecar(tick) if tick == self.save_tick => self.autosave(),
             Msg::WriteSidecar(_) => {}
             Msg::Close => {
                 self.save_now();
@@ -5090,42 +5164,53 @@ impl SimpleComponent for App {
             // Another photo was opened, or the looks reset, meanwhile.
             Msg::SidecarLooks(generation, _) if generation != self.looks_gen => {}
             Msg::SidecarLooks(_, loaded) => {
-                let missing = loaded.iter().filter(|(_, l)| l.is_err()).count();
-                for (r, lut) in loaded {
-                    if let Ok(lut) = lut {
-                        self.looks.push(LabLayer {
+                for (i, (r, lut)) in loaded.into_iter().enumerate() {
+                    match lut {
+                        Ok(lut) => self.looks.push(LabLayer {
                             kind: LabKind::Lut(lut),
                             intensity: r.intensity,
                             input: r.input,
                             on: r.on,
                             path: Some(r.path),
-                        });
+                        }),
+                        Err(_) => self.missing.push((i, r)),
                     }
                 }
+                let missing = self.missing.len();
                 if missing > 0 {
                     self.toast(&gettext!("{} LUTs of this photo are missing", missing));
                 }
                 self.layers_changed(Layers::Look, true, &sender);
                 self.looks_loading = false;
-                self.saved = Some(self.sidecar_state());
+                // The looks join what was read; edits made while they loaded stay unsaved, so they are written.
+                let looks = self.sidecar_state().looks;
+                if let Some(saved) = self.saved.as_mut() {
+                    saved.looks = looks;
+                }
                 self.reset_history();
+                self.schedule_save();
                 self.batch_ready(&sender);
             }
             Msg::AsInCamera(part) => self.as_in_camera(part, &sender),
             Msg::CameraCurve(path, ..) if Some(&path) != self.path.as_ref() => {}
             Msg::CameraCurve(photo, jpeg, curve) => {
                 self.camera_jpeg = jpeg.map(|j| (photo.clone(), j));
-                let Some(curve) = curve else {
-                    return self.toast(&gettext("No camera JPEG to match the tone curve to"));
-                };
-                let before = self.grade.clone();
-                let mut grade = self.grade.clone();
-                grade.curves[MASTER] = curve.clone();
-                self.camera_curve = Some((photo, curve));
-                self.apply_grade(grade);
-                self.undo_toast(&gettext("Tone curve matched to the camera JPEG"), move || {
-                    Msg::RestoreGrade(Box::new(before.clone()))
-                });
+                match curve {
+                    None => self.toast(&gettext("No camera JPEG to match the tone curve to")),
+                    Some(curve) => {
+                        let (path, before) = (self.path.clone(), self.grade.clone());
+                        let mut grade = self.grade.clone();
+                        grade.curves[MASTER] = curve.clone();
+                        self.camera_curve = Some((photo, curve));
+                        self.apply_grade(grade);
+                        self.undo_toast(&gettext("Tone curve matched to the camera JPEG"), move || {
+                            Msg::RestoreGrade(path.clone(), Box::new(before.clone()))
+                        });
+                    }
+                }
+                self.camera_pending = false;
+                self.schedule_save();
+                self.batch_ready(&sender);
             }
             Msg::CameraLut(path, _, _) if Some(&path) != self.path.as_ref() => {}
             Msg::CameraLut(photo, l, Some(file)) => {
@@ -5170,7 +5255,7 @@ impl SimpleComponent for App {
                 let (Some(d), Some(as_shot)) = (self.decoded.clone(), self.as_shot()) else { return };
                 self.camera_jpeg = Some((path.clone(), reference.clone()));
                 // The source is the photo as the camera shot it, before any edit.
-                let source = as_shot_render(&d, &as_shot, self.profile);
+                let source = rawvibes_core::histmatch::as_shot_render(&d, &as_shot, self.profile);
                 let m = &self.ui.sidebar.matching;
                 m.pic.set_paintable(Some(&texture(
                     reference.width,
@@ -5244,7 +5329,7 @@ impl SimpleComponent for App {
                 self.save_now(); // the previous photo's last edits
                 self.opening = true;
                 // Each photo has its own grade and looks: the previous one keeps its frame's.
-                let left = self.replace_looks(Vec::new(), &sender);
+                let left = self.replace_looks(Vec::new(), &[], &sender);
                 let graded = self.graded();
                 let previous = self.path.as_ref().and_then(|p| self.roll.iter_mut().find(|it| it.path == *p));
                 if let Some(it) = previous {
@@ -5252,7 +5337,7 @@ impl SimpleComponent for App {
                     it.looks = left;
                 }
                 self.apply_grade(Grade::default());
-                self.ui.sidebar.look_blend_toggle.set_active_name(Some("chain"));
+                self.set_look_blend(Blend::Chain);
                 self.ui.sidebar.develop.picker.set_active(false);
                 self.ui.window.set_title(Some(&format!("{} — RawVibes", file_label(&path))));
                 self.zoom = None;
@@ -5269,6 +5354,7 @@ impl SimpleComponent for App {
                 let path = self.path.clone().expect("set above");
                 // The sidecar sets the eyes itself: resetting them first would echo each one twice.
                 let sidecar = Sidecar::load(&path);
+                let refs = sidecar.iter().flatten().flat_map(|sc| sc.looks.clone()).collect::<Vec<_>>();
                 let new = sidecar.as_ref().is_ok_and(|sc| sc.as_ref().is_none_or(Sidecar::only_rated));
                 match sidecar {
                     Ok(Some(sc)) => self.restore_sidecar(sc, &sender),
@@ -5279,16 +5365,16 @@ impl SimpleComponent for App {
                     }
                 }
                 let as_in_camera = settings::value(settings::AS_IN_CAMERA).as_deref() == Some("1");
-                if new && as_in_camera && self.camera().is_some() {
+                self.camera_pending = new && as_in_camera && self.camera().is_some();
+                if self.camera_pending {
                     sender.input(Msg::AsInCamera(CameraPart::All));
                 }
                 self.sync_meta();
                 self.update_lens(&sender, false);
                 // Left earlier this session: that stack is newer than the sidecar's and keeps path-less layers.
-                if let Some(looks) =
-                    self.roll.iter().find(|it| it.path == path).map(|it| it.looks.clone()).filter(|l| !l.is_empty())
-                {
-                    self.replace_looks(looks, &sender);
+                let left = self.roll.iter().find(|it| it.path == path).map(|it| it.looks.clone());
+                if let Some(looks) = left.filter(|l| !l.is_empty()) {
+                    self.replace_looks(looks, &refs, &sender);
                 }
                 // Nothing is written until something changes from what was just read.
                 self.saved = Some(self.sidecar_state());
@@ -5313,13 +5399,16 @@ impl SimpleComponent for App {
                     b.waiting = None;
                     b.failed.push(format!("{}: {e}", file_label(&path)));
                     self.batch_next(&sender);
+                } else {
+                    self.batch_ready(&sender); // it may have been opened over the batch's
                 }
             }
             Msg::Encoded(profile, photo) => {
                 self.encoding = false;
                 if std::mem::take(&mut self.encode_again) {
                     self.encode_photo(&sender);
-                } else if profile == self.profile {
+                } else if profile == self.profile && self.decoded.is_some() {
+                    // Not one closed meanwhile.
                     self.opening = false;
                     self.photo = Some((photo, profile));
                     self.show_source();
@@ -5357,7 +5446,7 @@ impl SimpleComponent for App {
                 }
             }
             Msg::ResetAll => {
-                let before = (self.sidecar_state(), self.looks.clone());
+                let (path, before) = (self.path.clone(), (self.sidecar_state(), self.looks.clone()));
                 let develop = self.develop;
                 (self.develop, self.lens_profile) = (Develop::default(), None);
                 // The photo's own lens profile is not an edit: it comes back.
@@ -5369,12 +5458,16 @@ impl SimpleComponent for App {
                 self.apply_grade(Grade::default());
                 self.reset_crop();
                 self.crop_changed(&sender);
-                self.ui.sidebar.look_blend_toggle.set_active_name(Some("chain"));
-                self.replace_looks(Vec::new(), &sender);
+                self.set_look_blend(Blend::Chain);
+                self.replace_looks(Vec::new(), &[], &sender);
                 self.set_offs(&[]);
-                self.undo_toast(&gettext("All edits cleared"), move || Msg::RestoreEdits(Box::new(before.clone())));
+                self.undo_toast(&gettext("All edits cleared"), move || {
+                    Msg::RestoreEdits(path.clone(), Box::new(before.clone()))
+                });
             }
-            Msg::RestoreEdits(edits) => self.restore_edits(*edits, &sender),
+            // Another photo was opened since.
+            Msg::RestoreEdits(photo, _) | Msg::RestoreGrade(photo, _) if photo != self.path => {}
+            Msg::RestoreEdits(_, edits) => self.restore_edits(*edits, &sender),
             Msg::MetaEdit(f, text) => {
                 if self.path.is_some() && meta_ui::apply(&mut self.meta, f, &text) {
                     self.schedule_save();
@@ -5441,18 +5534,13 @@ impl SimpleComponent for App {
                 self.toast(&gettext("Edits copied"));
             }
             Msg::CopyEdits => {}
-            Msg::PasteEdits => {
-                let Some((sc, looks)) = self.clipboard.clone().filter(|_| self.path.is_some()) else { return };
-                self.record_edits();
-                let sc = pasted(&sc, &self.sidecar_state());
-                self.restore_edits((sc, looks), &sender);
-                self.toast(&gettext("Edits pasted: Ctrl+Z undoes it"));
-            }
+            Msg::PasteEdits => self.paste_edits(&sender),
             Msg::PasteEditsAll => {
                 let Some(clip) = self.clipboard.clone() else { return };
                 // The open photo too, unless the filter hides it.
                 if self.path.is_some() && self.ui.filmstrip.shows(self.rating, self.label) {
-                    sender.input(Msg::PasteEdits);
+                    // Now: as a message, a photo done loading could come before it.
+                    self.paste_edits(&sender);
                 }
                 match self.paste_all(&clip) {
                     (n, failed) if failed.is_empty() => {
@@ -5483,7 +5571,7 @@ impl SimpleComponent for App {
                 self.ui.export_photo.set_busy(true);
                 self.batch_next(&sender);
             }
-            Msg::RestoreGrade(grade) => self.apply_grade(*grade),
+            Msg::RestoreGrade(_, grade) => self.apply_grade(*grade),
             Msg::MixerMono(on) => {
                 self.grade.params.mixer_mono = if on { 1.0 } else { 0.0 };
                 self.render();
@@ -5499,14 +5587,18 @@ impl SimpleComponent for App {
                     return self.toast(&no_photo_to_match());
                 }
                 let dialog = photo_dialog(&gettext("Choose Reference"));
-                let s = sender.clone();
+                let (s, photo) = (sender.clone(), self.path.clone());
                 dialog.open(Some(&self.ui.window), gio::Cancellable::NONE, move |r| {
                     if let Some(p) = r.ok().and_then(|f| f.path()) {
-                        s.input(Msg::MatchReference(p));
+                        s.input(Msg::MatchReference(photo, p));
                     }
                 });
             }
-            Msg::MatchReference(path) => {
+            Msg::MatchReference(photo, _) if photo != self.path => {}
+            Msg::MatchLoaded(generation, ..) if generation != self.match_gen => {}
+            Msg::MatchReference(_, path) => {
+                self.match_gen += 1;
+                let generation = self.match_gen;
                 self.ui.sidebar.matching.stack.set_visible_child_name("busy");
                 let s = sender.input_sender().clone();
                 std::thread::spawn(move || {
@@ -5516,19 +5608,23 @@ impl SimpleComponent for App {
                         let thumb = display_color::to_monitor(rgba8(&reference.pixels));
                         (reference, thumb)
                     });
-                    s.emit(Msg::MatchLoaded(path, r));
+                    s.emit(Msg::MatchLoaded(generation, path, r));
                 });
             }
-            Msg::MatchLoaded(path, Ok((reference, thumb))) => {
+            Msg::MatchLoaded(_, path, Ok((reference, thumb))) => {
                 let m = &self.ui.sidebar.matching;
                 m.pic.set_paintable(Some(&texture(reference.width, reference.height, thumb)));
                 m.name.set_label(&file_label(&path));
                 self.match_file = true;
                 self.request_match(reference);
             }
-            Msg::MatchLoaded(path, Err(e)) => {
+            Msg::MatchLoaded(_, path, Err(e)) => {
                 self.show_match_panel();
                 self.toast(&gettext!("Cannot open {}: {}", path.display(), e));
+            }
+            Msg::MatchAmount(v) => {
+                self.grade.params.match_amount = v as f32;
+                self.render();
             }
             Msg::MatchClear => {
                 self.match_file = false;
@@ -5581,11 +5677,11 @@ impl SimpleComponent for App {
             }
             Msg::PresetApply(path) => match Preset::load(&path) {
                 Ok(p) => {
-                    let before = self.grade.clone();
+                    let (path, before) = (self.path.clone(), self.grade.clone());
                     self.match_file = false;
                     self.apply_grade(Grade { masks: before.masks.clone(), ..p.grade });
                     self.undo_toast(&gettext!("Preset “{}” applied", p.name), move || {
-                        Msg::RestoreGrade(Box::new(before.clone()))
+                        Msg::RestoreGrade(path.clone(), Box::new(before.clone()))
                     });
                 }
                 Err(e) => self.toast(&gettext!("Cannot read the preset: {}", e)),
@@ -5603,7 +5699,7 @@ impl SimpleComponent for App {
                 });
             }
             Msg::PresetRestore(path, text) => {
-                if let Err(e) = std::fs::write(&path, text) {
+                if let Err(e) = rawvibes_core::write_whole(&path, text.as_bytes(), true) {
                     self.toast(&gettext!("Cannot restore the preset: {}", e));
                 }
                 sender.input(Msg::PresetsRefresh);
@@ -5638,10 +5734,7 @@ impl SimpleComponent for App {
             Msg::Toast(text) => self.toast(&text),
             Msg::Compare(on) => {
                 self.compare = on;
-                {
-                    let c = &mut *self.ui.masks.canvas.borrow_mut();
-                    c.editor.leave(&c.masks);
-                }
+                self.leave_masks();
                 self.refresh();
             }
             Msg::Split(x) => {
@@ -5843,13 +5936,15 @@ impl SimpleComponent for App {
                     .set_label(&dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default());
                 // Watched before the scan, so files added while it runs trigger another one.
                 self.watch_folders(&sender);
-                let s = sender.input_sender().clone();
+                self.folder_gen += 1;
+                let (s, generation) = (sender.input_sender().clone(), self.folder_gen);
                 std::thread::spawn(move || {
                     let (luts, errors, truncated) = Lut3d::load_dir(&dir);
-                    s.emit(Msg::GalleryLoaded(luts, errors, truncated));
+                    s.emit(Msg::GalleryLoaded(generation, luts, errors, truncated));
                 });
             }
-            Msg::GalleryLoaded(luts, errors, truncated) => {
+            Msg::GalleryLoaded(generation, ..) if generation != self.folder_gen => {}
+            Msg::GalleryLoaded(_, luts, errors, truncated) => {
                 if !errors.is_empty() {
                     self.toast(&gettext!("{} files skipped: {}", errors.len(), errors.join("; ")));
                 }
@@ -6036,6 +6131,8 @@ impl SimpleComponent for App {
                     return;
                 }
                 self.flash_new_look = true;
+                // A click before the pointer rested: the card is not to be previewed on top of itself.
+                self.hover_tick += 1;
                 match self.candidate.take().filter(|c| c.0 == i) {
                     Some((_, lut)) => {
                         let path = self.luts.get(i).map(|l| l.path.clone());
@@ -6127,7 +6224,11 @@ impl SimpleComponent for App {
             }
             Msg::LayerRemove(which, i) => {
                 if i < self.layers_mut(which).len() {
-                    self.layers_mut(which).remove(i);
+                    let gone = self.layers_mut(which).remove(i);
+                    if matches!(which, Layers::Look) && gone.path.is_some() {
+                        let place = self.looks[..i].iter().filter(|l| l.path.is_some()).count();
+                        look_removed(&mut self.missing, place);
+                    }
                     self.layers_changed(which, true, &sender);
                 }
             }
@@ -6188,7 +6289,7 @@ impl SimpleComponent for App {
             }
             Msg::Page(page) => {
                 self.page = page;
-                self.sync_export();
+                self.show_export();
                 // Zoom is a Grade canvas view; the other pages show the whole photo.
                 if !matches!(page, Page::Grade) {
                     self.set_zoom(None);
@@ -6436,6 +6537,7 @@ impl App {
                 }
                 // Nor does the photo a batch was waiting for.
                 self.batch_stop(sender);
+                self.encode_ended(sender);
                 self.toast(&gettext!("GPU error: {}", e))
             }
             Done::Graded { width, height, rgba, hdr, scopes, .. } => {
@@ -6515,7 +6617,8 @@ impl App {
                 }
                 self.input.emit(Msg::Encoded(profile, photo))
             }
-            Done::Developed { view: false, .. } => {}
+            // No RAW on the GPU, or too much for it.
+            Done::Developed { view: false, .. } => self.encode_ended(sender),
             Done::Developed { view: true, generation, profile, .. } => {
                 // Already what the GPU renders: only redraw, onto the photo it was cut from.
                 let shown = self.photo.as_ref().map(|p| p.1);

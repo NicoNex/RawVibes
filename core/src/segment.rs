@@ -5,19 +5,26 @@
 //! - all else: SAM 3 (Meta 2025), by words. It sees 1008 × 1008 pixels and draws 288 × 288, so it looks at the
 //!   whole photo, then closer at the tiles the outline crosses.
 
-use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
-use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::time::Duration;
 
-use ort::environment::Environment;
-use ort::session::Session;
-use ort::session::builder::AutoDevicePolicy;
-use ort::value::{DynValue, Tensor};
+// The ONNX Runtime and curl, which iPadOS has not.
 use rayon::prelude::*;
 use sha2::{Digest, Sha256};
+#[cfg(not(target_os = "ios"))]
+use {
+    ort::{
+        environment::Environment,
+        session::{Session, builder::AutoDevicePolicy},
+        value::{DynValue, Tensor},
+    },
+    std::{
+        io::Read,
+        process::{Command, Stdio},
+        sync::OnceLock,
+        time::Duration,
+    },
+};
 
 use crate::develop::Detail;
 use crate::masks::{BRUSH_RES, Concept, Guide, unlike, with_long_side};
@@ -115,6 +122,8 @@ impl Model {
 
     fn files(self) -> &'static [File] {
         match self {
+            // iPadOS has Vision find the subject: BiRefNet is too large for it.
+            Model::BiRefNet if cfg!(target_os = "ios") => &[],
             Model::BiRefNet => &BIREFNET,
             Model::Sam3 => &SAM3,
             Model::NafNet => &NAFNET,
@@ -187,6 +196,8 @@ pub(crate) fn shipped(file: &str) -> Option<PathBuf> {
 
 /// RawVibes' folder in the one `var` names, `home` in the user's without it.
 pub(crate) fn data_dir(var: &str, home: &str) -> Option<PathBuf> {
+    // iPadOS backs up all of an app's folder but its caches: the networks would fill iCloud.
+    let home = if cfg!(target_os = "ios") { "Library/Caches" } else { home };
     let set = |v: &str| std::env::var_os(v).filter(|d| !d.is_empty()).map(PathBuf::from);
     let dir = set(var).or_else(|| if cfg!(windows) { set("LOCALAPPDATA") } else { Some(set("HOME")?.join(home)) });
     Some(dir?.join("rawvibes"))
@@ -205,7 +216,7 @@ pub fn download(model: Model, cancel: &AtomicBool, progress: impl Fn(f32)) -> Re
     Ok(())
 }
 
-/// `curl`, which all the systems RawVibes runs on come with, into a `.part` file that becomes `f` once checked.
+/// Into a `.part` file that becomes `f` once checked.
 fn fetch(f: &File, cancel: &AtomicBool, progress: &dyn Fn(u64)) -> Result<(), String> {
     let path = f.local()?;
     let part = path.with_extension("part");
@@ -214,10 +225,27 @@ fn fetch(f: &File, cancel: &AtomicBool, progress: &dyn Fn(u64)) -> Result<(), St
     // One RawVibes at a time for each file.
     let lock = std::fs::File::create(dir.join(format!("{}.lock", f.name))).map_err(|e| e.to_string())?;
     lock.try_lock().map_err(|_| "it is being downloaded already")?;
+    #[cfg(target_os = "ios")]
+    crate::ios::download(f.url, &part, f.size, cancel, progress)?;
+    #[cfg(not(target_os = "ios"))]
+    curl(f, &part, cancel, progress)?;
+    let mut hash = Sha256::new();
+    std::io::copy(&mut std::fs::File::open(&part).map_err(|e| e.to_string())?, &mut hash).map_err(|e| e.to_string())?;
+    let hex: String = hash.finalize().iter().map(|b| format!("{b:02x}")).collect();
+    if hex != f.sha256 {
+        let _ = std::fs::remove_file(&part);
+        return Err(format!("{}: the download is damaged", f.name));
+    }
+    std::fs::rename(&part, &path).map_err(|e| e.to_string())
+}
+
+/// `curl`, which all the systems RawVibes runs on but iPadOS come with: the rest of `f` into `part`.
+#[cfg(not(target_os = "ios"))]
+fn curl(f: &File, part: &Path, cancel: &AtomicBool, progress: &dyn Fn(u64)) -> Result<(), String> {
     let size = || part.metadata().map_or(0, |m| m.len());
     if size() < f.size {
         let mut curl = Command::new("curl");
-        curl.args(["-sSfL", "--proto", "=https", "--retry", "3", "-C", "-", "-o"]).arg(&part).arg(f.url);
+        curl.args(["-sSfL", "--proto", "=https", "--retry", "3", "-C", "-", "-o"]).arg(part).arg(f.url);
         #[cfg(windows)]
         std::os::windows::process::CommandExt::creation_flags(&mut curl, 0x0800_0000); // no console window
         let mut curl =
@@ -240,19 +268,13 @@ fn fetch(f: &File, cancel: &AtomicBool, progress: &dyn Fn(u64)) -> Result<(), St
             return Err(why.trim().to_owned());
         }
     }
-    let mut hash = Sha256::new();
-    std::io::copy(&mut std::fs::File::open(&part).map_err(|e| e.to_string())?, &mut hash).map_err(|e| e.to_string())?;
-    let hex: String = hash.finalize().iter().map(|b| format!("{b:02x}")).collect();
-    if hex != f.sha256 {
-        let _ = std::fs::remove_file(&part);
-        return Err(format!("{}: the download is damaged", f.name));
-    }
-    std::fs::rename(&part, &path).map_err(|e| e.to_string())
+    Ok(())
 }
 
 // ----------------------------------------------------------------- runtime
 
 /// The ONNX Runtime, opened on first use.
+#[cfg(not(target_os = "ios"))]
 fn runtime() -> Result<&'static Environment, String> {
     static RUNTIME: OnceLock<Result<Environment, String>> = OnceLock::new();
     let open = || {
@@ -283,13 +305,21 @@ fn runtime() -> Result<&'static Environment, String> {
     RUNTIME.get_or_init(open).as_ref().map_err(Clone::clone)
 }
 
+/// What goes in and out of a network.
+#[cfg(not(target_os = "ios"))]
+pub(crate) type Value = DynValue;
+#[cfg(target_os = "ios")]
+pub(crate) type Value = (Vec<usize>, Vec<f32>);
+
 /// A network, on the GPU if the runtime can use it.
+#[cfg(not(target_os = "ios"))]
 pub(crate) struct Net {
     session: Session,
     path: PathBuf,
     gpu: bool,
 }
 
+#[cfg(not(target_os = "ios"))]
 impl Net {
     pub(crate) fn load(path: PathBuf, gpu: bool) -> Result<Self, String> {
         let runtime = runtime()?;
@@ -331,12 +361,41 @@ impl Net {
     }
 }
 
-pub(crate) fn tensor<const N: usize>(shape: [usize; N], data: Vec<f32>) -> Result<DynValue, String> {
+#[cfg(not(target_os = "ios"))]
+pub(crate) fn tensor<const N: usize>(shape: [usize; N], data: Vec<f32>) -> Result<Value, String> {
     Tensor::from_array((shape, data)).map(|t| t.into_dyn()).map_err(|e| e.to_string())
 }
 
-pub(crate) fn floats(v: &DynValue) -> Result<&[f32], String> {
+#[cfg(not(target_os = "ios"))]
+pub(crate) fn floats(v: &Value) -> Result<&[f32], String> {
     v.try_extract_tensor::<f32>().map(|t| t.1).map_err(|e| e.to_string())
+}
+
+/// A network's Core ML program (`coreml`, `tools/convert_coreml.py`), with the weights of the file at `path`.
+#[cfg(target_os = "ios")]
+pub(crate) struct Net(crate::coreml::Programs);
+
+#[cfg(target_os = "ios")]
+impl Net {
+    pub(crate) fn load(path: PathBuf, _gpu: bool) -> Result<Self, String> {
+        let name = format!("coreml/{}", path.file_stem().and_then(|s| s.to_str()).ok_or("not a model")?);
+        Ok(Self(crate::coreml::Programs::open(&path, &name, objc2_core_ml::MLComputeUnits::All)?))
+    }
+
+    pub(crate) fn run(&mut self, inputs: &[(&str, &Value)], outputs: &[&str]) -> Result<Vec<Value>, String> {
+        let inputs: Vec<_> = inputs.iter().map(|(n, v)| (*n, &v.0[..], &v.1[..])).collect();
+        Ok(self.0.run(&inputs, outputs)?.into_iter().map(|v| (Vec::new(), v)).collect())
+    }
+}
+
+#[cfg(target_os = "ios")]
+pub(crate) fn tensor<const N: usize>(shape: [usize; N], data: Vec<f32>) -> Result<Value, String> {
+    Ok((shape.to_vec(), data))
+}
+
+#[cfg(target_os = "ios")]
+pub(crate) fn floats(v: &Value) -> Result<&[f32], String> {
+    Ok(&v.1)
 }
 
 /// `region` of the photo stretched over `side` × `side`, a plane a channel, each value through `f`.
@@ -415,18 +474,38 @@ fn raster(photo: &Pyramid, at: impl Fn(f32, f32) -> f32 + Sync) -> Vec<u8> {
     px
 }
 
-/// A square `side` × `side` image at (u, v) from 0 to 1, bilinear.
-fn sample(img: &[f32], side: usize, u: f32, v: f32) -> f32 {
-    let x = (u * side as f32 - 0.5).clamp(0.0, side as f32 - 1.0);
-    let y = (v * side as f32 - 0.5).clamp(0.0, side as f32 - 1.0);
+/// A `w` × `h` image at (u, v) from 0 to 1, bilinear.
+fn sample(img: &[f32], (w, h): (usize, usize), u: f32, v: f32) -> f32 {
+    let x = (u * w as f32 - 0.5).clamp(0.0, w as f32 - 1.0);
+    let y = (v * h as f32 - 0.5).clamp(0.0, h as f32 - 1.0);
     let (x0, y0) = (x as usize, y as usize);
-    let (x1, y1) = ((x0 + 1).min(side - 1), (y0 + 1).min(side - 1));
+    let (x1, y1) = ((x0 + 1).min(w - 1), (y0 + 1).min(h - 1));
     let (fx, fy) = (x - x0 as f32, y - y0 as f32);
-    let row = |y: usize| img[y * side + x0] * (1.0 - fx) + img[y * side + x1] * fx;
+    let row = |y: usize| img[y * w + x0] * (1.0 - fx) + img[y * w + x1] * fx;
     row(y0) * (1.0 - fy) + row(y1) * fy
 }
 
+/// The subject's matte, by Vision.
+#[cfg(target_os = "ios")]
+fn matte(photo: &Pyramid) -> Result<Vec<u8>, String> {
+    let (w, h) = (photo.full().width, photo.full().height);
+    let (sw, sh) = with_long_side((w, h), 2048);
+    let small = photo.resample(&Region::whole(w, h), sw, sh);
+    let rgb: Vec<u8> =
+        small.pixels.iter().flat_map(|p| [0, 1, 2].map(|c| (p[c].clamp(0.0, 1.0) * 255.0 + 0.5) as u8)).collect();
+    let mut png = Vec::new();
+    // Vision decodes it at once: fast to write rather than small.
+    let fast = (image::codecs::png::CompressionType::Fast, image::codecs::png::FilterType::NoFilter);
+    let encoder = image::codecs::png::PngEncoder::new_with_quality(&mut png, fast.0, fast.1);
+    image::ImageEncoder::write_image(encoder, &rgb, sw, sh, image::ExtendedColorType::Rgb8)
+        .map_err(|e| e.to_string())?;
+    let (sw, sh) = (sw as usize, sh as usize);
+    let alpha = crate::ios::subject(&png, (sw, sh))?;
+    Ok(raster(photo, |u, v| sample(&alpha, (sw, sh), u, v).clamp(0.0, 1.0)))
+}
+
 /// The subject's matte.
+#[cfg(not(target_os = "ios"))]
 fn matte(photo: &Pyramid) -> Result<Vec<u8>, String> {
     const SIDE: usize = 2048;
     const MEAN: [f32; 3] = [0.485, 0.456, 0.406];
@@ -436,7 +515,7 @@ fn matte(photo: &Pyramid) -> Result<Vec<u8>, String> {
     let image = tensor([1, 3, SIDE, SIDE], image)?;
     let out = Net::load(BIREFNET[0].local()?, true)?.run(&[("image", &image)], &["alpha"])?;
     let alpha = floats(out.first().ok_or("BiRefNet gave no matte")?)?;
-    Ok(raster(photo, |u, v| sample(alpha, SIDE, u, v).clamp(0.0, 1.0)))
+    Ok(raster(photo, |u, v| sample(alpha, (SIDE, SIDE), u, v).clamp(0.0, 1.0)))
 }
 
 /// What SAM 3's text encoder makes of each word: three tokens of 256 values. A file of its own, under SAM 3's
@@ -506,7 +585,7 @@ struct Sam {
     decoder: Net,
     prompts: Vec<f32>,
     /// The photo as last looked at whole: one look serves several concepts.
-    whole: Option<Vec<DynValue>>,
+    whole: Option<Vec<Value>>,
 }
 
 impl Sam {
@@ -521,14 +600,16 @@ impl Sam {
     }
 
     /// The photo's `region`, as the decoder takes it.
-    fn see(&mut self, photo: &Pyramid, region: &Region) -> Result<Vec<DynValue>, String> {
+    fn see(&mut self, photo: &Pyramid, region: &Region) -> Result<Vec<Value>, String> {
         let image = planes(photo, region, SEES, |_, v| v * 2.0 - 1.0);
-        #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+        #[cfg(any(all(target_os = "macos", target_arch = "aarch64"), target_os = "ios"))]
         match crate::coreml::encode(&SAM3[0].path().ok_or("no folder for the models")?, &image) {
             Ok(seen) => {
                 let sides = [DRAWS, DRAWS / 2, DRAWS / 4, DRAWS / 4];
                 return seen.into_iter().zip(sides).map(|(v, side)| tensor([1, 256, side, side], v)).collect();
             }
+            // iPadOS has nothing else to run it on.
+            Err(e) if cfg!(target_os = "ios") => return Err(e),
             Err(e) => eprintln!("SAM 3 without the Neural Engine: {e}"),
         }
         let image = tensor([1, 3, SEES, SEES], image)?;
@@ -541,7 +622,7 @@ impl Sam {
     }
 
     /// Where `words` are in what was `seen`, 0–1: all it is surer of than `sure`.
-    fn find(&mut self, seen: &[DynValue], words: &[&str], sure: f32) -> Result<Vec<f32>, String> {
+    fn find(&mut self, seen: &[Value], words: &[&str], sure: f32) -> Result<Vec<f32>, String> {
         let mut out = vec![f32::NEG_INFINITY; DRAWS * DRAWS];
         for word in words {
             let i = WORDS.iter().position(|w| w == word).expect("a word there is a prompt for");
@@ -552,7 +633,11 @@ impl Sam {
             let padding = tensor([1, 32], padding)?;
             // No example boxes.
             let boxes = tensor([8, 1, 4], vec![0.0; 32])?;
+            #[cfg(not(target_os = "ios"))]
             let labels = Tensor::from_array(([8usize, 1], vec![0i64; 8])).map_err(|e| e.to_string())?.into_dyn();
+            // Part of the program (`tools/convert_coreml.py`), as the other example inputs.
+            #[cfg(target_os = "ios")]
+            let labels = tensor([8, 1], vec![0.0; 8])?;
             let none = tensor([1, 8], vec![1.0; 8])?;
             let found = self.decoder.run(
                 &[
@@ -601,7 +686,10 @@ impl Sam {
         }
         self.whole = Some(seen);
         // On a CPU or a Mac a look takes seconds: only the first.
+        #[cfg(not(target_os = "ios"))]
         let fast = !cfg!(target_os = "macos") && self.encoder.as_ref().is_some_and(|e| e.gpu);
+        #[cfg(target_os = "ios")]
+        let fast = false;
         let closer = if fast { self.closer(photo, &coarse, words)? } else { Vec::new() };
         let px = raster(photo, |u, v| {
             let (mut sum, mut weight) = (0.0, 0.0);
@@ -610,11 +698,11 @@ impl Sam {
                 if (0.0..1.0).contains(&x) && (0.0..1.0).contains(&y) {
                     // Fading over a sixth at its edges, where the next one begins.
                     let k = (x.min(1.0 - x).min(y).min(1.0 - y) * 6.0).clamp(1e-3, 1.0);
-                    sum += k * sample(&t.mask, DRAWS, x, y);
+                    sum += k * sample(&t.mask, (DRAWS, DRAWS), x, y);
                     weight += k;
                 }
             }
-            let p = if weight > 0.0 { sum / weight } else { sample(&coarse, DRAWS, u, v) };
+            let p = if weight > 0.0 { sum / weight } else { sample(&coarse, (DRAWS, DRAWS), u, v) };
             ((p - 0.2) / 0.5).clamp(0.0, 1.0)
         });
         Ok(if c == Concept::Sky { through_trees(photo, px, &trees) } else { px })
@@ -638,7 +726,9 @@ impl Sam {
                 let over = |img: &[f32]| -> Vec<f32> {
                     let c = |i: usize| (i as f32 + 0.5) / DRAWS as f32;
                     (0..DRAWS * DRAWS)
-                        .map(|i| sample(img, DRAWS, at[0] + c(i % DRAWS) * size[0], at[1] + c(i / DRAWS) * size[1]))
+                        .map(|i| {
+                            sample(img, (DRAWS, DRAWS), at[0] + c(i % DRAWS) * size[0], at[1] + c(i / DRAWS) * size[1])
+                        })
                         .collect()
                 };
                 let mut mask = over(coarse);
@@ -731,7 +821,7 @@ fn through_trees(photo: &Pyramid, mut px: Vec<u8>, trees: &[f32]) -> Vec<u8> {
         .collect();
     px.par_chunks_mut(BRUSH_RES).take(h).enumerate().for_each(|(y, row)| {
         for (x, o) in row[..w].iter_mut().enumerate() {
-            let tree = sample(trees, DRAWS, (x as f32 + 0.5) / w as f32, (y as f32 + 0.5) / h as f32);
+            let tree = sample(trees, (DRAWS, DRAWS), (x as f32 + 0.5) / w as f32, (y as f32 + 0.5) / h as f32);
             if *o == 255 || tree < 0.05 {
                 continue;
             }
@@ -790,7 +880,7 @@ fn write_cache(photo: &Path, geometry: &Detail, concept: Concept, s: &Segment) {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     #[test]
@@ -799,6 +889,52 @@ mod tests {
         for c in Concept::ALL {
             assert!(words(c).iter().all(|w| WORDS.contains(w)));
             assert_eq!(words(c).is_empty(), Model::of(c) == Model::BiRefNet);
+        }
+    }
+
+    /// How alike two outputs are: 1 for the same.
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    pub(crate) fn alike(a: &[f32], b: &[f32]) -> f64 {
+        assert_eq!(a.len(), b.len());
+        let dot = |x: &[f32], y: &[f32]| x.iter().zip(y).map(|(x, y)| (*x as f64) * (*y as f64)).sum::<f64>();
+        dot(a, b) / (dot(a, a) * dot(b, b)).sqrt()
+    }
+
+    /// With the model downloaded: the Core ML program of SAM 3's decoder iPadOS runs finds what the ONNX Runtime does.
+    #[test]
+    #[ignore]
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    fn core_ml_decoder_matches_onnx() {
+        let wave = |n: usize, f: f32| (0..n).map(|i| (i as f32 * f).sin()).collect::<Vec<f32>>();
+        let seen = [(288, 0.013), (144, 0.029), (72, 0.071), (72, 0.17)].map(|(side, f)| wave(256 * side * side, f));
+        let mut text = prompts().unwrap()[..3 * 256].to_vec();
+        text.resize(32 * 256, 0.0);
+        let shapes = [[1, 256, 288, 288], [1, 256, 144, 144], [1, 256, 72, 72], [1, 256, 72, 72]];
+        let names = ["fpn_0", "fpn_1", "fpn_2", "pos_2"];
+        let mut inputs: Vec<(&str, &[usize], &[f32])> =
+            names.iter().zip(&shapes).zip(&seen).map(|((n, s), v)| (*n, &s[..], &v[..])).collect();
+        inputs.push(("language_features", &[32, 1, 256], &text));
+        let outputs = ["pred_logits", "pred_masks", "presence_logit"];
+        let path = SAM3[1].local().unwrap();
+        let units = objc2_core_ml::MLComputeUnits::All;
+        let ours =
+            crate::coreml::Programs::open(&path, "coreml/sam3-decoder", units).unwrap().run(&inputs, &outputs).unwrap();
+        let mut net = Net::load(path, false).unwrap();
+        let values: Vec<_> = inputs[..5]
+            .iter()
+            .map(|(n, s, v)| (*n, Tensor::from_array((s.to_vec(), v.to_vec())).unwrap().into_dyn()))
+            .collect();
+        let fixed = [
+            ("language_padding", tensor([1, 32], (0..32).map(|t| if t < 3 { 0.0 } else { 1.0 }).collect()).unwrap()),
+            ("exemplar_boxes", tensor([8, 1, 4], vec![0.0; 32]).unwrap()),
+            ("exemplar_labels", Tensor::from_array(([8usize, 1], vec![0i64; 8])).unwrap().into_dyn()),
+            ("exemplar_mask", tensor([1, 8], vec![1.0; 8]).unwrap()),
+        ];
+        let all: Vec<_> = values.iter().chain(&fixed).map(|(n, v)| (*n, v)).collect();
+        let theirs = net.run(&all, &outputs).unwrap();
+        for ((name, a), b) in outputs.iter().zip(&ours).zip(&theirs) {
+            let like = alike(a, floats(b).unwrap());
+            assert!(like > 0.999, "{name}: {like}");
         }
     }
 
@@ -815,10 +951,7 @@ mod tests {
         let theirs = Net::load(SAM3[0].local().unwrap(), false).unwrap().run(&[("image", &image)], &outputs).unwrap();
         assert_eq!(theirs.len(), ours.len());
         for (a, b) in ours.iter().zip(&theirs) {
-            let b = floats(b).unwrap();
-            assert_eq!(a.len(), b.len());
-            let dot = |x: &[f32], y: &[f32]| x.iter().zip(y).map(|(x, y)| (x * y) as f64).sum::<f64>();
-            let like = dot(a, b) / (dot(a, a) * dot(b, b)).sqrt();
+            let like = alike(a, floats(b).unwrap());
             assert!(like > 0.999, "{like}");
         }
     }

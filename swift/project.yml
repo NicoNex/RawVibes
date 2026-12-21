@@ -35,7 +35,7 @@ targets:
         RUST_TARGET: aarch64-apple-darwin
         "RUST_TARGET[sdk=iphoneos*]": aarch64-apple-ios
         "RUST_TARGET[sdk=iphonesimulator*]": aarch64-apple-ios-sim
-        RV_LDFLAGS: ["-lrawvibes_ffi", "-liconv", "-lc++", "-framework", "Metal", "-framework", "QuartzCore", "-framework", "CoreML"]
+        RV_LDFLAGS: ["-lrawvibes_ffi", "-liconv", "-lc++", "-framework", "Metal", "-framework", "QuartzCore", "-framework", "CoreML", "-framework", "Vision", "-framework", "CoreVideo"]
         RV_LIBDIR: $(SRCROOT)/../target/$(RUST_TARGET)/$(RUST_PROFILE)
         LIBRARY_SEARCH_PATHS: ["$(RV_LIBDIR)"]
         "LIBRARY_SEARCH_PATHS[sdk=macosx*]": ["$(RV_LIBDIR)", "/opt/homebrew/lib"]

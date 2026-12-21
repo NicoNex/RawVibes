@@ -7,7 +7,7 @@ pub mod ai;
 mod audit;
 pub mod ca;
 pub mod chart;
-#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+#[cfg(any(all(target_os = "macos", target_arch = "aarch64"), target_os = "ios"))]
 mod coreml;
 pub mod crop;
 pub mod deblur;
@@ -17,6 +17,8 @@ pub mod gpu;
 pub mod grade;
 pub mod grain;
 pub mod histmatch;
+#[cfg(target_os = "ios")]
+mod ios;
 pub mod lab;
 pub mod lens;
 pub mod lensdb;

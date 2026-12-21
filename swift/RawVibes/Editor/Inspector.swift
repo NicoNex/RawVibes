@@ -308,6 +308,12 @@ struct PhotoPage: View {
             }
             d0(tr("Chrominance"), "nr_chroma")
         }
+        ToolSection(tr("Deblur"), eye: "d:Deblur", available: raw) {
+            d0(tr("Motion blur"), "deblur_motion")
+            d0(tr("Out of focus"), "deblur_focus")
+            if !dev["deblur"].isNull { AiStatus(ai: dev["deblur"], command: "deblurModel") }
+            Caption(tr("For photos taken with a shaking camera, subjects that moved or focus that missed. To sharpen only a part, use the same sliders in a mask."))
+        } header: { AiBadge() }
         ToolSection(tr("Detail"), eye: "d:Detail", available: raw) {
             d0(tr("Capture sharpening"), "sharpen")
             detail(tr("Capture radius"), "sharpen_radius", 0.5, 2, 1)

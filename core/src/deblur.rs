@@ -33,8 +33,11 @@ const AREA: usize = 64;
 
 type Px = [f32; 3];
 
-/// The network, its graph put next to the weights it points into.
+/// The network, its graph put next to the weights it points into; on iPadOS its Core ML program.
 fn load(model: Model) -> Result<Net, String> {
+    if cfg!(target_os = "ios") {
+        return Net::load(model.path()?, true);
+    }
     let graph = model.path()?.with_extension("onnx");
     let name = graph.file_name().expect("a file").to_string_lossy();
     let ours: PathBuf = shipped(&format!("deblur/{name}")).ok_or(format!("models/deblur/{name} is missing"))?;
@@ -246,6 +249,24 @@ mod tests {
         }
         let row = 300 * 700;
         assert!((1..699).all(|x| out[row + x] != px[row + x]), "sharpened");
+    }
+
+    /// With the networks downloaded: the Core ML programs iPadOS runs restore what the ONNX Runtime does.
+    #[test]
+    #[ignore]
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    fn core_ml_matches_onnx() {
+        let px = scene(TILE, TILE);
+        let tile: Vec<f32> = (0..3).flat_map(|c| px.iter().map(move |p| encode(p[c].min(1.0)))).collect();
+        for (model, name) in MODELS.into_iter().zip(["coreml/nafnet", "coreml/lakdnet"]) {
+            let units = objc2_core_ml::MLComputeUnits::All;
+            let ours = crate::coreml::Programs::open(&model.path().unwrap(), name, units).unwrap();
+            let ours = ours.run(&[("image", &[1, 3, TILE, TILE], &tile)], &["sharp"]).unwrap().remove(0);
+            let image = tensor([1, 3, TILE, TILE], tile.clone()).unwrap();
+            let theirs = load(model).unwrap().run(&[("image", &image)], &["sharp"]).unwrap();
+            let like = crate::segment::tests::alike(&ours, floats(&theirs[0]).unwrap());
+            assert!(like > 0.999, "{}: {like}", model.name());
+        }
     }
 
     /// A network that gives nonsense leaves the photo as it was.

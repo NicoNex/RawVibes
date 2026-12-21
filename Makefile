@@ -32,6 +32,8 @@ SAM3       := models/sam3/prompts.bin models/sam3/LICENSE
 DEBLUR     := models/deblur/nafnet.onnx models/deblur/lakdnet.onnx
 # And SAM 3's image encoder for Apple's Neural Engine (tools/convert_sam3_coreml.py), in the macOS bundles.
 SAM3_MAC   := $(wildcard models/sam3/coreml/*)
+# iPadOS has no ONNX Runtime: every network as Core ML programs (tools/convert_coreml.py).
+COREML_IOS := $(SAM3_MAC) $(wildcard models/coreml/*/*)
 # ONNX Runtime (MIT), which runs the AI masks' networks, for the macOS and Windows bundles: Linux has it as a
 # package. On Windows the DirectML build, for any GPU, with the DirectML it needs.
 ORT        := target/onnxruntime
@@ -161,9 +163,10 @@ run-swift run-swift-debug:
 	open -a "$(CURDIR)/$(call SWIFTAPP,$(CONF))" $(FILE)
 
 # The Swift app's bundle data (swift/scripts/rust.sh): `make share-into RES=<Resources> FRAMEWORKS=<Frameworks>`, MAC=1 for the
-# Neural Engine's SAM 3 encoder. ONNX Runtime goes beside it in Frameworks only on the Mac, if downloaded.
+# Mac (the Neural Engine's SAM 3 encoder), else iPadOS's Core ML programs. ONNX Runtime goes beside it in Frameworks only on
+# the Mac, if downloaded.
 share-into: locale lensfun
-	$(call share_data,$(RES),$(if $(MAC),$(SAM3_MAC)))
+	$(call share_data,$(RES),$(if $(MAC),$(SAM3_MAC),$(COREML_IOS)))
 	$(if $(MAC),$(if $(wildcard $(ORT)/$(ORT_MAC)),$(call ort_mac,$(FRAMEWORKS),$(RES)/share/licenses/onnxruntime)))
 
 # install-gtk and install-qt take the binaries as built (`make release` builds both).

@@ -1,8 +1,12 @@
-//! SAM 3's image encoder on Apple's Neural Engine: the four programs of `models/sam3/coreml`, which
-//! `tools/convert_sam3_coreml.py` makes, run one after the other. Their weights are the ONNX file's, in another order.
+//! Networks as Core ML programs, their weights those of the files the app downloads, in another order:
+//!
+//! - SAM 3's image encoder on Apple's Neural Engine: the four programs of `models/sam3/coreml`, which
+//!   `tools/convert_sam3_coreml.py` makes, run one after the other;
+//! - on iPadOS, which has no ONNX Runtime, the other networks: a program each, `tools/convert_coreml.py`'s (`segment::Net`).
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::os::unix::fs::FileExt;
+use std::path::Path;
 use std::sync::Mutex;
 
 use objc2::AnyThread;
@@ -10,14 +14,13 @@ use objc2::rc::{Retained, autoreleasepool};
 use objc2::runtime::{AnyObject, ProtocolObject};
 use objc2_core_ml::{
     MLComputeUnits, MLDictionaryFeatureProvider, MLFeatureProvider, MLFeatureValue, MLModel, MLModelConfiguration,
-    MLMultiArray, MLMultiArrayDataType,
+    MLModelDescription, MLMultiArray, MLMultiArrayDataType,
 };
 use objc2_foundation::{NSArray, NSDictionary, NSError, NSNumber, NSString, NSURL};
 use rayon::prelude::*;
 
 /// Changes with the programs: those made from others are made again.
 const VERSION: &str = "1";
-const PROGRAMS: usize = 4;
 /// Patches of the photo along a side, and pixels along a patch's.
 const PATCHES: usize = 72;
 const PATCH: usize = 14;
@@ -37,6 +40,13 @@ struct Blob {
     #[serde(default)]
     dims: Vec<(usize, usize)>,
     hex: Option<String>,
+    /// What its header says it is: 1 for 16-bit floats, 2 for 32-bit ones…
+    #[serde(default = "half")]
+    kind: u8,
+}
+
+fn half() -> u8 {
+    1
 }
 
 /// The 16-bit values of `dims` from `src` on.
@@ -50,68 +60,79 @@ fn gather(onnx: &[u8], src: usize, dims: &[(usize, usize)], out: &mut Vec<u8>) -
 }
 
 impl Blob {
-    fn data(&self, onnx: &[u8]) -> Option<Vec<u8>> {
+    /// Its bytes, read from `source` (only those it spans).
+    fn data(&self, source: &fs::File) -> Option<Vec<u8>> {
         if let Some(hex) = &self.hex {
             return hex.as_bytes().chunks(2).map(|b| u8::from_str_radix(str::from_utf8(b).ok()?, 16).ok()).collect();
         }
+        let mut span = vec![0; self.dims.iter().map(|(n, step)| n.saturating_sub(1) * step).sum::<usize>() + 2];
+        source.read_exact_at(&mut span, self.src as u64).ok()?;
         let mut out = Vec::with_capacity(self.dims.iter().map(|d| d.0).product::<usize>() * 2);
-        gather(onnx, self.src, &self.dims, &mut out)?;
+        gather(&span, 0, &self.dims, &mut out)?;
         Some(out)
     }
 }
 
-/// The weights' file: a header of 64 bytes, then each weight after one of its own.
-fn weights(recipe: &Recipe, onnx: &[u8]) -> Option<Vec<u8>> {
-    let mut out = vec![0; recipe.size];
-    out[..4].copy_from_slice(&(recipe.blobs.len() as u32).to_le_bytes());
-    out[4] = 2;
-    let blobs: Vec<_> = recipe.blobs.par_iter().map(|b| b.data(onnx)).collect::<Option<_>>()?;
-    for (b, data) in recipe.blobs.iter().zip(blobs) {
-        let to = out.get_mut(b.at..b.at + 64 + data.len())?;
-        to[..4].copy_from_slice(&0xdead_beef_u32.to_le_bytes());
-        to[4] = 1;
-        to[8..16].copy_from_slice(&(data.len() as u64).to_le_bytes());
-        to[16..24].copy_from_slice(&(b.at as u64 + 64).to_le_bytes());
-        to[64..].copy_from_slice(&data);
-    }
-    Some(out)
+/// The weights' file `to`: a header of 64 bytes, then each weight after one of its own. A weight at a time: an iPad has
+/// no room for all of SAM 3's at once.
+fn weights(recipe: &Recipe, source: &fs::File, to: &fs::File) -> Option<()> {
+    to.set_len(recipe.size as u64).ok()?;
+    let mut head = [0; 64];
+    head[..4].copy_from_slice(&(recipe.blobs.len() as u32).to_le_bytes());
+    head[4] = 2;
+    to.write_all_at(&head, 0).ok()?;
+    recipe.blobs.par_iter().try_for_each(|b| {
+        let data = b.data(source)?;
+        (b.at + 64 + data.len() <= recipe.size).then_some(())?;
+        let mut head = [0; 64];
+        head[..4].copy_from_slice(&0xdead_beef_u32.to_le_bytes());
+        head[4] = b.kind;
+        head[8..16].copy_from_slice(&(data.len() as u64).to_le_bytes());
+        head[16..24].copy_from_slice(&(b.at as u64 + 64).to_le_bytes());
+        to.write_all_at(&head, b.at as u64).ok()?;
+        to.write_all_at(&data, b.at as u64 + 64).ok()
+    })
 }
 
-/// The folder of the programs with their weights, made if it is not there; one caller at a time.
-fn programs(onnx: &Path) -> Result<PathBuf, String> {
-    let dir = onnx.with_file_name("sam3-coreml");
+/// The programs that come with the app in `models/<name>`, with the weights of `source`, in a folder beside it; made if
+/// it is not there.
+fn programs(source: &Path, name: &str, dir: &Path) -> Result<usize, String> {
+    let count = (0..).take_while(|i| crate::segment::shipped(&format!("{name}/{i}.mil")).is_some()).count();
+    if count == 0 {
+        return Err(format!("models/{name} is missing"));
+    }
     if fs::read_to_string(dir.join("version")).is_ok_and(|v| v == VERSION) {
-        return Ok(dir);
+        return Ok(count);
     }
     let err = |e: std::io::Error| e.to_string();
-    let part = onnx.with_file_name("sam3-coreml.part");
+    let part = dir.with_extension("part");
     // What a RawVibes that was closed meanwhile left.
     let _ = fs::remove_dir_all(&part);
     let make = || -> Result<(), String> {
-        let data = fs::read(onnx).map_err(err)?;
-        for i in 0..PROGRAMS {
+        let data = fs::File::open(source).map_err(err)?;
+        for i in 0..count {
             let file = |ext: &str| {
-                let f = crate::segment::shipped(&format!("sam3/coreml/{i}.{ext}"));
-                f.ok_or_else(|| format!("models/sam3/coreml/{i}.{ext} is missing"))
+                let f = crate::segment::shipped(&format!("{name}/{i}.{ext}"));
+                f.ok_or_else(|| format!("models/{name}/{i}.{ext} is missing"))
             };
             let recipe = fs::read(file("json")?).map_err(err)?;
             let recipe: Recipe = serde_json::from_slice(&recipe).map_err(|e| e.to_string())?;
             let to = part.join(format!("{i}.mlmodelc"));
             fs::create_dir_all(to.join("weights")).map_err(err)?;
-            let w = weights(&recipe, &data).ok_or("the programs are not of this model")?;
-            fs::write(to.join("weights/weight.bin"), w).map_err(err)?;
+            let w = fs::File::create(to.join("weights/weight.bin")).map_err(err)?;
+            weights(&recipe, &data, &w).ok_or("the programs are not of this model")?;
             fs::copy(file("mil")?, to.join("model.mil")).map_err(err)?;
             fs::copy(file("bin")?, to.join("coremldata.bin")).map_err(err)?;
         }
         fs::write(part.join("version"), VERSION).map_err(err)?;
-        let _ = fs::remove_dir_all(&dir);
-        fs::rename(&part, &dir).map_err(err)
+        let _ = fs::remove_dir_all(dir);
+        fs::rename(&part, dir).map_err(err)
     };
     make().inspect_err(|_| drop(fs::remove_dir_all(&part)))?;
-    Ok(dir)
+    Ok(count)
 }
 
-fn text(e: Retained<NSError>) -> String {
+pub(crate) fn text(e: Retained<NSError>) -> String {
     e.localizedDescription().to_string()
 }
 
@@ -144,86 +165,121 @@ pub(crate) fn encode(onnx: &Path, image: &[f32]) -> Result<[Vec<f32>; 4], String
     if let Some(why) = &*failed {
         return Err(why.clone());
     }
-    let load = || -> Result<Encoder, String> {
-        // One RawVibes at a time.
-        let lock = fs::File::create(onnx.with_file_name("sam3-coreml.lock")).map_err(|e| e.to_string())?;
-        lock.lock().map_err(|e| e.to_string())?;
-        let dir = programs(onnx)?;
-        // Made again next time.
-        Encoder::open(&dir).inspect_err(|_| drop(fs::remove_dir_all(&dir)))
-    };
-    let seen = load().and_then(|e| e.run(image)).inspect_err(|e| *failed = Some(e.clone()))?;
+    let load = || Programs::open(onnx, "sam3/coreml", MLComputeUnits::CPUAndNeuralEngine);
+    let seen = load().and_then(|e| e.encode(image)).inspect_err(|e| *failed = Some(e.clone()))?;
     let [a, b, c] = seen;
     Ok([a, b, c, positions()])
 }
 
-struct Encoder(Vec<Retained<MLModel>>);
+/// Programs of a network, loaded.
+pub(crate) struct Programs(Vec<Retained<MLModel>>);
 
-impl Encoder {
-    fn open(dir: &Path) -> Result<Self, String> {
+impl Programs {
+    /// `name`'s programs with the weights of `source` (see [`programs`]); the first time takes a while.
+    pub(crate) fn open(source: &Path, name: &str, units: MLComputeUnits) -> Result<Self, String> {
+        let dir = source.with_file_name(name.replace('/', "-"));
+        // One RawVibes at a time.
+        let lock = fs::File::create(dir.with_extension("lock")).map_err(|e| e.to_string())?;
+        lock.lock().map_err(|e| e.to_string())?;
+        let count = programs(source, name, &dir)?;
+        let open = || {
+            autoreleasepool(|_| {
+                // SAFETY: Core ML's, as documented.
+                let config = unsafe { MLModelConfiguration::new() };
+                unsafe { config.setComputeUnits(units) };
+                let open = |i| {
+                    let path = dir.join(format!("{i}.mlmodelc"));
+                    let url = NSURL::fileURLWithPath(&NSString::from_str(path.to_str().ok_or("not a UTF-8 path")?));
+                    unsafe { MLModel::modelWithContentsOfURL_configuration_error(&url, &config) }.map_err(text)
+                };
+                (0..count).map(open).collect::<Result<_, String>>().map(Self)
+            })
+        };
+        // Made again next time.
+        open().inspect_err(|_| drop(fs::remove_dir_all(&dir)))
+    }
+
+    /// `outputs` of the first program, from those of `inputs` it takes: (name, shape, values).
+    #[cfg_attr(not(target_os = "ios"), allow(dead_code))]
+    pub(crate) fn run(&self, inputs: &[(&str, &[usize], &[f32])], outputs: &[&str]) -> Result<Vec<Vec<f32>>, String> {
         autoreleasepool(|_| {
             // SAFETY: Core ML's, as documented.
-            let config = unsafe { MLModelConfiguration::new() };
-            unsafe { config.setComputeUnits(MLComputeUnits::CPUAndNeuralEngine) };
-            let open = |i| {
-                let path = dir.join(format!("{i}.mlmodelc"));
-                let url = NSURL::fileURLWithPath(&NSString::from_str(path.to_str().ok_or("not a UTF-8 path")?));
-                unsafe { MLModel::modelWithContentsOfURL_configuration_error(&url, &config) }.map_err(text)
-            };
-            (0..PROGRAMS).map(open).collect::<Result<_, String>>().map(Self)
+            let takes: Retained<MLModelDescription> = unsafe { self.0[0].modelDescription() };
+            let takes = unsafe { takes.inputDescriptionsByName() };
+            let mut arrays = Vec::new();
+            // What the programs compute rather than keep (`tools/convert_coreml.py`, `anchored`).
+            let zero: (&str, &[usize], &[f32]) = ("zero", &[1], &[0.0]);
+            for (name, shape, values) in inputs.iter().chain([&zero]) {
+                if takes.objectForKey(&NSString::from_str(name)).is_some() {
+                    arrays.push((*name, array(shape, |to| to.copy_from_slice(values))?));
+                }
+            }
+            let out = predict(&self.0[0], &arrays)?;
+            outputs.iter().map(|n| floats(&*get(&out, n)?)).collect()
         })
     }
 
-    fn run(&self, image: &[f32]) -> Result<[Vec<f32>; 3], String> {
+    fn encode(&self, image: &[f32]) -> Result<[Vec<f32>; 3], String> {
         const SIDE: usize = PATCHES * PATCH;
         const CHANNELS: usize = 3 * PATCH * PATCH;
         assert_eq!(image.len(), 3 * SIDE * SIDE);
         autoreleasepool(|_| {
-            let shape = [1, CHANNELS, PATCHES, PATCHES].map(NSNumber::new_usize);
-            let shape = NSArray::from_retained_slice(&shape);
-            // SAFETY: a new array of f32, contiguous, that nothing else has yet.
-            #[allow(deprecated)]
-            let mut x = unsafe {
-                let kind = MLMultiArrayDataType::Float32;
-                let x =
-                    MLMultiArray::initWithShape_dataType_error(MLMultiArray::alloc(), &shape, kind).map_err(text)?;
-                let n = CHANNELS * PATCHES * PATCHES;
-                let to = std::slice::from_raw_parts_mut(x.dataPointer().as_ptr().cast::<f32>(), n);
+            let mut x = array(&[1, CHANNELS, PATCHES, PATCHES], |to| {
                 for (i, o) in to.iter_mut().enumerate() {
                     let (c, p) = (i / (PATCHES * PATCHES), i % (PATCHES * PATCHES));
                     let (plane, dy, dx) = (c / (PATCH * PATCH), c / PATCH % PATCH, c % PATCH);
                     let (y, x) = (p / PATCHES * PATCH + dy, p % PATCHES * PATCH + dx);
                     *o = image[(plane * SIDE + y) * SIDE + x];
                 }
-                x
-            };
+            })?;
             let (last, first) = self.0.split_last().expect("four programs");
-            let run = |m: &MLModel, x: &MLMultiArray| -> Result<_, String> {
-                // SAFETY: Core ML's, as documented.
-                unsafe {
-                    let value = MLFeatureValue::featureValueWithMultiArray(x);
-                    let value: &AnyObject = &value;
-                    let inputs = NSDictionary::from_slices(&[&*NSString::from_str("x")], &[value]);
-                    let new = MLDictionaryFeatureProvider::alloc();
-                    let inputs = MLDictionaryFeatureProvider::initWithDictionary_error(new, &inputs).map_err(text)?;
-                    m.predictionFromFeatures_error(ProtocolObject::from_ref(&*inputs)).map_err(text)
-                }
-            };
-            let get = |out: &ProtocolObject<dyn MLFeatureProvider>, name: &str| {
-                // SAFETY: as above.
-                let v = unsafe { out.featureValueForName(&NSString::from_str(name)).and_then(|v| v.multiArrayValue()) };
-                v.ok_or_else(|| format!("Core ML gave no {name}"))
-            };
             for m in first {
-                x = get(&*run(m, &x)?, "out")?;
+                x = get(&*predict(m, &[("x", x)])?, "out")?;
             }
-            let out = run(last, &x)?;
+            let out = predict(last, &[("x", x)])?;
             let level = |name| floats(&*get(&out, name)?);
             let seen = [level("fpn_0")?, level("fpn_1")?, level("fpn_2")?];
             // It can overflow its 16 bits.
             if seen.iter().flatten().all(|v| v.is_finite()) { Ok(seen) } else { Err("it gave no numbers".into()) }
         })
     }
+}
+
+/// A new array of 32-bit floats of `shape`, its values written by `fill`.
+fn array(shape: &[usize], fill: impl FnOnce(&mut [f32])) -> Result<Retained<MLMultiArray>, String> {
+    let dims: Vec<_> = shape.iter().map(|n| NSNumber::new_usize(*n)).collect();
+    let dims = NSArray::from_retained_slice(&dims);
+    // SAFETY: a new array of f32, contiguous, that nothing else has yet.
+    #[allow(deprecated)]
+    unsafe {
+        let x = MLMultiArray::initWithShape_dataType_error(MLMultiArray::alloc(), &dims, MLMultiArrayDataType::Float32)
+            .map_err(text)?;
+        fill(std::slice::from_raw_parts_mut(x.dataPointer().as_ptr().cast::<f32>(), shape.iter().product()));
+        Ok(x)
+    }
+}
+
+fn predict(
+    m: &MLModel,
+    inputs: &[(&str, Retained<MLMultiArray>)],
+) -> Result<Retained<ProtocolObject<dyn MLFeatureProvider>>, String> {
+    // SAFETY: Core ML's, as documented.
+    unsafe {
+        let names: Vec<_> = inputs.iter().map(|(n, _)| NSString::from_str(n)).collect();
+        let values: Vec<_> = inputs.iter().map(|(_, x)| MLFeatureValue::featureValueWithMultiArray(x)).collect();
+        let names: Vec<&NSString> = names.iter().map(|n| &**n).collect();
+        let values: Vec<&AnyObject> = values.iter().map(|v| -> &AnyObject { v }).collect();
+        let inputs = NSDictionary::from_slices(&names, &values);
+        let new = MLDictionaryFeatureProvider::alloc();
+        let inputs = MLDictionaryFeatureProvider::initWithDictionary_error(new, &inputs).map_err(text)?;
+        m.predictionFromFeatures_error(ProtocolObject::from_ref(&*inputs)).map_err(text)
+    }
+}
+
+fn get(out: &ProtocolObject<dyn MLFeatureProvider>, name: &str) -> Result<Retained<MLMultiArray>, String> {
+    // SAFETY: plain getters.
+    let v = unsafe { out.featureValueForName(&NSString::from_str(name)).and_then(|v| v.multiArrayValue()) };
+    v.ok_or_else(|| format!("Core ML gave no {name}"))
 }
 
 /// `pos_2`, where each patch is: sines and cosines of y, then of x.
@@ -246,14 +302,21 @@ mod tests {
 
     #[test]
     fn weights_are_gathered_by_strides() {
-        let onnx: Vec<u8> = (0..12).collect();
+        let dir = std::env::temp_dir().join(format!("rawvibes-coreml-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("onnx"), (0..12).collect::<Vec<u8>>()).unwrap();
+        let onnx = fs::File::open(dir.join("onnx")).unwrap();
         // Two rows of three, transposed, then a literal.
-        let transposed = Blob { at: 64, src: 0, dims: vec![(3, 2), (2, 6)], hex: None };
+        let transposed = Blob { at: 64, src: 0, dims: vec![(3, 2), (2, 6)], hex: None, kind: 1 };
         assert_eq!(transposed.data(&onnx).unwrap(), [0, 1, 6, 7, 2, 3, 8, 9, 4, 5, 10, 11]);
-        let literal = Blob { at: 192, src: 0, dims: vec![], hex: Some("0aff".into()) };
+        let literal = Blob { at: 192, src: 0, dims: vec![], hex: Some("0aff".into()), kind: 2 };
         assert_eq!(literal.data(&onnx).unwrap(), [10, 255]);
-        let w = weights(&Recipe { size: 320, blobs: vec![transposed, literal] }, &onnx).unwrap();
-        assert_eq!((w[0], w[4], w[64], w[72], w[80], w[128..131].to_vec()), (2, 2, 0xef, 12, 128, vec![0, 1, 6]));
-        assert!(Blob { at: 0, src: 10, dims: vec![(2, 2)], hex: None }.data(&onnx).is_none());
+        let out = fs::File::options().read(true).write(true).create(true).truncate(true).open(dir.join("w")).unwrap();
+        weights(&Recipe { size: 320, blobs: vec![transposed, literal] }, &onnx, &out).unwrap();
+        let w = fs::read(dir.join("w")).unwrap();
+        assert_eq!((w[0], w[4], w[64], w[68], w[72], w[80]), (2, 2, 0xef, 1, 12, 128));
+        assert_eq!((w[128..131].to_vec(), w[196], w[256..258].to_vec()), (vec![0, 1, 6], 2, vec![10, 255]));
+        assert!(Blob { at: 0, src: 10, dims: vec![(2, 2)], hex: None, kind: 1 }.data(&onnx).is_none());
+        fs::remove_dir_all(dir).unwrap();
     }
 }

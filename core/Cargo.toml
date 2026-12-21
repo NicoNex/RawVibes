@@ -16,8 +16,6 @@ image = { version = "0.25.10", default-features = false, features = ["jpeg", "pn
 jpegxl-rs = { version = "0.17", default-features = false }
 jpegxl-sys = "0.14"
 libavif-sys = { version = "0.18", default-features = false, features = ["codec-aom"] }
-# AI masks: the ONNX Runtime of the system or next to the app, opened on first use: none to link or download.
-ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "load-dynamic", "api-24", "cuda", "migraphx", "directml", "webgpu"] }
 png = "0.18"
 pollster = "1.0.1"
 rawler = "0.8"
@@ -29,15 +27,24 @@ ultrahdr-rs = "0.3.5"
 # Native backends only (Vulkan / Metal / DX12): no WebGPU/WebGL/GLES.
 wgpu = { version = "30.0.1", default-features = false, features = ["std", "parking_lot", "wgsl", "vulkan", "metal", "dx12"] }
 
+# AI masks: the ONNX Runtime of the system or next to the app, opened on first use: none to link or download. iPadOS has
+# none: Core ML.
+[target.'cfg(not(target_os = "ios"))'.dependencies]
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "load-dynamic", "api-24", "cuda", "migraphx", "directml", "webgpu"] }
+
 [target.'cfg(target_os = "linux")'.dependencies]
 libloading = "0.9"
 
-# AI masks on the Neural Engine.
-[target.'cfg(all(target_os = "macos", target_arch = "aarch64"))'.dependencies]
+# AI on the Neural Engine and, on iPadOS, which has no ONNX Runtime, all of it with Core ML (`coreml.rs`).
+[target.'cfg(any(all(target_os = "macos", target_arch = "aarch64"), target_os = "ios"))'.dependencies]
 objc2 = "0.6"
-objc2-core-ml = { version = "0.3", default-features = false, features = ["std", "MLDictionaryFeatureProvider", "MLFeatureProvider", "MLFeatureValue", "MLModel", "MLModelConfiguration", "MLMultiArray"] }
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSDictionary", "NSError", "NSString", "NSURL", "NSValue"] }
+objc2-core-ml = { version = "0.3", default-features = false, features = ["std", "MLDictionaryFeatureProvider", "MLFeatureDescription", "MLFeatureProvider", "MLFeatureValue", "MLModel", "MLModelConfiguration", "MLModelDescription", "MLMultiArray"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "block2", "NSArray", "NSData", "NSDictionary", "NSError", "NSIndexSet", "NSString", "NSURL", "NSURLRequest", "NSURLResponse", "NSURLSession", "NSValue"] }
 
-# iPadOS has no libjxl to link to: built in, statically.
+# iPadOS: the subject by Vision, downloads by its URL loading (there is no curl to run).
 [target.'cfg(target_os = "ios")'.dependencies]
+block2 = "0.6"
+objc2-core-video = { version = "0.3", default-features = false, features = ["std", "CVBase", "CVBuffer", "CVImageBuffer", "CVPixelBuffer", "CVReturn"] }
+objc2-vision = { version = "0.3", default-features = false, features = ["std", "objc2-core-video", "VNObservation", "VNRequest", "VNRequestHandler", "VNGenerateForegroundInstanceMaskRequest"] }
+# iPadOS has no libjxl to link to: built in, statically.
 jpegxl-sys = { version = "0.14", features = ["vendored"] }

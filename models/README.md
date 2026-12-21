@@ -51,3 +51,12 @@ The networks of the Deblur sliders (`core/src/deblur.rs`) are downloaded like th
 
 `deblur/*.onnx` are their graphs without weights, written from scratch by `tools/convert_deblur.py`: each weight is a
 byte range of the downloaded file.
+
+## iPadOS
+
+iPadOS has no ONNX Runtime: Core ML runs the networks there, as programs less their weights that
+`tools/convert_coreml.py` writes from the ONNX graphs, each weight a byte range of the file the app downloads
+anyway (as `sam3/coreml/`), in `coreml/` by that file's name: `sam3-decoder` (SAM 3's decoder, under the SAM License),
+`nafnet` and `lakdnet` (under their networks' licences). The app puts each together with its weights the first
+time, next to the download. The subject and the background come from Apple's Vision instead of BiRefNet, which is too
+large for an iPad: nothing to download for them.

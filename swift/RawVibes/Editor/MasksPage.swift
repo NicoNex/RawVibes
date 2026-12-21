@@ -52,7 +52,7 @@ struct MasksPage: View {
                 .buttonStyle(.plain)
                 .frame(maxWidth: .infinity)
             }
-            if !f["ai"].isNull { AiStatus(ai: f["ai"]) }
+            if !f["ai"].isNull { AiStatus(ai: f["ai"], command: "maskModel") }
             if let hint = hint(f) { Caption(hint) }
             VStack(spacing: 2) {
                 ForEach(Array(f["list"].array.enumerated()), id: \.offset) { i, e in
@@ -103,6 +103,13 @@ struct MasksPage: View {
             GradeTools(mask: true)
             if engine.s["raw"].bool {
                 PhaseLabel(text: tr("Detail"))
+                ToolSection(tr("Deblur")) {
+                    ForEach([("deblur_motion", "DeblurMotion", tr("Motion blur")), ("deblur_focus", "DeblurFocus", tr("Out of focus"))], id: \.0) { key, field, label in
+                        ValueSlider(label: label, value: f["detail"][key].double ?? 0, range: 0...100) { edit(["Detail": [field, $0]]) }
+                    }
+                    let deblur = engine.s["develop"]["deblur"]
+                    if !deblur.isNull { AiStatus(ai: deblur, command: "deblurModel") }
+                } header: { AiBadge() }
                 ToolSection(tr("Presence and noise")) {
                     ForEach([("clarity", "Clarity", tr("Clarity"), -100.0), ("sharpness", "Sharpness", tr("Sharpness"), -100), ("dehaze", "Dehaze", tr("Dehaze"), -100),
                              ("noise", "Noise", tr("Luminance noise"), 0), ("color_noise", "ColorNoise", tr("Colour noise"), 0), ("defringe", "Defringe", tr("Defringe"), 0)], id: \.0) { key, field, label, from in
@@ -168,20 +175,31 @@ private struct MaskToolLabel: View {
     }
 }
 
-/// What the AI masks are up to: a network to download, the download, the search.
-private struct AiStatus: View {
+/// Marks what AI does.
+struct AiBadge: View {
+    var body: some View {
+        Image(systemName: "sparkle").font(.caption.weight(.bold)).foregroundStyle(.purple).accessibilityLabel(tr("AI"))
+    }
+}
+
+/// What AI is up to (`view.rs` `status`): a network to download, the download, the work on the photo.
+struct AiStatus: View {
     @Environment(Engine.self) private var engine
     let ai: JSON
+    /// What starts and stops its download.
+    let command: String
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(markup(ai["text"].string ?? "")).font(.caption)
             if let fraction = ai["fraction"].double {
-                ProgressView(value: fraction).accessibilityLabel(tr("Download progress"))
-                Button(tr("Cancel")) { engine.cmd("maskModel", ["get": false]) }.frame(maxWidth: .infinity)
+                ProgressView(value: fraction).accessibilityLabel(tr("Progress"))
+            }
+            if ai["downloading"].bool {
+                Button(tr("Cancel")) { engine.cmd(command, ["get": false]) }.frame(maxWidth: .infinity)
             }
             if ai["missing"].bool {
-                Button(tr("Download")) { engine.cmd("maskModel", ["get": true]) }
+                Button(tr("Download")) { engine.cmd(command, ["get": true]) }
                     .buttonStyle(.borderedProminent)
                     .frame(maxWidth: .infinity)
             }

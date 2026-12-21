@@ -51,6 +51,10 @@ impl std::fmt::Debug for RawData {
 
 /// Decodes `path` up to the point where the GPU takes over.
 pub fn read_raw(path: &Path) -> Result<RawData, String> {
+    crate::photo::caught(|| read_mosaic(path))
+}
+
+fn read_mosaic(path: &Path) -> Result<RawData, String> {
     let (mut raw, orientation) = decode(path)?;
     let (w, h) = (raw.width as u32, raw.height as u32);
     let mosaic = match &raw.photometric {
@@ -107,6 +111,10 @@ pub(crate) fn decode(path: &Path) -> Result<(rawler::RawImage, u16), String> {
 pub(crate) fn decode_with_metadata(
     path: &Path,
 ) -> Result<(rawler::RawImage, u16, Option<rawler::decoders::RawMetadata>), String> {
+    crate::photo::caught(|| rawler_decode(path))
+}
+
+fn rawler_decode(path: &Path) -> Result<(rawler::RawImage, u16, Option<rawler::decoders::RawMetadata>), String> {
     let src = rawler::rawsource::RawSource::new(path).map_err(|e| e.to_string())?;
     let params = rawler::decoders::RawDecodeParams::default();
     let mut raw = rawler::decode(&src, &params).map_err(|e| e.to_string())?;
@@ -337,7 +345,9 @@ pub struct Pipelines {
     nr_chroma_init: wgpu::ComputePipeline,
     nr_atrous: wgpu::ComputePipeline,
     sh_init: wgpu::ComputePipeline,
+    sh_estimate_x: wgpu::ComputePipeline,
     sh_ratio: wgpu::ComputePipeline,
+    sh_ratio_x: wgpu::ComputePipeline,
     sh_update: wgpu::ComputePipeline,
     sh_apply: wgpu::ComputePipeline,
     us_init: wgpu::ComputePipeline,
@@ -448,7 +458,9 @@ impl Pipelines {
                 mapped_at_creation: false,
             }),
             sh_init: detail("sh_init"),
+            sh_estimate_x: detail("sh_estimate_x"),
             sh_ratio: detail("sh_ratio"),
+            sh_ratio_x: detail("sh_ratio_x"),
             sh_update: detail("sh_update"),
             sh_apply: detail("sh_apply"),
             us_init: detail("us_init"),
@@ -810,7 +822,7 @@ impl Gpu {
 
     /// Reads a buffer of f32 back to the CPU (tests, samples).
     pub fn read_f32(&self, buf: &wgpu::Buffer) -> Vec<f32> {
-        bytemuck::cast_slice(&self.read_range(buf, 0, buf.size())).to_vec()
+        self.read_range(buf, 0, buf.size())
     }
 
     pub(crate) fn raw_params(&self, raw: &RawData, size: [u32; 4]) -> wgpu::Buffer {
@@ -969,7 +981,7 @@ impl Gpu {
         }
         let enc = self.raw.batch.take().expect("opened above");
         self.queue.submit([enc.finish()]);
-        let px: Vec<[f32; 3]> = self.read_f32(&out).as_chunks::<3>().0.to_vec();
+        let px: Vec<[f32; 3]> = self.read_range(&out, 0, cw as u64 * ch as u64 * 12);
         Ok(std::sync::Arc::new(RawData {
             pixels: Pixels::Rgb(px),
             width: cw,
@@ -1479,12 +1491,13 @@ impl Gpu {
         let params = DetailParams { usm: detail.sharpen / 100.0, ..Self::detail_params(w, h, sigma, noise) };
         let params = self.storage(bytemuck::bytes_of(&params));
         let (p, g) = (&self.raw, grid(w * h));
-        let (own, both) = ([(0, &params), (1, lin), (2, sa)], [(0, &params), (2, sa), (3, sb)]);
-        let mut passes: Vec<Pass> = vec![(&p.sh_init, &own, g)];
+        let (ends, step) = ([(0, &params), (1, lin), (2, sa), (3, sb)], [(0, &params), (3, sb)]);
+        let mut passes: Vec<Pass> = vec![(&p.sh_init, &ends, g)];
         for _ in 0..10 {
-            passes.extend([(&p.sh_ratio, both.as_slice(), g), (&p.sh_update, both.as_slice(), g)]);
+            let kernels = [&p.sh_estimate_x, &p.sh_ratio, &p.sh_ratio_x, &p.sh_update];
+            passes.extend(kernels.map(|k| (k, step.as_slice(), g)));
         }
-        passes.push((&p.sh_apply, &own, g));
+        passes.push((&p.sh_apply, &ends, g));
         self.passes(&passes);
     }
 
@@ -1584,12 +1597,7 @@ impl Gpu {
 
     /// The developed pixels back on the CPU.
     pub fn read_photo(&self, p: &GpuPhoto) -> Photo {
-        let px = self.read_f32(&p.src);
-        Photo {
-            width: p.width,
-            height: p.height,
-            pixels: px.as_chunks::<4>().0.iter().map(|c| [c[0], c[1], c[2], c[3]]).collect(),
-        }
+        Photo { width: p.width, height: p.height, pixels: self.read_range(&p.src, 0, p.src.size()) }
     }
 
     /// The largest mip level whose longer side is at most `max`, as oriented
@@ -1614,8 +1622,8 @@ impl Gpu {
         let (y0, y1) = (y.saturating_sub(radius), (y + radius).min(h - 1));
         let (x0, x1) = (x.saturating_sub(radius), (x + radius).min(w - 1));
         // Whole rows: one contiguous copy.
-        let words = self.read_range(&raw.levels[0].0, y0 as u64 * w as u64 * 8, (y1 - y0 + 1) as u64 * w as u64 * 8);
-        let words: &[u32] = bytemuck::cast_slice(&words);
+        let (from, len) = (y0 as u64 * w as u64 * 8, (y1 - y0 + 1) as u64 * w as u64 * 8);
+        let words: Vec<u32> = self.read_range(&raw.levels[0].0, from, len);
         let mut sum = [0.0; 3];
         for yy in 0..=(y1 - y0) {
             for xx in x0..=x1 {
@@ -1628,8 +1636,8 @@ impl Gpu {
         sum.map(|v| v / n)
     }
 
-    /// `len` bytes of `buf` from `offset`, back on the CPU.
-    fn read_range(&self, buf: &wgpu::Buffer, offset: u64, len: u64) -> Vec<u8> {
+    /// `len` bytes of `buf` from `offset`, back on the CPU: copied once, a level or a photo takes hundreds of MB.
+    fn read_range<T: bytemuck::Pod>(&self, buf: &wgpu::Buffer, offset: u64, len: u64) -> Vec<T> {
         let staging = self.device.create_buffer(&wgpu::BufferDescriptor {
             label: None,
             size: len,
@@ -1642,7 +1650,7 @@ impl Gpu {
         let slice = staging.slice(..);
         slice.map_async(wgpu::MapMode::Read, |r| r.expect("GPU readback failed"));
         self.device.poll(wgpu::PollType::wait_indefinitely()).expect("GPU device lost");
-        let out = slice.get_mapped_range().expect("map GPU readback").to_vec();
+        let out = bytemuck::pod_collect_to_vec(&slice.get_mapped_range().expect("map GPU readback")[..]);
         staging.unmap();
         out
     }
@@ -2725,7 +2733,7 @@ mod tests {
             let t = std::time::Instant::now();
             for _ in 0..3 {
                 gpu.develop_into(&mut slot, &raw, &r, ow, oh, &dev, Profile::Standard).unwrap();
-                gpu.read_range(&slot.as_ref().unwrap().src, 0, 16);
+                gpu.read_range::<f32>(&slot.as_ref().unwrap().src, 0, 16);
             }
             eprintln!("NR {name} {ow}×{oh}: {:?}", t.elapsed() / 3);
         }
@@ -2821,7 +2829,7 @@ mod tests {
                     let dev = Develop { detail: d, exposure: i as f32 * 0.01, ..Develop::default() };
                     let t0 = std::time::Instant::now();
                     gpu.develop_into(&mut slot, &raw, &r, ow, oh, &dev, Profile::Standard).unwrap();
-                    gpu.read_range(&slot.as_ref().unwrap().src, 0, 16);
+                    gpu.read_range::<f32>(&slot.as_ref().unwrap().src, 0, 16);
                     if i > 0 {
                         t += t0.elapsed()
                     }

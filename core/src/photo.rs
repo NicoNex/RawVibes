@@ -69,11 +69,13 @@ impl Decoded {
     /// resolution in RGBA (filmstrip photos, match references). RAWs are
     /// always the small copy (`RAW_SMALL` when `max` is not given).
     pub fn load_max(path: &Path, max: Option<u32>) -> Result<Self, String> {
-        if is_raw(path) {
-            load_raw_small(path, max.unwrap_or(RAW_SMALL))
-        } else {
-            load_raster(path, max).map(|p| Decoded::Raster(Arc::new(Pyramid::new(p))))
-        }
+        caught(|| {
+            if is_raw(path) {
+                load_raw_small(path, max.unwrap_or(RAW_SMALL))
+            } else {
+                load_raster(path, max).map(|p| Decoded::Raster(Arc::new(Pyramid::new(p))))
+            }
+        })
     }
 
     /// A RAW developed on the GPU: its small camera-RGB copy, camera and full oriented size.
@@ -241,6 +243,12 @@ pub(crate) fn box_downscale<T: Sync>(
     Photo { width: w, height: h, pixels }
 }
 
+/// `read`, a panic as an error: decoders index past the end of damaged files, and whoever waits for a photo must hear.
+pub(crate) fn caught<T>(read: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
+    let read = std::panic::AssertUnwindSafe(read);
+    std::panic::catch_unwind(read).unwrap_or_else(|_| Err("damaged or unsupported file".into()))
+}
+
 fn load_raster(path: &Path, max: Option<u32>) -> Result<Photo, String> {
     let mut dec = ImageReader::open(path)
         .map_err(|e| e.to_string())?
@@ -262,15 +270,17 @@ fn load_raster(path: &Path, max: Option<u32>) -> Result<Photo, String> {
 
 /// The JPEG the camera embedded in a RAW, display-encoded, fitting 1024 px.
 pub fn embedded_preview(path: &Path) -> Result<Photo, String> {
+    caught(|| camera_jpeg(path))
+}
+
+fn camera_jpeg(path: &Path) -> Result<Photo, String> {
     let src = rawler::rawsource::RawSource::new(path).map_err(|e| e.to_string())?;
     let params = rawler::decoders::RawDecodeParams::default();
     let decoder = rawler::get_decoder(&src).map_err(|e| e.to_string())?;
     // Not `analyze::extract_preview_pixels`: without a preview it develops the RAW itself.
     let img = decoder.preview_image(&src, &params).map_err(|e| e.to_string())?.ok_or("no camera JPEG")?;
     // Shrunk while still 8-bit: a full-size f32 copy of a 24 MP JPEG is ~380 MB.
-    let img = img.thumbnail(1024, 1024).into_rgba32f();
-    let (w, h) = img.dimensions();
-    Ok(Photo { width: w, height: h, pixels: bytemuck::allocation::cast_vec(img.into_raw()) })
+    Ok(Photo::from_image(img.thumbnail(1024, 1024).into_rgba32f()))
 }
 
 /// Longest side of a RAW's small CPU copy when no size is asked for.
@@ -365,6 +375,13 @@ mod tests {
         for e in rawler::decoders::supported_extensions() {
             assert!(is_raw(Path::new(&format!("a.{e}"))), "{e}");
         }
+    }
+
+    /// Whoever waits for a photo hears of one whose decoder panics.
+    #[test]
+    fn a_decoder_that_panics_is_an_error() {
+        assert!(caught(|| -> Result<(), String> { panic!("past the end") }).is_err());
+        assert_eq!(caught(|| Ok(3)), Ok(3));
     }
 
     /// A clipped colour comes out neutral, and the fade has no step.

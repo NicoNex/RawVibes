@@ -6,7 +6,7 @@
 
 use crate::develop::{Camera, Detail, Develop};
 use crate::gpu::Gpu;
-use crate::grade::{Grade, Params};
+use crate::grade::{BAND_HUES as HUES, Grade, Params};
 use crate::lab::{oklch_to_srgb, to_oklab};
 use crate::noise::NoiseModel;
 use crate::photo::Photo;
@@ -102,8 +102,6 @@ const CW: u32 = 128;
 const CH: u32 = 64;
 const LIGHT: [f32; 3] = [0.35, 0.6, 0.85];
 const CHROMA: [f32; 2] = [0.05, 0.1];
-/// OKLCh hue centres of the eight bands (`HUES` of grade.wgsl).
-const HUES: [f32; 8] = [0.506, 0.960, 1.920, 2.478, 3.403, 4.608, 5.236, 5.725];
 
 /// Rows 0–15: grey ramp 0 → 1. Rows 16–63: per band (16 px columns) six
 /// 8-px rows of patches, lightness × chroma.

@@ -6,7 +6,6 @@ use std::path::Path;
 
 pub use rawler::decoders::RawMetadata;
 pub use rawler::exif::Exif;
-use rawler::formats::jfif::Jfif;
 use rawler::formats::tiff::reader::TiffReader;
 use rawler::formats::tiff::{DirectoryWriter, GenericTiffReader, IFD, TiffWriter};
 pub use rawler::formats::tiff::{Rational, SRational};
@@ -16,6 +15,11 @@ use crate::sidecar::Meta;
 
 /// The camera's metadata of `path`; `None` when it has none or cannot be read.
 pub fn read(path: &Path) -> Option<RawMetadata> {
+    // rawler may index past the end of a damaged file.
+    crate::photo::caught(|| Ok(read_any(path))).ok()?
+}
+
+fn read_any(path: &Path) -> Option<RawMetadata> {
     if crate::photo::is_raw(path) {
         let src = rawler::rawsource::RawSource::new(path).ok()?;
         return rawler::get_decoder(&src).ok()?.raw_metadata(&src, &Default::default()).ok();
@@ -26,7 +30,12 @@ pub fn read(path: &Path) -> Option<RawMetadata> {
     file.read_exact(&mut magic).ok()?;
     file.rewind().ok()?;
     let (exif, make, model) = match magic {
-        [0xff, 0xd8, ..] => from_ifd(Jfif::parse(file).ok()?.exif_ifd()?)?,
+        [0xff, 0xd8, ..] => {
+            // Not rawler's `Jfif`: it never ends on a file cut in its EXIF or XMP, and leaves out the GPS.
+            let mut head = Vec::new();
+            file.take(1 << 18).read_to_end(&mut head).ok()?;
+            read_tiff_exif(crate::makernote::exif_block(&head)?)?
+        }
         [b'I', b'I', b'*', 0] | [b'M', b'M', 0, b'*'] => read_tiff(&mut file)?,
         _ => return None,
     };
@@ -467,6 +476,27 @@ mod tests {
     fn unreadable_file_has_no_metadata() {
         assert!(read(Path::new("/nonexistent/P1.RW2")).is_none());
         assert!(read_tiff_exif(b"not a tiff").is_none());
+    }
+
+    /// A JPEG's location is read, and one cut anywhere is an answer, not a hang.
+    #[test]
+    fn jpeg_metadata_is_read_whole_or_cut() {
+        let t = tags(Some(&fixture()), &Meta { title: "Alba".into(), ..Default::default() }, Policy::All, (10, 10));
+        let segment = |id: &[u8], body: &[u8]| {
+            [&[0xff, 0xe1][..], &((2 + id.len() + body.len()) as u16).to_be_bytes(), id, body].concat()
+        };
+        let xmp = segment(b"http://ns.adobe.com/xap/1.0/\0", t.xmp.unwrap().as_bytes());
+        let jpeg = [&[0xff, 0xd8][..], &segment(b"Exif\0\0", &t.exif), &xmp].concat();
+        let path = std::env::temp_dir().join(format!("rawvibes-cut-{}.jpg", std::process::id()));
+        let read_cut = |len: usize| {
+            std::fs::write(&path, &jpeg[..len]).unwrap();
+            read(&path)
+        };
+        let src = read_cut(jpeg.len()).expect("EXIF");
+        assert!(src.exif.gps.is_some_and(|g| g.gps_latitude.is_some()));
+        assert!(read_cut(jpeg.len() - xmp.len() / 2).is_some(), "cut in its XMP");
+        assert!([2, 5, 12, 40].into_iter().all(|len| read_cut(len).is_none()), "cut in its EXIF");
+        std::fs::remove_file(&path).unwrap();
     }
 
     fn written(policy: Policy) -> (Tags, Option<(Exif, String, String)>) {

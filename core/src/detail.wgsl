@@ -24,6 +24,8 @@ struct DetailParams {
 @group(0) @binding(1) var<storage, read_write> lin: array<vec4<f32>>;
 @group(0) @binding(2) var<storage, read_write> sa: array<vec4<f32>>;
 @group(0) @binding(3) var<storage, read_write> sb: array<vec4<f32>>;
+// `sb` for the deconvolution, as planes of one f32 a pixel: its 40 blurs read a quarter of the memory.
+@group(0) @binding(3) var<storage, read_write> planes: array<f32>;
 
 fn at(x: i32, y: i32) -> u32 {
     return u32(clamp(y, 0, i32(p.h) - 1)) * p.w + u32(clamp(x, 0, i32(p.w) - 1));
@@ -44,7 +46,17 @@ fn gradient(x: i32, y: i32) -> f32 {
 
 // ---------------------------------------------------------------- sharpen
 
-// sa = (observed Y, estimate, detail mask, 0).
+const OBSERVED: u32 = 0u;
+const ESTIMATE: u32 = 1u;
+const RATIO: u32 = 2u;
+// One of the two along x.
+const ALONG_X: u32 = 3u;
+
+fn in_plane(plane: u32, i: u32) -> u32 {
+    return plane * p.w * p.h + i;
+}
+
+// sa = (detail mask, 0, 0, 0); the estimate starts as the observed.
 @compute @workgroup_size(256)
 fn sh_init(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) n: vec3<u32>,
            @builtin(local_invocation_index) lid: u32) {
@@ -56,31 +68,52 @@ fn sh_init(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) n: vec
     // A floor keeps smoothstep's edges apart (equal edges are undefined: NaN).
     let sigma = max(sqrt(max(p.a * l + p.b, 0.0)), 1e-6);
     let mask = smoothstep(2.0 * sigma, 4.0 * sigma, gradient(x, y));
-    sa[i] = vec4<f32>(l, l, mask, 0.0);
+    sa[i] = vec4<f32>(mask, 0.0, 0.0, 0.0);
+    planes[in_plane(OBSERVED, i)] = l;
+    planes[in_plane(ESTIMATE, i)] = l;
 }
 
 fn gauss(d: f32) -> f32 {
     return exp(-d * d / (2.0 * p.sigma * p.sigma));
 }
 
-// sb.x = observed / (PSF ⊗ estimate).
+// The PSF along one axis: a Gaussian is one along x, then one along y.
+fn psf(plane: u32, i: u32, axis: vec2<i32>) -> f32 {
+    let x = i32(i % p.w);
+    let y = i32(i / p.w);
+    var sum = 0.0;
+    var total = 0.0;
+    for (var d = -p.radius; d <= p.radius; d++) {
+        let k = gauss(f32(d));
+        sum += k * planes[in_plane(plane, at(x + d * axis.x, y + d * axis.y))];
+        total += k;
+    }
+    return sum / total;
+}
+
+@compute @workgroup_size(256)
+fn sh_estimate_x(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) n: vec3<u32>,
+                 @builtin(local_invocation_index) lid: u32) {
+    let i = index(wg, n, lid);
+    if i >= p.w * p.h { return; }
+    planes[in_plane(ALONG_X, i)] = psf(ESTIMATE, i, vec2(1, 0));
+}
+
+// Ratio = observed / (PSF ⊗ estimate).
 @compute @workgroup_size(256)
 fn sh_ratio(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) n: vec3<u32>,
             @builtin(local_invocation_index) lid: u32) {
     let i = index(wg, n, lid);
     if i >= p.w * p.h { return; }
-    let x = i32(i % p.w);
-    let y = i32(i / p.w);
-    var sum = 0.0;
-    var total = 0.0;
-    for (var dy = -p.radius; dy <= p.radius; dy++) {
-        for (var dx = -p.radius; dx <= p.radius; dx++) {
-            let k = gauss(f32(dx)) * gauss(f32(dy));
-            sum += k * sa[at(x + dx, y + dy)].y;
-            total += k;
-        }
-    }
-    sb[i].x = sa[i].x / max(sum / total, 1e-6);
+    planes[in_plane(RATIO, i)] = planes[in_plane(OBSERVED, i)] / max(psf(ALONG_X, i, vec2(0, 1)), 1e-6);
+}
+
+@compute @workgroup_size(256)
+fn sh_ratio_x(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) n: vec3<u32>,
+              @builtin(local_invocation_index) lid: u32) {
+    let i = index(wg, n, lid);
+    if i >= p.w * p.h { return; }
+    planes[in_plane(ALONG_X, i)] = psf(RATIO, i, vec2(1, 0));
 }
 
 // estimate ×= PSF ⊗ ratio (the PSF is symmetric, so it is its own adjoint).
@@ -89,18 +122,7 @@ fn sh_update(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) n: v
              @builtin(local_invocation_index) lid: u32) {
     let i = index(wg, n, lid);
     if i >= p.w * p.h { return; }
-    let x = i32(i % p.w);
-    let y = i32(i / p.w);
-    var sum = 0.0;
-    var total = 0.0;
-    for (var dy = -p.radius; dy <= p.radius; dy++) {
-        for (var dx = -p.radius; dx <= p.radius; dx++) {
-            let k = gauss(f32(dx)) * gauss(f32(dy));
-            sum += k * sb[at(x + dx, y + dy)].x;
-            total += k;
-        }
-    }
-    sa[i].y = sa[i].y * (sum / total);
+    planes[in_plane(ESTIMATE, i)] *= psf(ALONG_X, i, vec2(0, 1));
 }
 
 @compute @workgroup_size(256)
@@ -110,17 +132,17 @@ fn sh_apply(@builtin(workgroup_id) wg: vec3<u32>, @builtin(num_workgroups) n: ve
     if i >= p.w * p.h { return; }
     let x = i32(i % p.w);
     let y = i32(i / p.w);
-    var lo = sa[i].x;
-    var hi = lo;
+    let l = planes[in_plane(OBSERVED, i)];
+    var lo = l;
+    var hi = l;
     for (var dy = -1; dy <= 1; dy++) {
         for (var dx = -1; dx <= 1; dx++) {
-            let v = sa[at(x + dx, y + dy)].x;
+            let v = planes[in_plane(OBSERVED, at(x + dx, y + dy))];
             lo = min(lo, v);
             hi = max(hi, v);
         }
     }
-    let l = sa[i].x;
-    let sharp = mix(l, clamp(sa[i].y, lo, hi), sa[i].z * p.usm);
+    let sharp = mix(l, clamp(planes[in_plane(ESTIMATE, i)], lo, hi), sa[i].x * p.usm);
     if l > 1e-6 {
         lin[i] = vec4<f32>(lin[i].xyz * (sharp / l), lin[i].w);
     }

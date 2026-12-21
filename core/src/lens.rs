@@ -247,6 +247,8 @@ impl Correction {
             ru
         };
         let scale = points.iter().map(|&(a, d)| d / transformed(a, d)).fold(0.01f32, f32::max);
+        // Past r = 1/√(−3k) the manual correction folds the image back: no corner goes there.
+        let scale = scale.max(diag * (-3.0 * self.manual_k).max(0.0).sqrt());
         scale * 1.001 * subpixel
     }
 }
@@ -393,6 +395,19 @@ mod tests {
         assert!(s[0] > 0.0 && s[1] > 0.0, "{s:?}");
         // And the auto-scale keeps the frame full.
         assert!(correction(None, &Detail { lens_distortion: -50.0, ..d }, (6000, 4000)).scale > 1.0);
+    }
+
+    /// However strong, it never shows the image folded back, nor zooms out to nothing.
+    #[test]
+    fn manual_distortion_never_folds() {
+        for size in [(6000, 4000), (4000, 6000), (6048, 4024), (5184, 3888), (4000, 4000)] {
+            for amount in 1..=100 {
+                let c = correction(None, &Detail { lens_distortion: amount as f32, ..Detail::default() }, size);
+                assert!(c.scale > 0.5, "{size:?} {amount}: {}", c.scale);
+                let corner = c.center[0].hypot(c.center[1]) / c.scale;
+                assert!(corner <= 1.0 / (-3.0 * c.manual_k).sqrt(), "{size:?} {amount}: {corner}");
+            }
+        }
     }
 
     #[test]

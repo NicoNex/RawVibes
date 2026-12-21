@@ -321,8 +321,8 @@ pub fn merge_files(paths: &[&Path], out: &Path) -> Result<Merged, String> {
     let source_ev = crate::raw::baseline_ev(&raw);
     let write = || -> rawler::dng::writer::Result<()> {
         // Never over an existing file: two merges racing for one name, the second fails.
-        let file = std::io::BufWriter::new(std::fs::File::create_new(out)?);
-        let mut dng = DngWriter::new(file, DNG_VERSION_V1_4)?;
+        let mut file = std::io::BufWriter::new(std::fs::File::create_new(out)?);
+        let mut dng = DngWriter::new(&mut file, DNG_VERSION_V1_4)?;
         let mut frame = dng.subframe_on_root(0);
         frame.raw_image(&raw, CropMode::Best, DngCompression::Uncompressed, DngPhotometricConversion::Original, 1)?;
         frame.finalize()?;
@@ -335,6 +335,8 @@ pub fn merge_files(paths: &[&Path], out: &Path) -> Result<Merged, String> {
         let ev = merged.exposure[merged.reference].log2() + source_ev;
         dng.root_ifd_mut().add_tag(DngTag::BaselineExposure, SRational::new((ev * 10_000.0).round() as i32, 10_000));
         dng.close()?;
+        // Dropped unflushed, it would lose the error of a full disk.
+        std::io::Write::flush(&mut file)?;
         Ok(())
     };
     if let Err(e) = write() {

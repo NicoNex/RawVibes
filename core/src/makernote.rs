@@ -76,20 +76,29 @@ impl Tiff<'_> {
     }
 }
 
-/// The LUTs in the Panasonic makernote of `jpeg`'s EXIF.
-fn from_jpeg(jpeg: &[u8]) -> Option<Vec<CameraLut>> {
+/// The EXIF block (a TIFF stream) of the JPEG that starts with `jpeg`; `None` when cut short.
+pub(crate) fn exif_block(jpeg: &[u8]) -> Option<&[u8]> {
     let mut at = 2;
-    let exif = loop {
+    loop {
+        // Any number of 0xff may come before a marker.
+        while jpeg.get(at..at + 2)? == [0xff, 0xff] {
+            at += 1;
+        }
         let (marker, len) = (jpeg.get(at..at + 2)?, u16::from_be_bytes(jpeg.get(at + 2..at + 4)?.try_into().ok()?));
         let seg = jpeg.get(at + 4..at + 2 + len as usize)?;
         if marker == [0xff, 0xe1] && seg.starts_with(b"Exif\0\0") {
-            break &seg[6..];
+            return Some(&seg[6..]);
         }
         if marker[0] != 0xff || marker[1] == 0xda {
             return None;
         }
         at += 2 + len as usize;
-    };
+    }
+}
+
+/// The LUTs in the Panasonic makernote of `jpeg`'s EXIF.
+fn from_jpeg(jpeg: &[u8]) -> Option<Vec<CameraLut>> {
+    let exif = exif_block(jpeg)?;
     let tiff = Tiff { b: exif, le: exif.get(..2)? == b"II" };
     let ifd0 = tiff.u32(4)? as usize;
     let exif_ifd = tiff.u32(tiff.entry(ifd0, 0x8769)?.1)? as usize;

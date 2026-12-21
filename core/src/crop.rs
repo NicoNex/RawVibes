@@ -68,8 +68,6 @@ pub fn fit_ratio(ratio: Ratio, img_w: u32, img_h: u32, angle: f32) -> Crop {
     Crop { rect: [(1.0 - nw) / 2.0, (1.0 - nh) / 2.0, nw, nh], angle }
 }
 
-/// `c` moved, then if still needed shrunk about its centre (ratio kept),
-/// until no corner falls outside the image.
 /// Largest crop of `ratio` at `c`'s angle, centred where `c` was (moved
 /// only as far as the image needs); Free keeps `c`'s shape.
 pub fn refit(c: Crop, ratio: Ratio, img_w: u32, img_h: u32) -> Crop {
@@ -90,6 +88,8 @@ pub fn frame(c: Crop) -> Crop {
     Crop { rect: [0.0, 0.0, 1.0, 1.0], ..c }
 }
 
+/// `c` moved, then if still needed shrunk about its centre (ratio kept),
+/// until no corner falls outside the image.
 pub fn clamp(c: Crop, img_w: u32, img_h: u32) -> Crop {
     let fits = |c: &Crop| fits(c, img_w, img_h);
     let [x, y, w, h] = c.rect;
@@ -185,27 +185,34 @@ pub fn hit(c: &Crop, p: [f32; 2], tol: [f32; 2]) -> Option<Handle> {
 /// Smallest crop side, normalised.
 const MIN_SIDE: f32 = 0.02;
 
+/// Smallest width and height, normalised, of a crop held to `aspect`: neither side under [`MIN_SIDE`].
+fn min_sides(aspect: Option<f32>, img_w: u32, img_h: u32) -> [f32; 2] {
+    let k = aspect.map_or(1.0, |a| a * img_h as f32 / img_w as f32);
+    [MIN_SIDE * k.max(1.0), MIN_SIDE * (1.0 / k).max(1.0)]
+}
+
 /// `start` with `h` dragged by `d` (normalised frame units). With
 /// `aspect` (pixel w/h), resizing keeps it. Never leaves the image.
 pub fn drag(start: Crop, h: Handle, d: [f32; 2], aspect: Option<f32>, img_w: u32, img_h: u32) -> Crop {
     use Handle::*;
     // Pixel aspect of a normalised unit square.
     let px = img_w as f32 / img_h as f32;
+    let [min_w, min_h] = min_sides(aspect, img_w, img_h);
     let resized = |t: f32| {
         let [dx, dy] = d.map(|v| v * t);
         let [x, y, w, hh] = start.rect;
         let (mut x0, mut y0, mut x1, mut y1) = (x, y, x + w, y + hh);
         if matches!(h, W | NW | SW) {
-            x0 = (x0 + dx).min(x1 - MIN_SIDE);
+            x0 = (x0 + dx).min(x1 - min_w);
         }
         if matches!(h, E | NE | SE) {
-            x1 = (x1 + dx).max(x0 + MIN_SIDE);
+            x1 = (x1 + dx).max(x0 + min_w);
         }
         if matches!(h, N | NW | NE) {
-            y0 = (y0 + dy).min(y1 - MIN_SIDE);
+            y0 = (y0 + dy).min(y1 - min_h);
         }
         if matches!(h, S | SW | SE) {
-            y1 = (y1 + dy).max(y0 + MIN_SIDE);
+            y1 = (y1 + dy).max(y0 + min_h);
         }
         if let Some(a) = aspect {
             // Normalised width for a normalised height at this pixel aspect, and back.
@@ -279,7 +286,7 @@ pub fn movable(c: &Crop, img_w: u32, img_h: u32) -> bool {
 
 /// A crop drawn by dragging from `from` to `to` (normalised frame coordinates), at
 /// `start`'s angle: anchored at `from`, of `aspect` (pixel w/h) when given, shrunk
-/// towards `from` to stay inside the image. `None` for a click, or a press off the image.
+/// towards `from` to stay inside the image. `None` for a click, or a press with no room for the smallest crop.
 pub fn draw(start: Crop, from: [f32; 2], to: [f32; 2], aspect: Option<f32>, img_w: u32, img_h: u32) -> Option<Crop> {
     let (mut w, mut h) = ((to[0] - from[0]).abs(), (to[1] - from[1]).abs());
     if w.max(h) < MIN_SIDE {
@@ -291,7 +298,8 @@ pub fn draw(start: Crop, from: [f32; 2], to: [f32; 2], aspect: Option<f32>, img_
         let y = if to[1] < from[1] { from[1] - h } else { from[1] };
         Crop { rect: [x, y, w, h], angle: start.angle }
     };
-    if !fits(&at(MIN_SIDE, MIN_SIDE), img_w, img_h) {
+    let [min_w, min_h] = min_sides(aspect, img_w, img_h);
+    if !fits(&at(min_w, min_h), img_w, img_h) {
         return None;
     }
     if let Some(a) = aspect {
@@ -299,7 +307,7 @@ pub fn draw(start: Crop, from: [f32; 2], to: [f32; 2], aspect: Option<f32>, img_
         let px = img_w as f32 / img_h as f32;
         if w * px >= h * a { h = w * px / a } else { w = h * a / px }
     }
-    let (w, h) = (w.max(MIN_SIDE), h.max(MIN_SIDE));
+    let (w, h) = (w.max(min_w), h.max(min_h));
     let ok = |t: f32| fits(&at(w * t, h * t), img_w, img_h);
     let t = if ok(1.0) { 1.0 } else { search(ok, true) };
     Some(at(w * t, h * t))
@@ -416,6 +424,30 @@ mod tests {
         let c = draw(Crop::default(), [0.1, 0.8], [0.9, 0.9], Some(1.0), 6000, 4000).unwrap();
         assert!(fits(&c, 6000, 4000) && (c.rect[0] - 0.1).abs() < 1e-5 && (c.rect[1] - 0.8).abs() < 1e-5, "{c:?}");
         assert!((aspect(&c, 6000, 4000) - 1.0).abs() < 1e-3, "{c:?}");
+    }
+
+    /// No side ends under the smallest, which a sidecar would refuse, drawn at the image's edge or resized to nothing.
+    #[test]
+    fn narrow_ratios_stay_large_enough() {
+        let (w, h) = (4000, 6000);
+        for (name, ratio) in PRESETS {
+            let a = ratio.aspect(w, h);
+            let large = |c: &Crop| c.rect[2].min(c.rect[3]) > MIN_SIDE * 0.999;
+            let holds = |c: &Crop| a.is_none_or(|a| (aspect(c, w, h) / a - 1.0).abs() < 2e-3);
+            for x in [0.5, 0.9, 0.93, 0.97] {
+                for to in [[1.0, 0.9], [x + 0.021, 0.5]] {
+                    let c = draw(Crop::default(), [x, 0.5], to, a, w, h);
+                    assert!(c.is_none_or(|c| large(&c) && holds(&c)), "{name} from {x} to {to:?}: {c:?}");
+                }
+            }
+            let start = refit(Crop { rect: [0.3, 0.3, 0.3, 0.3], angle: 0.0 }, *ratio, w, h);
+            for (handle, d) in [(Handle::E, [-2.0, 0.0]), (Handle::N, [0.0, 2.0]), (Handle::SE, [-2.0, -2.0])] {
+                let c = drag(start, handle, d, a, w, h);
+                assert!(large(&c) && holds(&c), "{name} {handle:?}: {c:?}");
+            }
+        }
+        // Three hundredths from the edge there is no room for a 65:24.
+        assert_eq!(draw(Crop::default(), [0.97, 0.5], [1.0, 0.9], Some(65.0 / 24.0), w, h), None);
     }
 
     /// Every preset keeps its ratio under every handle, drag direction and angle, and stays inside.

@@ -7,8 +7,14 @@
 //! normalised to 0..1, so the two images need not be resized to the same
 //! pixel count.
 
+use std::path::Path;
+use std::sync::Arc;
+
+use crate::develop::Develop;
 use crate::grade::{Curve, LUMA};
-use crate::photo::Photo;
+use crate::photo::{Decoded, Photo};
+use crate::profiles::Profile;
+use crate::view::Region;
 
 const N: usize = 256;
 
@@ -154,6 +160,31 @@ fn mapping_to_curve(mapping: &[i32]) -> Curve {
     // RT feeds these to its own spline; ours needs strictly increasing x.
     pts.dedup_by(|b, a| b.0 <= a.0);
     pts
+}
+
+/// `d` developed `as_shot`, whole, fitting 1024 px, encoded in `profile`: what the camera JPEG is matched against.
+pub fn as_shot_render(d: &Decoded, as_shot: &Develop, profile: Profile) -> Arc<Photo> {
+    let (w, h) = d.size();
+    d.encode_fit(&Region::whole(w, h), 1024, profile, as_shot)
+}
+
+/// The JPEG in the RAW at `path` (`cached` if there), and the master curve that takes `d` developed `as_shot` to it.
+/// Neither if a decode panics: the photo waits on the answer to save and export.
+pub fn camera_curve(
+    path: &Path,
+    cached: Option<Arc<Photo>>,
+    d: &Decoded,
+    as_shot: &Develop,
+) -> (Option<Arc<Photo>>, Option<Curve>) {
+    let find = || {
+        let jpeg = cached.or_else(|| crate::photo::embedded_preview(path).ok().map(Arc::new));
+        let curve = jpeg.as_ref().and_then(|jpeg| {
+            // The master curve works on display values: Standard whatever the input profile.
+            auto_tone_curve(&as_shot_render(d, as_shot, Profile::Standard), jpeg, d.size().0)
+        });
+        Ok((jpeg, curve))
+    };
+    crate::photo::caught(find).unwrap_or_default()
 }
 
 /// The tone curve that takes `neutral` (the RAW as shot, display-encoded)

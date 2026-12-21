@@ -8,6 +8,8 @@
 
 use std::sync::Arc;
 
+use rayon::prelude::*;
+
 use crate::grade::Grade;
 use crate::lut::{Format, Lut3d};
 use crate::photo::{inverse_view_transform, multiply_row1, srgb_invert_gamma, view_transform};
@@ -152,14 +154,7 @@ pub fn compose(stack: &Stack, size: usize, bake: &dyn Fn(&Grade) -> Arc<Lut3d>) 
     };
     let mut out = Lut3d::identity(size, Format::Cube);
     out.title = "RawVibes Lab".into();
-    // Lattice points are independent: split them across the CPU cores.
-    let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
-    let chunk = out.data.len().div_ceil(threads).max(1);
-    std::thread::scope(|scope| {
-        for part in out.data.chunks_mut(chunk) {
-            scope.spawn(|| part.iter_mut().for_each(|c| *c = point(*c)));
-        }
-    });
+    out.data.par_iter_mut().for_each(|c| *c = point(*c));
     out
 }
 

@@ -2,10 +2,12 @@
 //! All three store the lattice with red varying fastest, so one in-memory
 //! layout serves them all.
 
+use std::collections::HashSet;
 use std::fmt::Write as _;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use image::{ImageBuffer, Rgb};
+use rayon::prelude::*;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Format {
@@ -76,7 +78,7 @@ fn hald_level(side: u32) -> Option<u32> {
 /// `path` only when needed, so large libraries stay cheap.
 #[derive(Clone, Debug)]
 pub struct LutEntry {
-    pub path: std::path::PathBuf,
+    pub path: PathBuf,
     /// Sub-folder relative to the library root ("" at the top level).
     pub group: String,
     pub title: String,
@@ -126,11 +128,16 @@ impl Lut3d {
     }
 
     pub fn save(&self, path: &Path) -> Result<(), String> {
-        match self.format {
-            Format::Cube => std::fs::write(path, self.to_cube()).map_err(|e| e.to_string()),
-            Format::Vlt => std::fs::write(path, self.to_vlt()?).map_err(|e| e.to_string()),
-            Format::Hald => self.to_hald()?.save(path).map_err(|e| e.to_string()),
-        }
+        let bytes = match self.format {
+            Format::Cube => self.to_cube().into_bytes(),
+            Format::Vlt => self.to_vlt()?.into_bytes(),
+            Format::Hald => {
+                let mut png = std::io::Cursor::new(Vec::new());
+                self.to_hald()?.write_to(&mut png, image::ImageFormat::Png).map_err(|e| e.to_string())?;
+                png.into_inner()
+            }
+        };
+        crate::write_whole(path, &bytes, true)
     }
 
     /// Panasonic `.vlt`: 4-line header, then integer R G B per lattice point.
@@ -258,7 +265,11 @@ impl Lut3d {
     }
 
     pub fn load(path: &Path) -> Result<Self, String> {
-        let text = || std::fs::read_to_string(path).map_err(|e| e.to_string());
+        // Comments and titles may be Latin-1, and Windows editors put a byte order mark first.
+        let text = || {
+            let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+            Ok::<_, String>(String::from_utf8_lossy(bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&bytes)).into_owned())
+        };
         let mut lut = match Format::from_path(path) {
             Some(Format::Vlt) => Self::parse_vlt(&text()?)?,
             Some(Format::Hald) => Self::read_hald(path)?,
@@ -283,31 +294,34 @@ impl Lut3d {
                 .unwrap_or_default()
         };
         paths.sort_by_cached_key(|p| (group(p), p.file_name().map(|n| n.to_ascii_lowercase())));
-        let (mut luts, mut errors, mut truncated) = (Vec::new(), Vec::new(), false);
-        for p in paths {
-            let png = Format::from_path(&p) == Some(Format::Hald);
-            // A PNG beside a text LUT of the same name is that LUT's preview.
-            let text_lut_sibling = |q: &Path| {
-                q.file_stem() == p.file_stem() && matches!(Format::from_path(q), Some(Format::Cube | Format::Vlt))
+        // A PNG beside a text LUT of the same name is that LUT's preview.
+        let is_png = |p: &Path| Format::from_path(p) == Some(Format::Hald);
+        let text: HashSet<PathBuf> = paths.iter().filter(|p| !is_png(p)).map(|p| p.with_extension("")).collect();
+        paths.retain(|p| !is_png(p) || !text.contains(&p.with_extension("")));
+        // Each lattice is dropped as soon as it is read: a few at a time in memory.
+        let load = |p: &PathBuf| Self::load(p).map(|l| (l.title, l.format, l.size));
+        let (mut luts, mut errors) = (Vec::new(), Vec::new());
+        // On threads of its own: a scan must not hold up the photo, which is on rayon's.
+        let pool = rayon::ThreadPoolBuilder::new().num_threads(4).build();
+        // Some at a time: only what turns out to be a LUT counts towards the cap.
+        for some in paths.chunks(256) {
+            let read: Vec<_> = match &pool {
+                Ok(pool) => pool.install(|| some.par_iter().map(load).collect()),
+                Err(_) => some.iter().map(load).collect(),
             };
-            let siblings = || p.parent().and_then(|d| std::fs::read_dir(d).ok());
-            if png && siblings().is_some_and(|mut rd| rd.any(|e| e.is_ok_and(|e| text_lut_sibling(&e.path())))) {
-                continue;
-            }
-            if luts.len() >= MAX_LIBRARY {
-                truncated = true;
-                break;
-            }
-            match Self::load(&p) {
-                Ok(l) => {
-                    luts.push(LutEntry { group: group(&p), title: l.title, format: l.format, size: l.size, path: p })
+            for (p, lut) in some.iter().zip(read) {
+                match lut {
+                    Ok(_) if luts.len() == MAX_LIBRARY => return (luts, errors, true),
+                    Ok((title, format, size)) => {
+                        luts.push(LutEntry { group: group(p), title, format, size, path: p.clone() })
+                    }
+                    // Non-HALD PNGs are previews or artwork, not broken LUTs.
+                    Err(_) if is_png(p) => {}
+                    Err(e) => errors.push(format!("{}: {e}", p.strip_prefix(dir).unwrap_or(p).display())),
                 }
-                // Non-HALD PNGs are previews or artwork, not broken LUTs.
-                Err(_) if png => {}
-                Err(e) => errors.push(format!("{}: {e}", p.strip_prefix(dir).unwrap_or(&p).display())),
             }
         }
-        (luts, errors, truncated)
+        (luts, errors, false)
     }
 }
 
@@ -326,7 +340,7 @@ fn looks_like_lattice(data: &[[f32; 3]], n: usize) -> bool {
 
 /// The LUT among `paths` whose file name is `name`, ignoring case, spaces and
 /// punctuation ("Fuji Eterna 3513" finds `fuji_eterna_3513.vlt`).
-pub fn find_named<'a>(paths: impl IntoIterator<Item = &'a Path>, name: &str) -> Option<std::path::PathBuf> {
+pub fn find_named<'a>(paths: impl IntoIterator<Item = &'a Path>, name: &str) -> Option<PathBuf> {
     let key = |s: &str| s.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect::<String>();
     let want = key(name);
     paths.into_iter().find(|p| p.file_stem().is_some_and(|s| key(&s.to_string_lossy()) == want)).map(Path::to_path_buf)
@@ -335,7 +349,7 @@ pub fn find_named<'a>(paths: impl IntoIterator<Item = &'a Path>, name: &str) -> 
 /// Recursive LUT search. Hidden entries are skipped and symlinked
 /// directories are not followed (`file_type` doesn't resolve links), so
 /// link cycles can't loop forever.
-fn collect_luts(dir: &Path, out: &mut Vec<std::path::PathBuf>) {
+fn collect_luts(dir: &Path, out: &mut Vec<PathBuf>) {
     let Ok(rd) = std::fs::read_dir(dir) else { return };
     for e in rd.flatten() {
         let (path, Ok(ft)) = (e.path(), e.file_type()) else { continue };
@@ -378,6 +392,18 @@ mod tests {
         for row in ["0 nan 0", "-inf 0 0", "1e999 0 0"] {
             assert!(Lut3d::parse(&cube(row)).is_err(), "{row}");
         }
+    }
+
+    /// A Latin-1 comment or a byte order mark is no reason to refuse a LUT.
+    #[test]
+    fn cubes_of_other_encodings_load() {
+        let path = std::env::temp_dir().join(format!("rawvibes-latin1-{}.cube", std::process::id()));
+        let rows = "0 0 0\n".repeat(8);
+        for head in [&b"# \xa9 2020 Studio\nLUT_3D_SIZE 2\n"[..], b"\xef\xbb\xbfLUT_3D_SIZE 2\n"] {
+            std::fs::write(&path, [head, rows.as_bytes()].concat()).unwrap();
+            assert_eq!(Lut3d::load(&path).unwrap().size, 2);
+        }
+        std::fs::remove_file(&path).unwrap();
     }
 
     #[test]

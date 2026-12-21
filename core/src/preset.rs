@@ -100,7 +100,7 @@ impl Preset {
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
         }
-        std::fs::write(path, self.to_json()).map_err(|e| e.to_string())
+        crate::write_whole(path, self.to_json().as_bytes(), true)
     }
 }
 
@@ -126,8 +126,9 @@ pub(crate) fn grade_from(input: Params, curves: Curves) -> Result<Grade, String>
 }
 
 fn validate_curve(c: &Curve) -> Result<(), &'static str> {
-    if c.len() < 2 || c.len() > 64 {
-        return Err("needs 2 to 64 points");
+    // The curve editors go up to 101: a point every 0.01.
+    if c.len() < 2 || c.len() > 128 {
+        return Err("needs 2 to 128 points");
     }
     if c.iter().any(|&(x, y)| !(0.0..=1.0).contains(&x) || !(0.0..=1.0).contains(&y)) {
         return Err("points must lie in 0..1");
@@ -180,6 +181,15 @@ mod tests {
     #[test]
     fn round_trip() {
         let p = Preset { name: "Teal & orange".into(), grade: graded() };
+        assert_eq!(Preset::from_json(&p.to_json()).unwrap(), p);
+    }
+
+    /// As many points as the curve editors allow load again.
+    #[test]
+    fn full_curves_round_trip() {
+        let mut grade = graded();
+        grade.curves[0] = (0..=100).map(|i| (i as f32 / 100.0, 0.5)).collect();
+        let p = Preset { name: "x".into(), grade };
         assert_eq!(Preset::from_json(&p.to_json()).unwrap(), p);
     }
 

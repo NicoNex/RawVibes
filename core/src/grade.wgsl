@@ -990,7 +990,8 @@ fn bake(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workgroups) w
     let n = p.lut_size;
     let idx = flat(id, wg);
     if idx >= n * n * n { return; }
-    dst_lut[idx] = vec4(baked(lattice(idx), grade_unclamped(lattice(idx))), 1.0);
+    let c = lattice(idx);
+    dst_lut[idx] = vec4(baked(c, grade_unclamped(c)), 1.0);
 }
 
 // `ext_lut`, the grade and the looks after it on the same lattice, with the skin protected.

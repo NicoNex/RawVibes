@@ -130,6 +130,16 @@ pub(crate) fn shader<'a>(
     label: &str,
     source: &str,
 ) -> impl Fn(&str) -> wgpu::ComputePipeline + 'a {
+    shader_with(device, label, source, Default::default())
+}
+
+/// [`shader`], compiled with `options`.
+pub(crate) fn shader_with<'a>(
+    device: &'a wgpu::Device,
+    label: &str,
+    source: &str,
+    options: wgpu::PipelineCompilationOptions<'a>,
+) -> impl Fn(&str) -> wgpu::ComputePipeline + 'a {
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some(label),
         source: wgpu::ShaderSource::Wgsl(source.into()),
@@ -140,7 +150,7 @@ pub(crate) fn shader<'a>(
             layout: None,
             module: &module,
             entry_point: Some(entry),
-            compilation_options: Default::default(),
+            compilation_options: options.clone(),
             cache: None,
         })
     }
@@ -886,7 +896,7 @@ pub enum Done {
         view: bool,
         profile: Profile,
         /// A small CPU copy of the fitted photo, which `SetPhoto` takes back to show it
-        /// (`None` for views: nobody reads them back).
+        /// (`None` for views: nobody reads them back; and for a fitted photo that could not be developed).
         photo: Option<Arc<Photo>>,
         /// GPU seconds per output pixel of a fitted develop, measured to its
         /// readback (0 for views): what an adaptive preview sizes drafts by.
@@ -1029,6 +1039,11 @@ impl Blurs {
         let wanted = all.map(|d| deblur::amounts(&d)).fold([false; 2], |w, a| [w[0] || a[0] > 0.0, w[1] || a[1] > 0.0]);
         Self { wanted, denoised: develop.detail.nr_ai }
     }
+}
+
+/// What moves things in `d` shown with `detail`: nothing in a raster, which no lens correction touches.
+fn geometry(d: &Decoded, detail: &crate::develop::Detail) -> crate::develop::Detail {
+    if d.is_raw() { detail.geometry() } else { Default::default() }
 }
 
 /// The concepts looked for in a photo.
@@ -1533,17 +1548,24 @@ impl Worker {
 
     /// Reloads the RAW if it is not CA-corrected as `ca` asks.
     fn sync_ca(&mut self, gpu: &Gpu, ca: bool) {
-        if ca != self.raw_ca
+        if (ca != self.raw_ca || self.raw.is_none())
             && let Some(data) = self.raw_data.clone().filter(|d| crate::ca::applies(d))
         {
-            // Set even if the reload fails: a slider drag must not retry it every frame.
-            self.raw_ca = ca;
             let src = match ca {
                 true => self.ca_data.get_or_insert_with(|| crate::ca::corrected(&data).map(Arc::new)).clone(),
                 false => None,
             };
             let data = src.unwrap_or(data);
-            if let Ok(raw) = gpu.load_raw(&data) {
+            if gpu.low_memory.get() {
+                // No room for two: the one it replaces goes first.
+                self.raw = None;
+                gpu.recover();
+            }
+            let loaded = gpu.load_raw(&data);
+            // Set even if the reload fails: a slider drag must not retry it every frame, with a RAW to show. But not before it: out of
+            // memory it panics, and `with_room` tries again.
+            self.raw_ca = ca;
+            if let Ok(raw) = loaded {
                 self.raw = Some(raw);
                 // The AI result was made from the other mosaic: denoise this one.
                 #[cfg(feature = "ai")]
@@ -1579,7 +1601,7 @@ impl Worker {
         if !need_guide(masks) {
             return None;
         }
-        let geometry = detail.geometry();
+        let geometry = geometry(d, detail);
         if let Some((of, with, guide)) = &self.guide
             && of.is(d)
             && *with == geometry
@@ -1598,7 +1620,7 @@ impl Worker {
         let Some((decoded, path)) = self.decoded.clone() else { return Seen::default() };
         let detail = self.detail;
         let guide = self.guide(gpu, masks, &decoded, &detail);
-        let geometry = detail.geometry();
+        let geometry = geometry(&decoded, &detail);
         let mut concepts = concepts(masks, false);
         let wanted = concepts.clone();
         concepts.retain(|c| !self.segments.iter().any(|s| (s.0, s.1) == (*c, geometry)));
@@ -1727,7 +1749,7 @@ impl Worker {
         {
             self.looked(found, notify);
         }
-        let (geometry, size) = (e.develop.detail.geometry(), e.decoded.size());
+        let (geometry, size) = (geometry(&e.decoded, &e.develop.detail), e.decoded.size());
         let shown = self.decoded.as_ref().is_some_and(|d| d.0.is(&e.decoded));
         let (mut out, mut missing) = (Vec::new(), Vec::new());
         for c in wanted {
@@ -1787,7 +1809,8 @@ impl Worker {
                     self.deblurs.end(); // but one network: the open photo's starts again after
                 }
                 let mut other = Worker::default();
-                other.load_raw(gpu, 0, Arc::new(crate::raw::read_raw(&e.source)?))?;
+                let data = Arc::new(crate::raw::read_raw(&e.source)?);
+                self.with_room(gpu, notify, |_| other.load_raw(gpu, 0, data.clone()))??;
                 other.raw_camera = Some(camera.clone());
                 // What it says of its networks is not of the photo open.
                 let quiet = |d: Done| {
@@ -1797,7 +1820,7 @@ impl Worker {
                 };
                 return other.export_photo(gpu, e, budget, &(&quiet as &dyn Fn(Done)));
             }
-            self.sync_ca(gpu, e.develop.detail.ca_correct);
+            self.with_room(gpu, notify, |w| w.sync_ca(gpu, e.develop.detail.ca_correct))?;
         }
         // The AI results the preview shows, finished first if still running: the first half of the bar.
         let mut start = 0.0;
@@ -1846,10 +1869,11 @@ impl Worker {
         let limits = gpu.device.limits();
         let cap = limits.max_storage_buffer_binding_size.min(limits.max_buffer_size);
         let rows_in = |budget: u64| {
-            let margin = export_margin(e);
-            let rows = (budget.min(cap) / ((w as u64 + 2 * margin) * 16)).saturating_sub(2 * margin);
+            let (margin, around) = (export_margin(e), 2 * around as u64);
+            let rows = (budget.min(cap) / ((w as u64 + 2 * margin) * 16)).saturating_sub(2 * margin + around);
             // The develops its masks' detail takes share one buffer.
-            let rows = rows.min(budget.min(cap) / (w as u64 * 16 * details(&e.grade.masks).len().max(1) as u64));
+            let shared = budget.min(cap) / (w as u64 * 16 * details(&e.grade.masks).len().max(1) as u64);
+            let rows = rows.min(shared.saturating_sub(around));
             (rows as u32).clamp(EXPORT_MIN_ROWS, h.max(EXPORT_MIN_ROWS))
         };
         let strips = |rows: u32| {
@@ -2007,7 +2031,7 @@ impl Worker {
             }
             Job::LoadRaw(generation, path, data) => {
                 // The previous RAW stays until this one loads: a failed open keeps editing it.
-                let loaded = self.load_raw(gpu, generation, data);
+                let loaded = self.with_room(gpu, notify, |w| w.load_raw(gpu, generation, data.clone())).flatten();
                 notify(Done::RawLoaded(generation, path, loaded));
             }
             Job::DevelopRaw { generation, region, width, height, develop, details, profile, view, span } => {
@@ -2027,6 +2051,8 @@ impl Worker {
                         }
                         notify(Done::Developed { generation, view, profile, photo, cost })
                     }
+                    // Said even so: the front-end asks for no other until this one is answered.
+                    Ok(None) if !view => notify(Done::Developed { generation, view, profile, photo: None, cost: 0.0 }),
                     Ok(None) => {}
                     // As any GPU job that fails.
                     Err(e) => panic!("{e}"),
@@ -2409,6 +2435,79 @@ mod tests {
         let on = develop_with(true);
         assert_ne!(off, on, "CA correction changed nothing");
         assert_eq!(off, develop_with(false));
+    }
+
+    /// A fitted develop is always answered: the front-end asks for no other until then.
+    #[test]
+    fn a_develop_without_a_raw_is_answered() {
+        let Ok(gpu) = Gpu::new() else { return eprintln!("no GPU, skipped") };
+        for view in [false, true] {
+            let done = std::cell::RefCell::new(Vec::new());
+            let job = Job::DevelopRaw {
+                generation: 7,
+                region: Region::whole(64, 48),
+                width: 64,
+                height: 48,
+                develop: Develop::default(),
+                details: Vec::new(),
+                profile: Profile::Standard,
+                view,
+                span: crate::view::WHOLE,
+            };
+            Worker::default().handle(&gpu, job, &|d| done.borrow_mut().push(d));
+            let answered =
+                matches!(done.borrow()[..], [Done::Developed { generation: 7, view: false, photo: None, .. }]);
+            assert_eq!(answered, !view, "{done:?}");
+        }
+    }
+
+    /// A RAW the GPU has no memory for is said not to open, and the worker goes on; a CA correction that ran out of
+    /// memory is not taken for done.
+    #[test]
+    fn loads_run_out_of_memory() {
+        let Ok(gpu) = Gpu::new() else { return eprintln!("no GPU, skipped") };
+        let (w, h) = (512u32, 384u32);
+        let mut pattern = [0; 36];
+        pattern[..4].copy_from_slice(&[0, 1, 1, 2]);
+        let data = Arc::new(RawData {
+            pixels: crate::raw::Pixels::Bayer(vec![0.2; (w * h) as usize]),
+            width: w,
+            height: h,
+            pattern,
+            pattern_size: [2, 2],
+            crop: [0, 0, w, h],
+            orientation: 1,
+            camera: crate::develop::Camera::neutral(),
+        });
+        let done = std::cell::RefCell::new(Vec::new());
+        let notify = |d: Done| done.borrow_mut().push(d);
+        let mut worker = Worker::default();
+        for (room, opens) in [(1024, false), (u64::MAX, true)] {
+            gpu.max_test_buffer.set(room);
+            worker.handle(&gpu, Job::LoadRaw(1, PathBuf::new(), data.clone()), &notify);
+            let said = done.borrow_mut().pop();
+            assert!(matches!(said, Some(Done::RawLoaded(1, _, r)) if r.is_ok() == opens));
+        }
+        let first = worker.raw.as_ref().unwrap().id;
+        gpu.max_test_buffer.set(1024);
+        gpu.low_memory.set(false);
+        assert!(catch_unwind(AssertUnwindSafe(|| worker.sync_ca(&gpu, true))).is_err());
+        assert!(worker.raw.is_some());
+        gpu.max_test_buffer.set(u64::MAX);
+        gpu.low_memory.set(true);
+        worker.sync_ca(&gpu, true);
+        assert!(worker.raw_ca && worker.raw.as_ref().unwrap().id != first, "not tried again");
+    }
+
+    /// What is found in a raster does not depend on the lens correction of the RAW open before it.
+    #[test]
+    fn only_a_raw_has_a_lens_geometry() {
+        let photo = || Photo { width: 2, height: 1, pixels: vec![[0.5; 4]; 2] };
+        let detail = crate::develop::Detail { lens_distortion: 20.0, ..Default::default() };
+        let raster = Decoded::Raster(Arc::new(Pyramid::new(photo())));
+        let raw = Decoded::raw(photo(), crate::develop::Camera::neutral(), (2, 1));
+        assert_eq!(geometry(&raster, &detail), geometry(&raster, &Default::default()));
+        assert_eq!(geometry(&raw, &detail), detail.geometry());
     }
 
     /// Opening another RAW mid-run drops the AI run: no result reaches the

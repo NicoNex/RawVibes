@@ -106,6 +106,28 @@ pub struct LookRef {
     pub on: bool,
 }
 
+/// The looks of `refs` that `layers` (their files, in order) lacks, each with its place among `refs`: those whose file
+/// could not be read.
+pub fn missing_looks<'a>(refs: &[LookRef], layers: impl IntoIterator<Item = &'a Path>) -> Vec<(usize, LookRef)> {
+    let mut layers: Vec<&Path> = layers.into_iter().collect();
+    let mut lacks = |r: &LookRef| layers.iter().position(|l| *l == r.path).map(|i| layers.remove(i)).is_none();
+    refs.iter().enumerate().filter(|(_, r)| lacks(r)).map(|(i, r)| (i, r.clone())).collect()
+}
+
+/// The `i`-th of the looks found was taken away: those of `missing` after it move up.
+pub fn look_removed(missing: &mut [(usize, LookRef)], i: usize) {
+    let at = missing.iter().fold(i, |at, (m, _)| at + (*m <= at) as usize);
+    missing.iter_mut().filter(|(m, _)| *m > at).for_each(|(m, _)| *m -= 1);
+}
+
+/// `looks` with the `missing` ones back in their places.
+pub fn with_missing(mut looks: Vec<LookRef>, missing: &[(usize, LookRef)]) -> Vec<LookRef> {
+    for (i, r) in missing {
+        looks.insert((*i).min(looks.len()), r.clone());
+    }
+    looks
+}
+
 #[derive(Serialize, Deserialize)]
 struct File {
     format: String,
@@ -158,13 +180,22 @@ impl Sidecar {
         }
     }
 
-    /// Writes the sidecar of `photo` (through a temporary file, so a crash
-    /// never leaves half a sidecar).
+    /// Writes the sidecar of `photo`. One there that cannot be read (damaged, or a newer RawVibes') may hold edits:
+    /// it is kept beside, as `.bak`.
     pub fn save(&self, photo: &Path) -> Result<(), String> {
         let path = path_for(photo);
-        let tmp = path.with_extension("json.tmp");
-        std::fs::write(&tmp, self.to_json()).map_err(|e| e.to_string())?;
-        std::fs::rename(&tmp, &path).map_err(|e| e.to_string())
+        // Not synced: it is written on the UI thread, and a sync there takes up to 11 ms (more on a card).
+        let write = || crate::write_whole(&path, self.to_json().as_bytes(), false);
+        if Self::load(photo).is_ok() {
+            return write();
+        }
+        // Never over an earlier one.
+        let bak = (1..)
+            .map(|n| path.with_extension(if n == 1 { "json.bak".into() } else { format!("json.bak{n}") }))
+            .find(|p| !p.exists())
+            .expect("unbounded");
+        std::fs::rename(&path, &bak).map_err(|e| e.to_string())?;
+        write().inspect_err(|_| drop(std::fs::rename(&bak, &path)))
     }
 
     /// Gives `photo` stars, its edits left as they are.
@@ -234,9 +265,8 @@ impl Sidecar {
             Ratio::Fixed(a, b) => a > 0.0 && b > 0.0 && a.is_finite() && b.is_finite(),
             _ => true,
         };
-        if !crop_ok || !ratio_ok {
-            return Err("invalid crop".into());
-        }
+        // A broken crop is left out, as a broken mask is.
+        let (crop, ratio) = if crop_ok && ratio_ok { (c, f.ratio) } else { Default::default() };
         if f.looks.iter().any(|l| !(0.0..=1.0).contains(&l.intensity)) {
             return Err("invalid look intensity".into());
         }
@@ -245,8 +275,8 @@ impl Sidecar {
         Ok(Self {
             develop: d,
             grade: Grade { masks, ..grade_from(f.params, f.curves)? },
-            crop: c,
-            ratio: f.ratio,
+            crop,
+            ratio,
             looks: f.looks,
             look_blend: f.look_blend,
             profile: f.profile,
@@ -262,6 +292,30 @@ impl Sidecar {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A look whose file is away keeps its place in the stack, whose order counts.
+    #[test]
+    fn missing_looks_keep_their_places() {
+        let look = |p: &str| LookRef { path: p.into(), intensity: 1.0, input: Profile::Standard, on: true };
+        let all = ["a", "b", "a", "c"].map(look);
+        for found in [&["b", "c"][..], &["a", "a"], &["a", "a", "c"], &[], &["a", "b", "a", "c"]] {
+            let missing = missing_looks(&all, found.iter().map(Path::new));
+            assert_eq!(missing.len() + found.len(), all.len());
+            let paths = |l: &[LookRef]| l.iter().map(|r| r.path.clone()).collect::<Vec<_>>();
+            let back = with_missing(found.iter().map(|p| look(p)).collect(), &missing);
+            assert_eq!(paths(&back), paths(&all), "{found:?}");
+        }
+        // a, [b], c, [d], e without a, c or e.
+        for (i, left) in [(0, ["b", "c", "d", "e"]), (1, ["a", "b", "d", "e"]), (2, ["a", "b", "c", "d"])] {
+            let mut missing = vec![(1, look("b")), (3, look("d"))];
+            let mut found = ["a", "c", "e"].map(look).to_vec();
+            found.remove(i);
+            look_removed(&mut missing, i);
+            assert_eq!(with_missing(found, &missing), left.map(look));
+        }
+        // Layers taken away meanwhile: it goes last.
+        assert_eq!(with_missing(vec![], &[(3, look("c"))]), [look("c")]);
+    }
 
     fn sample() -> Sidecar {
         let mut grade = Grade::default();
@@ -332,6 +386,25 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
+    /// Edits that cannot be read are kept beside those written over them, each time.
+    #[test]
+    fn unreadable_sidecars_are_kept() {
+        let dir = std::env::temp_dir().join(format!("rawvibes-bak-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let photo = dir.join("P1.RW2");
+        let newer = sample().to_json().replace("\"version\": 2", "\"version\": 99");
+        for old in [newer.as_str(), "{"] {
+            std::fs::write(path_for(&photo), old).unwrap();
+            sample().save(&photo).unwrap();
+            assert_eq!(Sidecar::load(&photo).unwrap(), Some(sample()));
+        }
+        sample().save(&photo).unwrap(); // one that can be read is just replaced
+        let kept = |ext: &str| std::fs::read_to_string(path_for(&photo).with_extension(ext)).unwrap();
+        assert_eq!((kept("json.bak"), kept("json.bak2")), (newer, "{".into()));
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 3);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
     /// Sidecars from before AI denoise keep classic noise reduction.
     #[test]
     fn sidecar_without_ai_fields_is_classic() {
@@ -390,13 +463,16 @@ mod tests {
     }
 
     #[test]
-    fn degenerate_crops_are_rejected() {
-        for rect in [[0.5, 0.5, 0.0, 0.0], [f32::NAN, 0.0, 0.5, 1.0]] {
-            let mut s = sample();
-            s.crop.rect = rect;
-            assert!(Sidecar::from_json(&s.to_json()).is_err(), "{rect:?}");
-        }
+    fn degenerate_crops_cost_no_other_edit() {
+        let mut s = sample();
+        s.crop.rect = [0.5, 0.5, 0.3, 0.007];
+        let back = Sidecar::from_json(&s.to_json()).unwrap();
+        assert_eq!(back, Sidecar { crop: Crop::default(), ratio: Ratio::default(), ..s });
+        s = sample();
+        s.crop.rect[0] = f32::NAN; // no number at all: not a sidecar we wrote
+        assert!(Sidecar::from_json(&s.to_json()).is_err());
     }
+
     /// A rect off [0, 1] (rounding, or a rotated crop by an edge) loaded no edits at all.
     #[test]
     fn crops_off_the_unit_square_load() {

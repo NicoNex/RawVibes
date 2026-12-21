@@ -39,9 +39,7 @@ impl Region {
     /// This region's rectangle (x0, y0, x1, y1) in `outer`'s 0..1 coordinates;
     /// both turned by the same angle (a view of a crop).
     pub fn rect_in(&self, outer: &Region) -> [f32; 4] {
-        let (sin, cos) = outer.angle.to_radians().sin_cos();
-        let d = [self.center[0] - outer.center[0], self.center[1] - outer.center[1]];
-        let local = rotate(d, -sin, cos);
+        let local = outer.offset(self.center);
         let at = |i: usize, side: f32| 0.5 + (local[i] + side * self.size[i] / 2.0) / outer.size[i];
         [at(0, -1.0), at(1, -1.0), at(0, 1.0), at(1, 1.0)]
     }

@@ -136,16 +136,21 @@ pub struct Listing {
 pub struct Task {
     dir: PathBuf,
     dates: bool,
+    /// When its photos were taken, by id, where that was read before.
+    known: HashMap<String, u64>,
 }
 
 impl Task {
     /// Hands over what the folder holds; once more with the dates the photos were taken, if the order needs them.
     pub fn run(self, done: impl Fn(Listing)) {
-        let found = list(&self.dir);
+        let mut found = list(&self.dir);
+        if let Ok((_, photos)) = &mut found {
+            photos.iter_mut().for_each(|e| e.taken = self.known.get(&e.id).copied());
+        }
         let mut dated = found.clone();
         done(Listing { dir: self.dir.clone(), found });
         if let (true, Ok((_, photos))) = (self.dates, &mut dated) {
-            photos.iter_mut().for_each(|e| e.taken = taken(&e.path));
+            photos.iter_mut().filter(|e| e.taken.is_none()).for_each(|e| e.taken = taken(&e.path));
             done(Listing { dir: self.dir, found: dated });
         }
     }
@@ -373,7 +378,8 @@ impl Library {
     fn read(&mut self) -> Option<Task> {
         let dir = self.dir.clone()?;
         (self.loading, self.error) = (true, None);
-        Some(Task { dir, dates: self.order.sort == Sort::Taken })
+        let known = self.photos.iter().filter_map(|e| Some((e.id.clone(), e.taken?))).collect();
+        Some(Task { dir, dates: self.order.sort == Sort::Taken, known })
     }
 
     /// The folder was read.
@@ -662,13 +668,13 @@ fn rgba(img: DynamicImage) -> Thumb {
     Thumb { width: img.width(), height: img.height(), rgba: img.into_raw(), shot: String::new() }
 }
 
-fn keep(img: &DynamicImage, file: &Path) -> Result<(), image::ImageError> {
-    std::fs::create_dir_all(file.parent().expect("in the cache"))?;
+fn keep(img: &DynamicImage, file: &Path) -> Result<(), String> {
+    std::fs::create_dir_all(file.parent().expect("in the cache")).map_err(|e| e.to_string())?;
+    let mut jpeg = Vec::new();
+    let encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 85);
+    img.write_with_encoder(encoder).map_err(|e| e.to_string())?;
     // Whole or not at all: the app may be closed meanwhile.
-    let part = file.with_extension("part");
-    let out = std::io::BufWriter::new(std::fs::File::create(&part)?);
-    img.write_with_encoder(image::codecs::jpeg::JpegEncoder::new_with_quality(out, 85))?;
-    Ok(std::fs::rename(part, file)?)
+    crate::write_whole(file, &jpeg, false)
 }
 
 /// The photo as its camera shows it, with a RAW's metadata.
@@ -866,6 +872,13 @@ mod tests {
             l.shown().map(|e| (e.name(), e.rating)).collect::<Vec<_>>(),
             [("a.jpg".into(), 4), ("b.jpg".into(), 0)]
         );
+        assert_eq!(l.photo(1).unwrap().taken, date(b"2024:01:02 03:04:05"));
+        // Read again, the dates known are there at once: the photos do not change places twice.
+        let first = std::cell::RefCell::new(None);
+        l.act(Act::Reload).unwrap().run(|x| {
+            first.borrow_mut().get_or_insert(x);
+        });
+        l.listed(first.into_inner().unwrap());
         assert_eq!(l.photo(1).unwrap().taken, date(b"2024:01:02 03:04:05"));
         let t = thumb(&dir.join("a.jpg"), "x", true).unwrap();
         assert_eq!((t.width, t.height, t.rgba.len()), (1000, 500, 2_000_000));

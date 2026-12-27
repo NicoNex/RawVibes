@@ -364,7 +364,7 @@ fn ai_text(s: &AiMasks) -> Option<String> {
         AiMasks::Missing(m) => {
             let (licence, at) = m.licence();
             gettext!(
-                "This mask needs the {} network: {} MB to download once, free under the <a href=\"{}\">{}</a>. Photos stay on this computer.",
+                "This mask needs the {} network: {} MB to download once, free under the <a href=\"{}\">{}</a>. Photos never leave this device.",
                 m.name(),
                 m.megabytes(),
                 at,
@@ -385,7 +385,7 @@ fn deblur_text(s: &Deblur) -> Option<String> {
         Deblur::Missing(m, why) if why.is_empty() => {
             let (licence, at) = m.licence();
             gettext!(
-                "Deblurring needs the {} network: {} MB to download once, free under the <a href=\"{}\">{}</a>. Photos stay on this computer.",
+                "Deblurring needs the {} network: {} MB to download once, free under the <a href=\"{}\">{}</a>. Photos never leave this device.",
                 m.name(),
                 m.megabytes(),
                 at,
@@ -441,7 +441,9 @@ fn ai(app: &App) -> Option<Value> {
     if fraction.is_none() && rawvibes_core::masks::concepts(&app.grade.masks, false).is_empty() {
         return None;
     }
-    Some(status(ai_text(s)?, fraction, matches!(s, AiMasks::Missing(_)), fraction.is_some()))
+    let mut status = status(ai_text(s)?, fraction, matches!(s, AiMasks::Missing(_)), fraction.is_some());
+    status["busy"] = matches!(s, AiMasks::Looking(_)).into();
+    Some(status)
 }
 
 /// The same of the deblurring.

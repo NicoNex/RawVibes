@@ -18,7 +18,7 @@ use crate::develop::Detail;
 use crate::photo::{srgb_apply_gamma as encode, srgb_invert_gamma as decode};
 use crate::segment::Model;
 #[cfg(not(target_os = "ios"))]
-use crate::segment::{Net, floats, shipped, tensor};
+use crate::segment::{Net, floats, graph, tensor};
 
 /// What undoes `Detail::deblur_motion` and `Detail::deblur_focus`.
 pub(crate) const MODELS: [Model; 2] = [Model::NafNet, Model::LakdNet];
@@ -35,19 +35,6 @@ const OVERLAP: usize = 64;
 const AREA: usize = 64;
 
 type Px = [f32; 3];
-
-/// The network, its graph put next to the weights it points into: by the ONNX Runtime, where there is no Neural Engine.
-#[cfg(not(target_os = "ios"))]
-fn load(model: Model) -> Result<Net, String> {
-    let graph = model.path()?.with_extension("onnx");
-    let name = graph.file_name().expect("a file").to_string_lossy();
-    let ours = shipped(&format!("deblur/{name}")).ok_or(format!("models/deblur/{name} is missing"))?;
-    let ours = std::fs::read(ours).map_err(|e| e.to_string())?;
-    if std::fs::read(&graph).ok().as_ref() != Some(&ours) {
-        std::fs::write(&graph, ours).map_err(|e| e.to_string())?;
-    }
-    Net::load(graph, true)
-}
 
 /// A network: a tile's planes in, the same sharp.
 type Tiles = Box<dyn FnMut(Vec<f32>) -> Result<Vec<f32>, String>>;
@@ -80,7 +67,9 @@ fn tiles(model: Model) -> Vec<Load> {
 
 #[cfg(not(target_os = "ios"))]
 fn onnx(model: Model) -> Result<Tiles, String> {
-    let mut net = load(model)?;
+    let weights = model.path()?;
+    let stem = weights.file_stem().and_then(|s| s.to_str()).ok_or("not a model")?;
+    let mut net = Net::load(graph(&format!("deblur/{stem}.onnx"), &weights.with_extension("onnx"))?, true)?;
     Ok(Box::new(move |tile: Vec<f32>| {
         let image = tensor([1, 3, TILE, TILE], tile)?;
         let out = net.run(&[("image", &image)], &["sharp"])?;
@@ -105,11 +94,7 @@ pub(crate) fn run(
     if cancel.load(Ordering::Relaxed) {
         return Ok(None);
     }
-    let work = || restore(tiles(model), px, size, cancel, progress);
-    #[cfg(any(all(target_os = "macos", target_arch = "aarch64"), target_os = "ios"))]
-    return crate::coreml::guarded(&model.path()?, work);
-    #[cfg(not(any(all(target_os = "macos", target_arch = "aarch64"), target_os = "ios")))]
-    work()
+    crate::guard::guarded(&model.path()?, || restore(tiles(model), px, size, cancel, progress))
 }
 
 fn restore(
@@ -376,9 +361,8 @@ mod tests {
             let units = objc2_core_ml::MLComputeUnits::All;
             let ours = crate::coreml::Programs::open(&model.path().unwrap(), name, units).unwrap();
             let ours = ours.run(&[("image", &[1, 3, TILE, TILE], &tile)], &["sharp"]).unwrap().remove(0);
-            let image = tensor([1, 3, TILE, TILE], tile.clone()).unwrap();
-            let theirs = load(model).unwrap().run(&[("image", &image)], &["sharp"]).unwrap();
-            let like = crate::segment::tests::alike(&ours, floats(&theirs[0]).unwrap());
+            let theirs = onnx(model).unwrap()(tile.clone()).unwrap();
+            let like = crate::segment::tests::alike(&ours, &theirs);
             assert!(like > 0.999, "{}: {like}", model.name());
         }
     }

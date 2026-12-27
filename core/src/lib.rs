@@ -16,6 +16,7 @@ pub mod export;
 pub mod gpu;
 pub mod grade;
 pub mod grain;
+mod guard;
 pub mod histmatch;
 #[cfg(target_os = "ios")]
 mod ios;

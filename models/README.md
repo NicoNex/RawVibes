@@ -24,11 +24,12 @@ out) and a linear Rec.2020 variant for other sensors.
 
 The networks of the AI masks (`core/src/segment.rs`) are not in this repository or in the packages: the app
 downloads each the first time a mask needs it, into `~/.local/share/rawvibes/models` (`%LOCALAPPDATA%\rawvibes`
-on Windows), and checks its SHA-256. ONNX Runtime (MIT) runs them.
+on Windows; the app's own folder on Android), and checks its SHA-256. ONNX Runtime (MIT) runs them.
 
 | Network | For | Size | Licence |
 |---|---|---|---|
 | [BiRefNet](https://github.com/ZhengPeng7/BiRefNet) HR matting, [ONNX export](https://huggingface.co/PinkPixel/birefnet-hr-matting-onnx) | Subject, background | 471 MB | MIT |
+| [RMBG-1.4](https://huggingface.co/briaai/RMBG-1.4) | The same on Android, where BiRefNet needs too much memory | 88 MB | [BRIA](https://bria.ai/bria-huggingface-model-license-agreement/): free for non-commercial use only |
 | [SAM 3](https://github.com/facebookresearch/sam3), [ONNX export](https://huggingface.co/xuckless/pixl-sam3-onnx) | Sky, people, vegetation and all else | 1.04 GB | [SAM License](sam3/LICENSE) |
 
 `sam3/prompts.bin` is what SAM 3's text encoder makes of the words the masks look for (`WORDS` in
@@ -38,6 +39,9 @@ SAM License in `sam3/LICENSE`, not under RawVibes' GPL; the app reads it as data
 `sam3/coreml/` is SAM 3's image encoder for Apple's Neural Engine, less its weights: `tools/convert_sam3_coreml.py`
 makes it, and the app (`core/src/coreml.rs`) takes the weights from the ONNX export it downloads, into
 `sam3-coreml` next to it (880 MB). It too is under the SAM License.
+
+`sam3/encoder.onnx` is the same encoder for Android, a graph without its weights written by
+`tools/convert_sam3_onnx.py`: it gives what the export gives in under 1 GB of memory instead of 5. Under the SAM License.
 
 ## Deblurring
 
@@ -50,7 +54,8 @@ The networks of the Deblur sliders (`core/src/deblur.rs`) are downloaded like th
 | [LaKDNet](https://github.com/lingyanruan/LaKDNet), [trained on LFDOF and DPDD](https://lakdnet.mpi-inf.mpg.de/) | Out of focus | 71 MB | AGPL 3.0 |
 
 `deblur/*.onnx` are their graphs without weights, written from scratch by `tools/convert_deblur.py`: each weight is a
-byte range of the downloaded file.
+byte range of the downloaded file. On Android the ONNX Runtime runs them on the GPU (WebGPU over Vulkan), or on the
+processor where it cannot.
 
 ## iPadOS
 

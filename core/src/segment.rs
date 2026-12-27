@@ -4,6 +4,9 @@
 //! - the subject: BiRefNet HR matting (Zheng et al. 2024), an alpha matte at 2048 × 2048;
 //! - all else: SAM 3 (Meta 2025), by words. It sees 1008 × 1008 pixels and draws 288 × 288, so it looks at the
 //!   whole photo, then closer at the tiles the outline crosses.
+//!
+//! A phone has not the memory for them: there the subject is RMBG-1.4 (BRIA 2024), at 1024 × 1024, and SAM 3's encoder
+//! runs by a graph that needs a sixth of it (`tools/convert_sam3_onnx.py`).
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -11,19 +14,23 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 // The ONNX Runtime and curl, which iPadOS has not.
 use rayon::prelude::*;
 use sha2::{Digest, Sha256};
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
+use std::{
+    io::Read,
+    process::{Command, Stdio},
+};
 #[cfg(not(target_os = "ios"))]
 use {
     ort::{
         environment::Environment,
-        session::{Session, builder::AutoDevicePolicy},
+        session::{
+            Session,
+            builder::{AutoDevicePolicy, GraphOptimizationLevel},
+        },
         value::{DynValue, Tensor},
     },
-    std::{
-        io::Read,
-        process::{Command, Stdio},
-        sync::OnceLock,
-        time::Duration,
-    },
+    std::sync::OnceLock,
+    std::time::Duration,
 };
 
 use crate::develop::Detail;
@@ -65,6 +72,8 @@ impl Segment {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Model {
     BiRefNet,
+    /// The subject, on a phone.
+    Rmbg,
     Sam3,
     /// Deblurring (`deblur`): of motion, and of what is out of focus.
     NafNet,
@@ -83,6 +92,13 @@ const BIREFNET: [File; 1] = [File {
     url: "https://huggingface.co/PinkPixel/birefnet-hr-matting-onnx/resolve/792518b9d4dfe9793891712677de25e554f948c6/model_fp16.onnx",
     size: 471_320_622,
     sha256: "c0216070c15542b7197bcf13eb3ea07af0fc5595c591037b7c9766c3cc6470f0",
+}];
+
+const RMBG: [File; 1] = [File {
+    name: "rmbg-1.4.onnx",
+    url: "https://huggingface.co/briaai/RMBG-1.4/resolve/da1d078376e6691105a5530a374a010627fc60b5/onnx/model_fp16.onnx",
+    size: 88_217_533,
+    sha256: "9fdfdb41866d872e0acf4a010c35c1a8547bf0eebe0d1544406bbf1c824cb59d",
 }];
 
 const SAM3: [File; 2] = [
@@ -115,11 +131,20 @@ const LAKDNET: [File; 1] = [File {
     sha256: "0f85ce4f4796e5c669b177fead47fa24fe777c3d855e9025f013a950f94ba26a",
 }];
 
+/// There is a phone's memory: Android; on another system, `RAWVIBES_PHONE=1` for the tests.
+fn phone() -> bool {
+    cfg!(target_os = "android") || (cfg!(test) && std::env::var_os("RAWVIBES_PHONE").is_some())
+}
+
 impl Model {
-    pub const ALL: [Model; 4] = [Model::BiRefNet, Model::Sam3, Model::NafNet, Model::LakdNet];
+    pub const ALL: [Model; 5] = [Model::BiRefNet, Model::Rmbg, Model::Sam3, Model::NafNet, Model::LakdNet];
 
     pub fn of(c: Concept) -> Self {
-        if matches!(c, Concept::Subject | Concept::Background) { Model::BiRefNet } else { Model::Sam3 }
+        match c {
+            Concept::Subject | Concept::Background if phone() => Model::Rmbg,
+            Concept::Subject | Concept::Background => Model::BiRefNet,
+            _ => Model::Sam3,
+        }
     }
 
     fn files(self) -> &'static [File] {
@@ -127,6 +152,7 @@ impl Model {
             // iPadOS has Vision find the subject: BiRefNet is too large for it.
             Model::BiRefNet if cfg!(target_os = "ios") => &[],
             Model::BiRefNet => &BIREFNET,
+            Model::Rmbg => &RMBG,
             Model::Sam3 => &SAM3,
             Model::NafNet => &NAFNET,
             Model::LakdNet => &LAKDNET,
@@ -136,6 +162,7 @@ impl Model {
     pub fn name(self) -> &'static str {
         match self {
             Model::BiRefNet => "BiRefNet",
+            Model::Rmbg => "RMBG-1.4",
             Model::Sam3 => "SAM 3",
             Model::NafNet => "NAFNet",
             Model::LakdNet => "LaKDNet",
@@ -146,6 +173,9 @@ impl Model {
     pub fn licence(self) -> (&'static str, &'static str) {
         match self {
             Model::BiRefNet => ("MIT", "https://github.com/ZhengPeng7/BiRefNet/blob/main/LICENSE"),
+            Model::Rmbg => {
+                ("BRIA License (non-commercial use)", "https://bria.ai/bria-huggingface-model-license-agreement/")
+            }
             Model::Sam3 => ("SAM License", "https://github.com/facebookresearch/sam3/blob/main/LICENSE"),
             Model::NafNet => ("Apache License 2.0", "https://huggingface.co/XintianMao1997/UniMotionDeblur"),
             Model::LakdNet => ("AGPL 3.0", "https://github.com/lingyanruan/LaKDNet/blob/main/LICENSE"),
@@ -197,6 +227,7 @@ impl Model {
     fn kept_in(self, dir: &Path) -> Vec<PathBuf> {
         let ours = match self {
             Model::BiRefNet => "birefnet",
+            Model::Rmbg => "rmbg",
             Model::Sam3 => "sam3",
             Model::NafNet => "nafnet",
             Model::LakdNet => "lakdnet",
@@ -236,6 +267,17 @@ pub(crate) fn shipped(file: &str) -> Option<PathBuf> {
     dirs.map(|d| d.join(file)).find(|f| f.is_file())
 }
 
+/// The shipped graph `ours` put at `at`, next to the download that holds the weights it points into.
+#[cfg(not(target_os = "ios"))]
+pub(crate) fn graph(ours: &str, at: &Path) -> Result<PathBuf, String> {
+    let file = shipped(ours).ok_or_else(|| format!("models/{ours} is missing"))?;
+    let bytes = std::fs::read(file).map_err(|e| e.to_string())?;
+    if std::fs::read(at).ok().as_ref() != Some(&bytes) {
+        std::fs::write(at, bytes).map_err(|e| e.to_string())?;
+    }
+    Ok(at.to_owned())
+}
+
 /// RawVibes' folder in the one `var` names, `home` in the user's without it.
 pub(crate) fn data_dir(var: &str, home: &str) -> Option<PathBuf> {
     // iPadOS backs up all of an app's folder but its caches: the networks would fill iCloud.
@@ -269,7 +311,9 @@ fn fetch(f: &File, cancel: &AtomicBool, progress: &dyn Fn(u64)) -> Result<(), St
     lock.try_lock().map_err(|_| "it is being downloaded already")?;
     #[cfg(target_os = "ios")]
     crate::ios::download(f.url, &part, f.size, cancel, progress)?;
-    #[cfg(not(target_os = "ios"))]
+    #[cfg(target_os = "android")]
+    stream(f, &part, cancel, progress)?;
+    #[cfg(not(any(target_os = "ios", target_os = "android")))]
     curl(f, &part, cancel, progress)?;
     let mut hash = Sha256::new();
     std::io::copy(&mut std::fs::File::open(&part).map_err(|e| e.to_string())?, &mut hash).map_err(|e| e.to_string())?;
@@ -281,8 +325,53 @@ fn fetch(f: &File, cancel: &AtomicBool, progress: &dyn Fn(u64)) -> Result<(), St
     std::fs::rename(&part, &path).map_err(|e| e.to_string())
 }
 
-/// `curl`, which all the systems RawVibes runs on but iPadOS come with: the rest of `f` into `part`.
-#[cfg(not(target_os = "ios"))]
+/// Reads a URL from a byte on, handing over the bytes as they come, until told to stop with an error.
+#[cfg(target_os = "android")]
+pub type Fetch = fn(&str, u64, &mut dyn FnMut(&[u8]) -> Result<(), String>) -> Result<(), String>;
+/// Java's, which the app sets (`android/rust`): Android has no curl.
+#[cfg(target_os = "android")]
+pub static FETCH: OnceLock<Fetch> = OnceLock::new();
+
+/// The rest of `f` into `part`, by [`FETCH`].
+#[cfg(target_os = "android")]
+fn stream(f: &File, part: &Path, cancel: &AtomicBool, progress: &dyn Fn(u64)) -> Result<(), String> {
+    use std::io::Write;
+    let fetch = FETCH.get().ok_or("no way to download")?;
+    let mut file = std::fs::OpenOptions::new().create(true).append(true).open(part).map_err(|e| e.to_string())?;
+    let size = || part.metadata().map_or(0, |m| m.len());
+    let mut failures = 0;
+    while size() < f.size {
+        let from = size();
+        let (mut have, mut told) = (from, 0);
+        let end = fetch(f.url, from, &mut |bytes| {
+            if cancel.load(Ordering::Relaxed) {
+                return Err(String::new());
+            }
+            file.write_all(bytes).map_err(|e| e.to_string())?;
+            have += bytes.len() as u64;
+            if have - told > 1 << 20 {
+                told = have;
+                progress(have);
+            }
+            Ok(())
+        });
+        if cancel.load(Ordering::Relaxed) {
+            return Err(String::new());
+        }
+        // The connection, lost a moment (the phone slept, or left the Wi-Fi): again from where it was.
+        failures = if size() > from { 0 } else { failures + 1 };
+        if failures > 3 {
+            return Err(end.err().unwrap_or_else(|| "the download broke off".into()));
+        }
+        if size() < f.size {
+            std::thread::sleep(Duration::from_secs(1 + failures));
+        }
+    }
+    Ok(())
+}
+
+/// `curl`, which all the systems RawVibes runs on but iPadOS and Android come with: the rest of `f` into `part`.
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
 fn curl(f: &File, part: &Path, cancel: &AtomicBool, progress: &dyn Fn(u64)) -> Result<(), String> {
     let size = || part.metadata().map_or(0, |m| m.len());
     if size() < f.size {
@@ -365,11 +454,14 @@ pub(crate) struct Net {
 impl Net {
     pub(crate) fn load(path: PathBuf, gpu: bool) -> Result<Self, String> {
         let runtime = runtime()?;
+        // Not once its driver ended the app.
+        #[cfg(target_os = "android")]
+        let gpu = gpu && !crate::guard::off_gpu(&path);
         // The GPU's, whichever there is; each refuses where it cannot run.
         let cuda = ort::ep::CUDA::default().with_arena_extend_strategy(ort::ep::ArenaExtendStrategy::SameAsRequested);
         let mut gpus = vec![cuda.build(), ort::ep::MIGraphX::default().build(), ort::ep::DirectML::default().build()];
-        // Metal; elsewhere it may be no GPU but a program that plays one.
-        if cfg!(target_os = "macos") {
+        // Metal, or a phone's Vulkan; elsewhere it may be no GPU but a program that plays one.
+        if cfg!(any(target_os = "macos", target_os = "android")) {
             gpus.push(ort::ep::WebGPU::default().build());
         }
         for ep in gpus.into_iter().filter(|_| gpu) {
@@ -380,8 +472,28 @@ impl Net {
                 return Ok(Self { session, path, gpu: true });
             }
         }
+        if phone() {
+            return Self::light(path, GraphOptimizationLevel::All);
+        }
         // Left to itself ort takes CoreML on macOS: minutes to load SAM 3, then it fails.
         let open = || Session::builder(runtime)?.with_auto_device(AutoDevicePolicy::PreferCPU)?.commit_from_file(&path);
+        let session = open().map_err(|e: ort::Error| e.to_string())?;
+        Ok(Self { session, path, gpu: false })
+    }
+
+    /// On a phone's processor: it keeps no memory between one use and the next, and shares the work out in small pieces,
+    /// as its cores are not all as fast.
+    fn light(path: PathBuf, level: GraphOptimizationLevel) -> Result<Self, String> {
+        let runtime = runtime()?;
+        let cpu = ort::ep::CPU::default().with_arena_allocator(false).build();
+        let open = || {
+            Session::builder(runtime)?
+                .with_execution_providers([cpu])?
+                .with_memory_pattern(false)?
+                .with_dynamic_block_base(4)?
+                .with_optimization_level(level)?
+                .commit_from_file(&path)
+        };
         let session = open().map_err(|e: ort::Error| e.to_string())?;
         Ok(Self { session, path, gpu: false })
     }
@@ -475,8 +587,7 @@ pub fn segment(photo: &Photo, concepts: &[Concept]) -> Found {
 fn segment_each(photo: &Photo, concepts: &[Concept], each: impl Fn(Concept, &Segment)) -> Found {
     let size = (photo.width, photo.height);
     let pyramid = Pyramid::new(photo.clone());
-    let (subject, by_word): (Vec<Concept>, Vec<Concept>) =
-        concepts.iter().partition(|c| Model::of(**c) == Model::BiRefNet);
+    let (subject, by_word): (Vec<Concept>, Vec<Concept>) = concepts.iter().partition(|c| Model::of(**c) != Model::Sam3);
     let mut out = Vec::new();
     let mut add = |c, px| {
         let s = Segment::new(px, size);
@@ -484,7 +595,7 @@ fn segment_each(photo: &Photo, concepts: &[Concept], each: impl Fn(Concept, &Seg
         out.push((c, s));
     };
     if !subject.is_empty() {
-        let matte = Segment::new(matte(&pyramid)?, size);
+        let matte = Segment::new(alone(Model::of(subject[0]), || matte(&pyramid))?, size);
         for c in subject {
             let mut px = matte.px.clone();
             // With no subject, no background either.
@@ -497,12 +608,20 @@ fn segment_each(photo: &Photo, concepts: &[Concept], each: impl Fn(Concept, &Seg
         }
     }
     if !by_word.is_empty() {
-        let mut sam = Sam::load()?;
-        for c in by_word {
-            add(c, sam.segment(&pyramid, c)?);
-        }
+        alone(Model::Sam3, || {
+            let mut sam = Sam::load()?;
+            for c in by_word {
+                add(c, sam.segment(&pyramid, c)?);
+            }
+            Ok(())
+        })?;
     }
     Ok(out)
+}
+
+/// `work` with `model`, on Android `guarded`; on iPadOS what may end the app is, inside it (`coreml::encode`).
+fn alone<T>(model: Model, work: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
+    if cfg!(target_os = "android") { crate::guard::guarded(&model.path()?, work) } else { work() }
 }
 
 /// [`segment`], kept for the next time the photo in `file`, shown with `geometry`, is opened.
@@ -556,15 +675,28 @@ fn matte(photo: &Pyramid) -> Result<Vec<u8>, String> {
 /// The subject's matte.
 #[cfg(not(target_os = "ios"))]
 fn matte(photo: &Pyramid) -> Result<Vec<u8>, String> {
-    const SIDE: usize = 2048;
     const MEAN: [f32; 3] = [0.485, 0.456, 0.406];
     const STD: [f32; 3] = [0.229, 0.224, 0.225];
     let whole = Region::whole(photo.full().width, photo.full().height);
-    let image = planes(photo, &whole, SIDE, |c, v| (v - MEAN[c]) / STD[c]);
-    let image = tensor([1, 3, SIDE, SIDE], image)?;
-    let out = Net::load(BIREFNET[0].local()?, true)?.run(&[("image", &image)], &["alpha"])?;
-    let alpha = floats(out.first().ok_or("BiRefNet gave no matte")?)?;
-    Ok(raster(photo, |u, v| sample(alpha, (SIDE, SIDE), u, v).clamp(0.0, 1.0)))
+    let run = |file: &File, side: usize, image: Vec<f32>, [input, output]: [&str; 2]| -> Result<Vec<f32>, String> {
+        let image = tensor([1, 3, side, side], image)?;
+        let out = Net::load(file.local()?, !phone())?.run(&[(input, &image)], &[output])?;
+        Ok(floats(out.first().ok_or("the network gave no matte")?)?.to_vec())
+    };
+    let (side, alpha) = if phone() {
+        let image = planes(photo, &whole, 1024, |_, v| v - 0.5);
+        let mut alpha = run(&RMBG[0], 1024, image, ["input", "output"])?;
+        // Stretched, as its authors do; but not what it takes for no subject at all.
+        let (low, high) = alpha.iter().fold((1.0f32, 0.0f32), |(l, h), v| (l.min(*v), h.max(*v)));
+        if high > low.max(0.5) {
+            alpha.iter_mut().for_each(|v| *v = (*v - low) / (high - low));
+        }
+        (1024, alpha)
+    } else {
+        let image = planes(photo, &whole, 2048, |c, v| (v - MEAN[c]) / STD[c]);
+        (2048, run(&BIREFNET[0], 2048, image, ["image", "alpha"])?)
+    };
+    Ok(raster(photo, |u, v| sample(&alpha, (side, side), u, v).clamp(0.0, 1.0)))
 }
 
 /// What SAM 3's text encoder makes of each word: three tokens of 256 values. A file of its own, under SAM 3's
@@ -680,9 +812,19 @@ impl Sam {
         let image = tensor([1, 3, SEES, SEES], image)?;
         let encoder = match &mut self.encoder {
             Some(e) => e,
+            #[cfg(not(target_os = "ios"))]
+            none if phone() => {
+                let graph = graph("sam3/encoder.onnx", &SAM3[0].local()?.with_file_name("sam3-phone.onnx"))?;
+                // Optimised, it would turn all its weights into 32 bits at once.
+                none.insert(Net::light(graph, GraphOptimizationLevel::Disable)?)
+            }
             none => none.insert(Net::load(SAM3[0].local()?, true)?),
         };
         let seen = encoder.run(&[("image", &image)], &["fpn_0", "fpn_1", "fpn_2", "pos_2"])?;
+        if phone() {
+            // Before the decoder takes its memory: it looks but once.
+            self.encoder = None;
+        }
         if seen.len() == 4 { Ok(seen) } else { Err("SAM 3 gave no features".into()) }
     }
 
@@ -717,7 +859,7 @@ impl Sam {
         let decoder = match &mut self.decoder {
             Some(d) => d,
             // A Mac's CPU is as fast at it as its GPU, by the ONNX Runtime.
-            empty => empty.insert(Net::load(SAM3[1].local()?, !cfg!(target_os = "macos"))?),
+            empty => empty.insert(Net::load(SAM3[1].local()?, !cfg!(target_os = "macos") && !phone())?),
         };
         let found = decoder.run(
             &[
@@ -980,7 +1122,7 @@ pub(crate) mod tests {
         prompts().unwrap();
         for c in Concept::ALL {
             assert!(words(c).iter().all(|w| WORDS.contains(w)));
-            assert_eq!(words(c).is_empty(), Model::of(c) == Model::BiRefNet);
+            assert_eq!(words(c).is_empty(), Model::of(c) != Model::Sam3);
         }
     }
 
@@ -1081,7 +1223,7 @@ pub(crate) mod tests {
         }
     }
 
-    /// RAWVIBES_SEGMENT=photo.jpg: every concept found in it, beside it as PNGs.
+    /// RAWVIBES_SEGMENT=photo.jpg, RAWVIBES_PHONE=1 as a phone does: every concept found in it, beside it as PNGs.
     #[test]
     #[ignore]
     fn segment_sample() {

@@ -28,7 +28,7 @@ MODELS_SHA := d71b5f1e727c85a359e6f74dca9e2016c9d8fc3e2f7ac3e9b347d80ceca969af
 MODELS     := $(foreach v,bayer linear,models/rawnind/$(v).bin models/rawnind/$(v).json)
 DTMODEL    := target/models/rawdenoise-nind.dtmodel
 # What SAM 3 makes of the AI masks' words, under its own licence.
-SAM3       := models/sam3/prompts.bin models/sam3/LICENSE
+SAM3       := models/sam3/prompts.bin models/sam3/encoder.onnx models/sam3/LICENSE
 # The graphs of the networks that deblur (tools/convert_deblur.py).
 DEBLUR     := models/deblur/nafnet.onnx models/deblur/lakdnet.onnx
 # The same networks as Core ML programs, in the macOS bundles and on iPadOS, which has no ONNX Runtime: SAM 3's image
@@ -173,7 +173,7 @@ ABIS     ?= arm64-v8a
 ADB      ?= adb
 APK_DIR  := android/app/build/outputs/apk
 ANDROID_ID := com.niconex.rawvibes
-GRADLE   := cd android && ./gradlew --no-daemon -Prawvibes.abis=$(ABIS)
+GRADLE   := cd android && ./gradlew -Prawvibes.abis=$(ABIS)
 
 android:
 	$(GRADLE) assembleRelease
@@ -191,9 +191,8 @@ install-android-debug: android-debug
 	$(ADB) install -r $(APK_DIR)/debug/app-debug.apk
 
 run-android: install-android
-	$(ADB) shell am start -n $(ANDROID_ID)/.MainActivity
-
 run-android-debug: install-android-debug
+run-android run-android-debug:
 	$(ADB) shell am start -n $(ANDROID_ID)/.MainActivity
 
 # The Swift app's bundle data (swift/scripts/rust.sh): `make share-into RES=<Resources> FRAMEWORKS=<Frameworks>`, MAC=1 for the

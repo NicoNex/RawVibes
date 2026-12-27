@@ -164,9 +164,9 @@ private struct TabBar: View {
                 let on = t.key == current
                 Button { pick(t.key) } label: {
                     VStack(spacing: 3) {
+                        // Outlined even when current: not all of these symbols have a filled form.
                         Image(systemName: t.icon)
                             .font(.system(size: 17, weight: .medium))
-                            .symbolVariant(on ? .fill : .none)
                             .frame(height: 22)
                         Text(tr(t.name)).font(.caption2.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
                     }

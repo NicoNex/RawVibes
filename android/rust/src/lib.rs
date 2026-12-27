@@ -1,33 +1,31 @@
 //! The editor for the Android interface: `rawvibes-ffi`'s C ABI behind JNI, its callbacks calls on a Kotlin object
-//! (`io.github.rawvibes.Native.Sink`). What `swift/RawVibes/Core/Engine.swift`'s callbacks are to the Swift interface.
-//! `start`, `pump` and `shutdown` run on the main thread, and so do the callbacks but `wake`.
+//! (`com.niconex.rawvibes.Native.Sink`). What `swift/RawVibes/Core/Engine.swift`'s callbacks are to the Swift interface.
+//! `start` and `pump` run on the main thread, and so do the callbacks but `wake`.
 
 use std::ffi::{CString, c_char, c_void};
 use std::sync::OnceLock;
 
-use jni::objects::{GlobalRef, JClass, JObject, JString, JValue};
+use jni::errors::{Error, LogErrorAndDefault};
+use jni::objects::{Global, JClass, JObject, JString};
+use jni::signature::MethodSignature;
+use jni::strings::JNIStr;
 use jni::sys::{JNI_FALSE, JNI_TRUE, jboolean, jstring};
-use jni::{JNIEnv, JavaVM};
+use jni::{Env, EnvUnowned, JValue, JavaVM, jni_sig, jni_str};
 use rawvibes_ffi::{RvCallbacks, c, text};
 
 static VM: OnceLock<JavaVM> = OnceLock::new();
-static SINK: OnceLock<GlobalRef> = OnceLock::new();
+static SINK: OnceLock<Global<JObject<'static>>> = OnceLock::new();
 
 /// `f` with the calling thread's JNI environment (a thread of Rust's own is attached once, for good) and the sink, in a
-/// local frame: callbacks come many at a time inside one `pump`. A Kotlin exception is logged and cleared, not carried
-/// back into Rust.
-fn call(f: impl FnOnce(&mut JNIEnv, &JObject) -> jni::errors::Result<()>) {
+/// local frame of its own: callbacks come many at a time inside one `pump`. A Kotlin exception comes back as an error,
+/// dropped: never carried into Rust.
+fn call(f: impl FnOnce(&mut Env, &JObject) -> Result<(), Error>) {
     let (Some(vm), Some(sink)) = (VM.get(), SINK.get()) else { return };
-    let Ok(mut env) = vm.attach_current_thread_as_daemon() else { return };
-    let run = env.with_local_frame(8, |env| f(env, sink.as_obj()));
-    if run.is_err() && env.exception_check().unwrap_or(false) {
-        let _ = env.exception_describe();
-        let _ = env.exception_clear();
-    }
+    let _ = vm.attach_current_thread(|env| f(env, sink.as_obj()));
 }
 
 /// A callback's strings as Java strings, then the sink's method `name` with them and `rest` after.
-fn strings(name: &str, sig: &str, texts: &[*const c_char], rest: &[JValue]) {
+fn strings(name: &JNIStr, sig: &MethodSignature, texts: &[*const c_char], rest: &[JValue]) {
     call(|env, sink| {
         let mut args = Vec::with_capacity(texts.len() + rest.len());
         for &t in texts {
@@ -40,11 +38,11 @@ fn strings(name: &str, sig: &str, texts: &[*const c_char], rest: &[JValue]) {
 }
 
 extern "C" fn wake(_: *mut c_void) {
-    call(|env, sink| env.call_method(sink, "wake", "()V", &[]).map(drop));
+    call(|env, sink| env.call_method(sink, jni_str!("wake"), jni_sig!("()V"), &[]).map(drop));
 }
 
 extern "C" fn publish(_: *mut c_void, kind: *const c_char, json: *const c_char) {
-    strings("publish", "(Ljava/lang/String;Ljava/lang/String;)V", &[kind, json], &[]);
+    strings(jni_str!("publish"), &jni_sig!("(Ljava/lang/String;Ljava/lang/String;)V"), &[kind, json], &[]);
 }
 
 extern "C" fn image(_: *mut c_void, key: *const c_char, pixels: *const u8, len: usize, w: u32, h: u32, half: bool) {
@@ -57,26 +55,32 @@ extern "C" fn image(_: *mut c_void, key: *const c_char, pixels: *const u8, len: 
             JValue::Object(&buf),
             JValue::Int(w as i32),
             JValue::Int(h as i32),
-            JValue::Bool(half.into()),
+            JValue::Bool(half),
         ];
-        env.call_method(sink, "image", "(Ljava/lang/String;Ljava/nio/ByteBuffer;IIZ)V", &args).map(drop)
+        env.call_method(sink, jni_str!("image"), jni_sig!("(Ljava/lang/String;Ljava/nio/ByteBuffer;IIZ)V"), &args)
+            .map(drop)
     });
 }
 
 extern "C" fn drop_image(_: *mut c_void, key: *const c_char) {
-    strings("dropImage", "(Ljava/lang/String;)V", &[key], &[]);
+    strings(jni_str!("dropImage"), &jni_sig!("(Ljava/lang/String;)V"), &[key], &[]);
 }
 
 extern "C" fn shrink_image(_: *mut c_void, key: *const c_char) {
-    strings("shrinkImage", "(Ljava/lang/String;)V", &[key], &[]);
+    strings(jni_str!("shrinkImage"), &jni_sig!("(Ljava/lang/String;)V"), &[key], &[]);
 }
 
 extern "C" fn toast(_: *mut c_void, text: *const c_char, action: *const c_char, id: i32) {
-    strings("toast", "(Ljava/lang/String;Ljava/lang/String;I)V", &[text, action], &[JValue::Int(id)]);
+    strings(
+        jni_str!("toast"),
+        &jni_sig!("(Ljava/lang/String;Ljava/lang/String;I)V"),
+        &[text, action],
+        &[JValue::Int(id)],
+    );
 }
 
 extern "C" fn dialog(_: *mut c_void, kind: *const c_char, options: *const c_char) {
-    strings("dialog", "(Ljava/lang/String;Ljava/lang/String;)V", &[kind, options], &[]);
+    strings(jni_str!("dialog"), &jni_sig!("(Ljava/lang/String;Ljava/lang/String;)V"), &[kind, options], &[]);
 }
 
 #[cfg(target_os = "android")]
@@ -107,8 +111,8 @@ fn stderr_to_logcat() {
     }
 }
 
-fn cstring(env: &mut JNIEnv, s: &JString) -> CString {
-    c(&env.get_string(s).map(String::from).unwrap_or_default())
+fn cstring(s: &JString) -> CString {
+    c(&s.to_string())
 }
 
 fn jbool(b: bool) -> jboolean {
@@ -117,51 +121,63 @@ fn jbool(b: bool) -> jboolean {
 
 /// Starts the editor, its callbacks on `sink`, its data in `share`. Once; `false` if already started.
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_io_github_rawvibes_Native_start(
-    mut env: JNIEnv,
-    _: JClass,
-    sink: JObject,
-    share: JString,
+pub extern "system" fn Java_com_niconex_rawvibes_Native_start<'local>(
+    mut env: EnvUnowned<'local>,
+    _: JClass<'local>,
+    sink: JObject<'local>,
+    share: JString<'local>,
 ) -> jboolean {
-    let (Ok(vm), Ok(sink)) = (env.get_java_vm(), env.new_global_ref(sink)) else { return JNI_FALSE };
-    if VM.set(vm).is_err() || SINK.set(sink).is_err() {
-        return JNI_FALSE;
-    }
-    #[cfg(target_os = "android")]
-    stderr_to_logcat();
-    let share = cstring(&mut env, &share);
-    let callbacks =
-        RvCallbacks { ctx: std::ptr::null_mut(), wake, publish, image, drop_image, shrink_image, toast, dialog };
-    // SAFETY: `share` is a NUL-terminated string.
-    jbool(unsafe { rawvibes_ffi::rv_start(callbacks, share.as_ptr()) })
+    env.with_env(|env| -> Result<_, Error> {
+        if VM.set(env.get_java_vm()?).is_err() || SINK.set(env.new_global_ref(sink)?).is_err() {
+            return Ok(JNI_FALSE);
+        }
+        #[cfg(target_os = "android")]
+        stderr_to_logcat();
+        let share = cstring(&share);
+        let callbacks =
+            RvCallbacks { ctx: std::ptr::null_mut(), wake, publish, image, drop_image, shrink_image, toast, dialog };
+        // SAFETY: `share` is a NUL-terminated string.
+        Ok(jbool(unsafe { rawvibes_ffi::rv_start(callbacks, share.as_ptr()) }))
+    })
+    .resolve::<LogErrorAndDefault>()
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_io_github_rawvibes_Native_pump(_: JNIEnv, _: JClass) {
+pub extern "system" fn Java_com_niconex_rawvibes_Native_pump<'local>(_: EnvUnowned<'local>, _: JClass<'local>) {
     rawvibes_ffi::rv_pump();
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_io_github_rawvibes_Native_cmd(
-    mut env: JNIEnv,
-    _: JClass,
-    name: JString,
-    args: JString,
+pub extern "system" fn Java_com_niconex_rawvibes_Native_cmd<'local>(
+    mut env: EnvUnowned<'local>,
+    _: JClass<'local>,
+    name: JString<'local>,
+    args: JString<'local>,
 ) -> jboolean {
-    let (name, args) = (cstring(&mut env, &name), cstring(&mut env, &args));
-    // SAFETY: both are NUL-terminated strings.
-    jbool(unsafe { rawvibes_ffi::rv_cmd(name.as_ptr(), args.as_ptr()) })
+    env.with_env(|_| -> Result<_, Error> {
+        let (name, args) = (cstring(&name), cstring(&args));
+        // SAFETY: both are NUL-terminated strings.
+        Ok(jbool(unsafe { rawvibes_ffi::rv_cmd(name.as_ptr(), args.as_ptr()) }))
+    })
+    .resolve::<LogErrorAndDefault>()
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_io_github_rawvibes_Native_tr(mut env: JNIEnv, _: JClass, text_: JString) -> jstring {
-    let t = cstring(&mut env, &text_);
-    // SAFETY: a NUL-terminated string in; what comes out is freed once, by `rv_free`.
-    let out = unsafe {
-        let p = rawvibes_ffi::rv_tr(t.as_ptr());
-        let s = text(p);
-        rawvibes_ffi::rv_free(p);
-        s
-    };
-    env.new_string(out).map(JString::into_raw).unwrap_or(std::ptr::null_mut())
+pub extern "system" fn Java_com_niconex_rawvibes_Native_tr<'local>(
+    mut env: EnvUnowned<'local>,
+    _: JClass<'local>,
+    text_: JString<'local>,
+) -> jstring {
+    env.with_env(|env| -> Result<_, Error> {
+        let t = cstring(&text_);
+        // SAFETY: a NUL-terminated string in; what comes out is freed once, by `rv_free`.
+        let out = unsafe {
+            let p = rawvibes_ffi::rv_tr(t.as_ptr());
+            let s = text(p);
+            rawvibes_ffi::rv_free(p);
+            s
+        };
+        Ok(env.new_string(out)?.into_raw())
+    })
+    .resolve::<LogErrorAndDefault>()
 }

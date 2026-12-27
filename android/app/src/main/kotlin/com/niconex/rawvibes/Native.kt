@@ -1,4 +1,4 @@
-package io.github.rawvibes
+package com.niconex.rawvibes
 
 import java.nio.ByteBuffer
 

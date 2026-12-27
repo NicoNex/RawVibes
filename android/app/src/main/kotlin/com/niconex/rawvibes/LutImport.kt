@@ -1,4 +1,4 @@
-package io.github.rawvibes
+package com.niconex.rawvibes
 
 import android.content.Context
 import android.net.Uri

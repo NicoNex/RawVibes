@@ -1,4 +1,4 @@
-package io.github.rawvibes
+package com.niconex.rawvibes
 
 import android.content.ContentUris
 import android.content.Context
@@ -26,10 +26,10 @@ import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.SheetValue
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -111,8 +111,12 @@ object Paths {
 fun Dialogs() {
     val context = LocalContext.current
     val req = Engine.dialog
-    val cancel = { req?.let { Engine.answer(it.id, cancelled = true) } }
-    val answer = { paths: List<String> -> req?.let { if (paths.isEmpty()) Engine.answer(it.id, cancelled = true) else Engine.answer(it.id, paths) } }
+    fun cancel() {
+        req?.let { Engine.answer(it.id, cancelled = true) }
+    }
+    fun answer(paths: List<String>) {
+        req?.let { if (paths.isEmpty()) Engine.answer(it.id, cancelled = true) else Engine.answer(it.id, paths) }
+    }
     val folder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         val path = uri?.let(Paths::tree)
         if (uri != null && path == null) Engine.toasts += Toast(tr("Choose a folder on the phone's storage or its SD card."), "", 0)
@@ -166,7 +170,7 @@ fun ExportSheet() {
     val busy = e["busy"].bool
     val quality = e["quality"].int ?: 90
     fun settings(format: String, q: Int) = Engine.cmd("exportSettings", "format" to format, "quality" to q, "all" to false)
-    ModalBottomSheet({ if (!busy) Engine.cmd("exportClosed") }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    ModalBottomSheet({ if (!busy) Engine.cmd("exportClosed") }, sheetState = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded))) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 24.dp).padding(bottom = 16.dp)) {
             Text(tr("Export Photo"), style = MaterialTheme.typography.headlineSmall)
             Spacer(Modifier.height(16.dp))
@@ -176,11 +180,9 @@ fun ExportSheet() {
             names.getOrNull(fi)?.substringAfter(" · ", "")?.takeIf { it.isNotEmpty() }?.let { Hint(it) }
             if (fmt["lossy"].bool) {
                 Spacer(Modifier.height(12.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(tr("Quality"), style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
-                    Text("$quality", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
-                }
-                Slider(quality.toFloat(), { v -> v.toInt().let { if (it != quality) settings(e["format"].key, it) } }, valueRange = 1f..100f, enabled = !busy)
+                ParamSlider(Param(tr("Quality"), 1.0, 100.0, neutral = { 90.0 }, value = { Engine.s("export")["quality"].double }) {
+                    settings(Engine.s("export")["format"].key, it.toInt())
+                }, enabled = !busy)
             }
             Spacer(Modifier.height(8.dp))
             Fact(tr("Size"), e["size"].string ?: "")
@@ -233,6 +235,10 @@ object Prefs {
     var scope by mutableIntStateOf(0)
         private set
 
+    /** Where the scope was dragged to, in pixels from its corner (top right). */
+    var scopeAt by mutableStateOf(androidx.compose.ui.geometry.Offset.Zero)
+        private set
+
     private fun store(context: Context) = context.getSharedPreferences("rawvibes", Context.MODE_PRIVATE)
 
     fun load(context: Context) {
@@ -240,6 +246,7 @@ object Prefs {
         full = s.getBoolean("full", false)
         scopes = s.getBoolean("scopes", false)
         scope = s.getInt("scope", 0)
+        scopeAt = androidx.compose.ui.geometry.Offset(s.getFloat("scopeX", 0f), s.getFloat("scopeY", 0f))
     }
 
     fun setFull(context: Context, on: Boolean) {
@@ -250,6 +257,11 @@ object Prefs {
     fun setScopes(context: Context, on: Boolean) {
         scopes = on
         store(context).edit().putBoolean("scopes", on).apply()
+    }
+
+    fun setScopeAt(context: Context, at: androidx.compose.ui.geometry.Offset) {
+        scopeAt = at
+        store(context).edit().putFloat("scopeX", at.x).putFloat("scopeY", at.y).apply()
     }
 
     fun setScope(context: Context, i: Int) {

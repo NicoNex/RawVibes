@@ -110,7 +110,7 @@ pot:
 	xgettext -L JavaScript --from-code=UTF-8 -k --keyword=tr -j -o po/$(BIN).pot qt/qml/*.qml $$(find swift/RawVibes -name '*.swift' | sort)
 	# The Android app's Kotlin, the same way; its tool table names sliders through p, d, d0 and hue.
 	xgettext -L JavaScript --from-code=UTF-8 -k --keyword=tr --keyword=p --keyword=d --keyword=d0 --keyword=hue -j -o po/$(BIN).pot \
-	  android/app/src/main/kotlin/io/github/rawvibes/*.kt
+	  android/app/src/main/kotlin/com/niconex/rawvibes/*.kt
 	for l in $(LINGUAS); do msgmerge -U --backup=none po/$$l.po po/$(BIN).pot; done
 
 target/release/$(BIN):
@@ -172,7 +172,7 @@ run-swift run-swift-debug:
 ABIS     ?= arm64-v8a
 ADB      ?= adb
 APK_DIR  := android/app/build/outputs/apk
-ANDROID_ID := io.github.rawvibes
+ANDROID_ID := com.niconex.rawvibes
 GRADLE   := cd android && ./gradlew --no-daemon -Prawvibes.abis=$(ABIS)
 
 android:

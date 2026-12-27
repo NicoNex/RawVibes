@@ -1,4 +1,4 @@
-package io.github.rawvibes
+package com.niconex.rawvibes
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column

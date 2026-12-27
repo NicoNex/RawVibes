@@ -1,4 +1,4 @@
-package io.github.rawvibes
+package com.niconex.rawvibes
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable

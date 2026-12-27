@@ -4,13 +4,14 @@ plugins {
 }
 
 android {
-    namespace = "io.github.rawvibes"
-    compileSdk = 37
+    namespace = "com.niconex.rawvibes"
+    compileSdk { version = release(37) { minorApiLevel = 2 } }
+    ndkVersion = "30.0.16248370"
 
     defaultConfig {
-        applicationId = "io.github.rawvibes"
+        applicationId = "com.niconex.rawvibes"
         minSdk = 28
-        targetSdk = 36
+        targetSdk = 37
         versionCode = 1
         versionName = "0.1.0"
     }
@@ -42,26 +43,26 @@ android {
 }
 
 dependencies {
-    implementation("androidx.activity:activity-compose:1.13.0")
-    implementation("androidx.core:core-ktx:1.19.1")
-    implementation("androidx.compose.material3:material3:1.5.0-beta01")
+    implementation("androidx.activity:activity-compose:1.13.1")
+    implementation("androidx.core:core-ktx:1.20.0")
+    implementation("androidx.compose.material3:material3:1.5.0")
     implementation("androidx.compose.material:material-icons-extended:1.7.8")
-    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.11.0")
-    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.11.0")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.11.1")
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0")
 }
 
 // The Rust editor (android/rust) for each ABI into jniLibs, and the data it reads (models, lens database, translations)
 // into the assets: `make share-android`. Debug builds use cargo's quick `fast` profile.
 val repo = rootDir.parentFile
-val ndk = androidComponents.sdkComponents.sdkDirectory.get().asFile.resolve("ndk").listFiles()?.filter { it.isDirectory }?.maxByOrNull { it.name }
+val ndk = androidComponents.sdkComponents.ndkDirectory.get().asFile
 fun rustLibs(variant: String) = layout.buildDirectory.dir("rust/$variant").get().asFile
-fun rust(variant: String) = tasks.registering(Exec::class) {
+fun rust(variant: String) = tasks.register<Exec>("rust${variant.replaceFirstChar(Char::uppercase)}") {
     val abis = providers.gradleProperty("rawvibes.abis").get().split(',')
     val out = rustLibs(variant)
     workingDir = repo
     // Only the ABIs asked for this time: one left from another build would ship too.
     doFirst { delete(out) }
-    environment("ANDROID_NDK_HOME", ndk?.path ?: "")
+    environment("ANDROID_NDK_HOME", ndk.path)
     environment("CMAKE_GENERATOR", "Ninja")
     environment("CMAKE_TOOLCHAIN_FILE", "$rootDir/cmake/ndk.cmake")
     commandLine(
@@ -70,11 +71,11 @@ fun rust(variant: String) = tasks.registering(Exec::class) {
             listOf("build", "-p", "rawvibes-android", "--profile", if (variant == "release") "release" else "fast"),
     )
 }
-val rustDebug by rust("debug")
-val rustRelease by rust("release")
+val rustDebug = rust("debug")
+val rustRelease = rust("release")
 android.sourceSets.getByName("debug").jniLibs.directories.add(rustLibs("debug").path)
 android.sourceSets.getByName("release").jniLibs.directories.add(rustLibs("release").path)
-val shareData by tasks.registering(Exec::class) {
+val shareData = tasks.register<Exec>("shareData") {
     workingDir = repo
     commandLine("make", "--no-print-directory", "share-into", "RES=$projectDir/src/main/assets", "COREML=")
 }

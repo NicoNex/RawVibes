@@ -1,4 +1,4 @@
-package io.github.rawvibes
+package com.niconex.rawvibes
 
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.BlurOn
@@ -23,7 +23,7 @@ import androidx.compose.material.icons.outlined.WbSunny
 import androidx.compose.material.icons.outlined.Exposure
 import androidx.compose.material.icons.outlined.Details
 import androidx.compose.material.icons.outlined.DonutLarge
-import androidx.compose.material.icons.outlined.ShowChart
+import androidx.compose.material.icons.automirrored.outlined.ShowChart
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Waves
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -140,7 +140,7 @@ fun tools(): List<Tool> {
         Tool("tone", tr("Tone"), Icons.Outlined.Brightness6, Phase.Grade, "g:Tone") {
             listOf(p("Exposure", "exposure", -3.0, 3.0, 2, " EV"), p("Contrast", "contrast"), p("Highlights", "highlights"), p("Shadows", "shadows"), p("Whites", "whites"), p("Blacks", "blacks"))
         },
-        Tool("curves", tr("Curves"), Icons.Outlined.ShowChart, Phase.Grade, "g:Curves") { emptyList() },
+        Tool("curves", tr("Curves"), Icons.AutoMirrored.Outlined.ShowChart, Phase.Grade, "g:Curves") { emptyList() },
         Tool("wheels", tr("Primary colour wheels"), Icons.Outlined.DonutLarge, Phase.Grade, "g:Wheels") {
             // Each wheel's brightness; the chips pick the wheel shown.
             listOf("Shadows", "Midtones", "Highlights", "Global").mapIndexed { i, name ->

@@ -1,4 +1,4 @@
-package io.github.rawvibes
+package com.niconex.rawvibes
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image

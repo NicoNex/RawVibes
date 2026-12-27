@@ -1,4 +1,4 @@
-package io.github.rawvibes
+package com.niconex.rawvibes
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -253,7 +253,7 @@ fun PhotoCanvas(scale: Float, adjuster: Adjuster?, modifier: Modifier = Modifier
     }
         Hud(hud, Modifier.align(Alignment.TopCenter).padding(top = 20.dp))
         if (canvas == "image" && !inLab()) {
-            ScopeOverlay(Modifier.align(Alignment.TopEnd).padding(16.dp))
+            ScopeOverlay(Modifier.align(Alignment.TopEnd).padding(16.dp), size)
             ClippingLegend(Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp))
         }
     }

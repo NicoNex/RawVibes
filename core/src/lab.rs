@@ -133,11 +133,12 @@ pub fn compose(stack: &Stack, size: usize, bake: &dyn Fn(&Grade) -> Arc<Lut3d>) 
                 // the remainder is the neutral image, so a single layer fades.
                 let neutral = convert(input, Profile::Standard, c);
                 let mut v = if total > 0.0 {
-                    let lab = steps.iter().filter(|s| s.lut.is_some()).fold([0.0; 3], |acc, s| {
+                    // One sum, clipped to the gamut once: the looks' own average may lie outside it.
+                    let rest = to_oklab(neutral).map(|v| v * (1.0 - total).max(0.0));
+                    from_oklab(steps.iter().filter(|s| s.lut.is_some()).fold(rest, |acc, s| {
                         let l = to_oklab(convert(s.output, Profile::Standard, s.apply(input, c)));
-                        std::array::from_fn(|k| acc[k] + l[k] * s.weight / total)
-                    });
-                    mix_oklab(neutral, from_oklab(lab), total.min(1.0))
+                        std::array::from_fn(|k| acc[k] + l[k] * s.weight / total.max(1.0))
+                    }))
                 } else {
                     neutral
                 };
@@ -330,6 +331,100 @@ mod tests {
         let c = to_vlog.data[5];
         let want = convert(Profile::Standard, Profile::VLog, warm().data[5]);
         assert!((0..3).all(|k| (c[k] - want[k]).abs() < 1e-4), "{c:?} vs {want:?}");
+    }
+
+    /// The same colour maths as the module's, in f64 and written apart from it.
+    #[allow(clippy::excessive_precision)]
+    mod exact {
+        pub fn to_oklab(c: [f64; 3]) -> [f64; 3] {
+            let [r, g, b] = c.map(|v| if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) });
+            let l = (0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b).cbrt();
+            let m = (0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b).cbrt();
+            let s = (0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b).cbrt();
+            [
+                0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s,
+                1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
+                0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s,
+            ]
+        }
+
+        pub fn from_oklab([l, a, b]: [f64; 3]) -> [f64; 3] {
+            let x = (l + 0.3963377774 * a + 0.2158037573 * b).powi(3);
+            let y = (l - 0.1055613458 * a - 0.0638541728 * b).powi(3);
+            let z = (l - 0.0894841775 * a - 1.2914855480 * b).powi(3);
+            [
+                4.0767416621 * x - 3.3077115913 * y + 0.2309699292 * z,
+                -1.2684380046 * x + 2.6097574011 * y - 0.3413193965 * z,
+                -0.0041960863 * x - 0.7034186147 * y + 1.7076147010 * z,
+            ]
+            .map(|v| v.clamp(0.0, 1.0))
+            .map(|v| if v <= 0.0031308 { v * 12.92 } else { 1.055 * v.powf(1.0 / 2.4) - 0.055 })
+        }
+
+        /// The average of `parts` in OKLab, whose weights sum to 1.
+        pub fn average(parts: &[([f64; 3], f64)]) -> [f64; 3] {
+            let labs: Vec<_> = parts.iter().map(|&(c, w)| to_oklab(c).map(|v| v * w)).collect();
+            from_oklab(std::array::from_fn(|k| labs.iter().map(|l| l[k]).sum()))
+        }
+    }
+
+    #[test]
+    fn many_luts_chain_and_mix_as_the_formulas_say() {
+        // Affine LUTs, which tetrahedral interpolation samples exactly: every step has a closed form. They swap
+        // channels, so saturated colours meet and the averages leave the gamut.
+        type Look = fn([f64; 3]) -> [f64; 3];
+        let looks: [Look; 4] = [
+            |c| [c[1], c[2], c[0]],
+            |c| [0.1 + 0.8 * c[0], c[1], 1.0 - c[2]],
+            |c| [c[2], 0.05 + 0.6 * c[0] + 0.3 * c[1], c[1]],
+            |c| [1.0 - c[0], 0.9 * c[2], 0.5 * c[0] + 0.5 * c[1]],
+        ];
+        // The third is made for a log signal: what it gets is converted first.
+        let inputs = [Profile::Standard, Profile::Standard, Profile::FLog, Profile::Standard];
+        let layers = |weights: [f32; 4]| -> Vec<Layer> {
+            (0..4)
+                .map(|i| {
+                    let mut l = Lut3d::identity(5 + 4 * i, Format::Cube);
+                    l.data.iter_mut().for_each(|c| *c = looks[i](c.map(f64::from)).map(|v| v as f32));
+                    Layer { source: Source::Lut(Arc::new(l)), intensity: weights[i], input: inputs[i] }
+                })
+                .collect()
+        };
+        let conv = |from, to, c: [f64; 3]| convert(from, to, c.map(|v| v as f32)).map(f64::from);
+        let check = |input, blend, weights: [f32; 4], want: &dyn Fn([f64; 3]) -> [f64; 3]| {
+            let got = comp(input, &layers(weights), blend, 9);
+            let lattice = Lut3d::identity(9, Format::Cube);
+            for (c, got) in lattice.data.iter().zip(&got.data) {
+                let want = want(c.map(f64::from));
+                assert!(
+                    (0..3).all(|k| (f64::from(got[k]) - want[k]).abs() < 2e-4),
+                    "{blend:?} {weights:?} from {input:?}, {c:?}: {got:?} vs {want:?}"
+                );
+            }
+        };
+        for input in [Profile::Standard, Profile::VLog] {
+            for weights in [[1.0; 4], [0.35, 1.0, 0.7, 0.15], [0.1, 0.25, 0.05, 0.2], [0.9, 0.0, 0.4, 0.6], [0.0; 4]] {
+                let w = weights.map(f64::from);
+                // Each step takes the last one's output, and fades against it.
+                check(input, Blend::Chain, weights, &|c| {
+                    let (mut v, mut at) = (c, input);
+                    for i in 0..4 {
+                        let y = looks[i](conv(at, inputs[i], v));
+                        let before = conv(at, Profile::Standard, v);
+                        v = if w[i] == 1.0 { y } else { exact::average(&[(before, 1.0 - w[i]), (y, w[i])]) };
+                        at = Profile::Standard;
+                    }
+                    v
+                });
+                // Every look takes the input; what the weights leave under 100% is the neutral image.
+                check(input, Blend::Mix, weights, &|c| {
+                    let total: f64 = w.iter().sum();
+                    let mut parts = vec![(conv(input, Profile::Standard, c), (1.0 - total).max(0.0))];
+                    parts.extend((0..4).map(|i| (looks[i](conv(input, inputs[i], c)), w[i] / total.max(1.0))));
+                    exact::average(&parts)
+                });
+            }
+        }
     }
 
     #[test]

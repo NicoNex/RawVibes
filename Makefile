@@ -50,7 +50,7 @@ DML_SHA    := 4e7cb7ddce8cf837a7a75dc029209b520ca0101470fcdf275c1f49736a3615b9
 # macOS: shasum (its sha256sum -c reads no stdin); Linux: sha256sum.
 SHA256     := $(shell command -v shasum >/dev/null && echo shasum -a 256 || echo sha256sum)
 
-.PHONY: all build run release run-release qt run-qt qt-debug run-qt-debug test check fmt clean install install-data install-gtk install-qt uninstall arch arch-qt dmg dmg-qt dmg-swift setup-qt pot locale models lensfun share-into swift run-swift swift-debug run-swift-debug swift-icon
+.PHONY: all build run release run-release qt run-qt qt-debug run-qt-debug test check fmt clean install install-data install-gtk install-qt uninstall arch arch-qt dmg dmg-qt dmg-swift setup-qt pot locale models lensfun share-into share-android android swift run-swift swift-debug run-swift-debug swift-icon
 
 all: release
 
@@ -164,6 +164,16 @@ run-swift run-swift-debug:
 
 # The Swift app's bundle data (swift/scripts/rust.sh): `make share-into RES=<Resources> FRAMEWORKS=<Frameworks>`, MAC=1 for the
 # Mac, whose ONNX Runtime goes beside it in Frameworks, if downloaded.
+# The Android app (android/): a release APK for phones and tablets (arm64-v8a) in target/. Needs the Android SDK and NDK,
+# cargo-ndk and the aarch64-linux-android Rust target.
+android:
+	cd android && ./gradlew --no-daemon assembleRelease -Prawvibes.abis=arm64-v8a
+	install -Dm644 android/app/build/outputs/apk/release/app-release.apk target/$(BIN)-$(VERSION)-android-arm64.apk
+
+# The Android app's assets (android/app/build.gradle.kts): `make share-android RES=<assets>`. No Core ML models.
+share-android: locale lensfun
+	$(call share_data,$(RES),)
+
 share-into: locale lensfun
 	$(call share_data,$(RES),$(COREML))
 	$(if $(MAC),$(if $(wildcard $(ORT)/$(ORT_MAC)),$(call ort_mac,$(FRAMEWORKS),$(RES)/share/licenses/onnxruntime)))

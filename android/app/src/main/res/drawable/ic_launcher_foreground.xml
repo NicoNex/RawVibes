@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The aperture of data/io.github.rawvibes.RawVibes.svg, scaled into the adaptive icon's safe zone. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <group android:translateX="-10" android:translateY="-10" android:pivotX="64" android:pivotY="64" android:scaleX="0.78" android:scaleY="0.78">
+        <path android:pathData="M72.5 78.7L58.2 103.6A40 40 0 0 1 26.8 78.7Z" android:fillColor="#ff5a4f" android:strokeColor="#17181c" android:strokeWidth="3" android:strokeLineJoin="round"/>
+        <path android:pathData="M55.5 78.7L26.8 78.7A40 40 0 0 1 32.7 39.2Z" android:fillColor="#ffae3b" android:strokeColor="#17181c" android:strokeWidth="3" android:strokeLineJoin="round"/>
+        <path android:pathData="M47.0 64.0L32.7 39.2A40 40 0 0 1 69.8 24.4Z" android:fillColor="#f4dc4e" android:strokeColor="#17181c" android:strokeWidth="3" android:strokeLineJoin="round"/>
+        <path android:pathData="M55.5 49.3L69.8 24.4A40 40 0 0 1 101.2 49.3Z" android:fillColor="#45c97a" android:strokeColor="#17181c" android:strokeWidth="3" android:strokeLineJoin="round"/>
+        <path android:pathData="M72.5 49.3L101.2 49.3A40 40 0 0 1 95.3 88.8Z" android:fillColor="#3f8cff" android:strokeColor="#17181c" android:strokeWidth="3" android:strokeLineJoin="round"/>
+        <path android:pathData="M81.0 64.0L95.3 88.8A40 40 0 0 1 58.2 103.6Z" android:fillColor="#9a63e8" android:strokeColor="#17181c" android:strokeWidth="3" android:strokeLineJoin="round"/>
+    </group>
+</vector>

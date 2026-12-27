@@ -49,3 +49,7 @@ objc2-core-video = { version = "0.3", default-features = false, features = ["std
 objc2-vision = { version = "0.3", default-features = false, features = ["std", "objc2-core-video", "VNObservation", "VNRequest", "VNRequestHandler", "VNGenerateForegroundInstanceMaskRequest"] }
 # iPadOS has no libjxl to link to: built in, statically.
 jpegxl-sys = { version = "0.14", features = ["vendored"] }
+
+# Android has no libjxl to link to either: built in, statically.
+[target.'cfg(target_os = "android")'.dependencies]
+jpegxl-sys = { version = "0.14", features = ["vendored"] }

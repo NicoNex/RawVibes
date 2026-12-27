@@ -1,0 +1,82 @@
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.plugin.compose")
+}
+
+android {
+    namespace = "io.github.rawvibes"
+    compileSdk = 37
+
+    defaultConfig {
+        applicationId = "io.github.rawvibes"
+        minSdk = 28
+        targetSdk = 36
+        versionCode = 1
+        versionName = "0.1.0"
+    }
+
+    // A release key from the environment (CI secrets: RAWVIBES_KEYSTORE is the keystore's path), else the debug key: an
+    // APK installable either way, but only one signed with the same key installs over the last.
+    val keystore = System.getenv("RAWVIBES_KEYSTORE")?.let(::file)?.takeIf { it.exists() }
+    signingConfigs {
+        if (keystore != null) create("release") {
+            storeFile = keystore
+            storePassword = System.getenv("RAWVIBES_KEYSTORE_PASSWORD")
+            keyAlias = System.getenv("RAWVIBES_KEY_ALIAS")
+            keyPassword = System.getenv("RAWVIBES_KEY_PASSWORD")
+        }
+    }
+    buildTypes {
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
+        }
+    }
+    buildFeatures { compose = true }
+    packaging { jniLibs { useLegacyPackaging = false } }
+    // The models and the lens database are read as files: stored, not compressed, they unpack faster.
+    androidResources { noCompress += listOf("bin", "json", "onnx", "mo") }
+}
+
+dependencies {
+    implementation("androidx.activity:activity-compose:1.13.0")
+    implementation("androidx.core:core-ktx:1.19.1")
+    implementation("androidx.compose.material3:material3:1.5.0-beta01")
+    implementation("androidx.compose.material:material-icons-extended:1.7.8")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.11.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.11.0")
+}
+
+// The Rust editor (android/rust) for each ABI into jniLibs, and the data it reads (models, lens database, translations)
+// into the assets: `make share-android`. Debug builds use cargo's quick `fast` profile.
+val repo = rootDir.parentFile
+val ndk = androidComponents.sdkComponents.sdkDirectory.get().asFile.resolve("ndk").listFiles()?.filter { it.isDirectory }?.maxByOrNull { it.name }
+fun rust(release: Boolean) = tasks.registering(Exec::class) {
+    val abis = providers.gradleProperty("rawvibes.abis").get().split(',')
+    workingDir = repo
+    environment("ANDROID_NDK_HOME", ndk?.path ?: "")
+    environment("CMAKE_GENERATOR", "Ninja")
+    for ((abi, triple) in mapOf("x86_64" to "x86_64_linux_android", "arm64-v8a" to "aarch64_linux_android")) {
+        environment("CMAKE_TOOLCHAIN_FILE_$triple", "$rootDir/cmake/$abi.cmake")
+    }
+    commandLine(
+        listOf("cargo", "ndk", "-P", "28", "--link-libcxx-shared", "-o", "$projectDir/src/main/jniLibs") +
+            abis.flatMap { listOf("-t", it) } +
+            listOf("build", "-p", "rawvibes-android", "--profile", if (release) "release" else "fast"),
+    )
+}
+val rustDebug by rust(false)
+val rustRelease by rust(true)
+val shareData by tasks.registering(Exec::class) {
+    workingDir = repo
+    commandLine("make", "--no-print-directory", "share-android", "RES=$projectDir/src/main/assets")
+}
+tasks.configureEach {
+    when (name) {
+        "mergeDebugJniLibFolders" -> dependsOn(rustDebug)
+        "mergeReleaseJniLibFolders" -> dependsOn(rustRelease)
+        "mergeDebugAssets", "mergeReleaseAssets" -> dependsOn(shareData)
+    }
+}

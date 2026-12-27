@@ -1,0 +1,45 @@
+package io.github.rawvibes
+
+import java.nio.ByteBuffer
+
+/** The Rust editor (`android/rust/src/lib.rs`, over `ffi/src/lib.rs`): commands in, state out as JSON. */
+object Native {
+    init {
+        System.loadLibrary("rawvibes")
+    }
+
+    /** What the editor calls back: on the main thread, inside [start] or [pump], but [wake], which comes from any thread. */
+    interface Sink {
+        fun wake()
+
+        /** `kind`: state, constants, gallery, libraryPhotos, library, roll, or written (a path, as a JSON string). */
+        fun publish(kind: String, json: String)
+
+        /** RGBA8, or RGBA16F when `half`: valid only during the call. */
+        fun image(key: String, pixels: ByteBuffer, width: Int, height: Int, half: Boolean)
+
+        fun dropImage(key: String)
+
+        fun shrinkImage(key: String)
+
+        /** A message, and the label of a button that answers with `toastAction {id}` (empty: none). */
+        fun toast(text: String, action: String, id: Int)
+
+        /** open, openMany, save, folder, confirm or presetName; its options as JSON with an `id`. */
+        fun dialog(kind: String, options: String)
+    }
+
+    /** Once, on the main thread; `share` is the installed data (models, lens database, translations). */
+    external fun start(sink: Sink, share: String): Boolean
+
+    /** Runs the messages that arrived and publishes what changed: on the main thread, after [Sink.wake]. */
+    external fun pump()
+
+    /** A command of `shell/src/app/command.rs` with its JSON arguments; any thread. */
+    external fun cmd(name: String, args: String): Boolean
+
+    external fun tr(text: String): String
+
+    /** Writes pending edits and stops the GPU worker. */
+    external fun shutdown()
+}

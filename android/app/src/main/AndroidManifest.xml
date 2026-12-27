@@ -1,0 +1,120 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Photos are edited where they are and their edits written beside them (rawvibes sidecars): paths, not documents. -->
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-feature android:name="android.hardware.vulkan.version" android:version="0x401000" android:required="true" />
+
+    <application
+        android:label="@string/app_name"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher"
+        android:theme="@style/Theme.RawVibes"
+        android:requestLegacyExternalStorage="true"
+        android:largeHeap="true"
+        android:enableOnBackInvokedCallback="true"
+        android:resizeableActivity="true">
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|density|uiMode">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- "Open with" and "Share to" for the photos RawVibes reads (core/src/photo.rs, RAW_EXTS and RASTER_EXTS). -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <action android:name="android.intent.action.EDIT" />
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:mimeType="image/*" />
+            </intent-filter>
+            <!-- RAW files most file managers send without an image type. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="file" />
+                <data android:scheme="content" />
+                <data android:host="*" />
+                <data android:mimeType="application/octet-stream" />
+                <data android:pathPattern=".*\\.rw2" />
+                <data android:pathPattern=".*\\.RW2" />
+                <data android:pathPattern=".*\\.cr2" />
+                <data android:pathPattern=".*\\.CR2" />
+                <data android:pathPattern=".*\\.cr3" />
+                <data android:pathPattern=".*\\.CR3" />
+                <data android:pathPattern=".*\\.crw" />
+                <data android:pathPattern=".*\\.CRW" />
+                <data android:pathPattern=".*\\.crm" />
+                <data android:pathPattern=".*\\.CRM" />
+                <data android:pathPattern=".*\\.nef" />
+                <data android:pathPattern=".*\\.NEF" />
+                <data android:pathPattern=".*\\.nrw" />
+                <data android:pathPattern=".*\\.NRW" />
+                <data android:pathPattern=".*\\.arw" />
+                <data android:pathPattern=".*\\.ARW" />
+                <data android:pathPattern=".*\\.srf" />
+                <data android:pathPattern=".*\\.SRF" />
+                <data android:pathPattern=".*\\.sr2" />
+                <data android:pathPattern=".*\\.SR2" />
+                <data android:pathPattern=".*\\.raf" />
+                <data android:pathPattern=".*\\.RAF" />
+                <data android:pathPattern=".*\\.orf" />
+                <data android:pathPattern=".*\\.ORF" />
+                <data android:pathPattern=".*\\.ori" />
+                <data android:pathPattern=".*\\.ORI" />
+                <data android:pathPattern=".*\\.dng" />
+                <data android:pathPattern=".*\\.DNG" />
+                <data android:pathPattern=".*\\.pef" />
+                <data android:pathPattern=".*\\.PEF" />
+                <data android:pathPattern=".*\\.srw" />
+                <data android:pathPattern=".*\\.SRW" />
+                <data android:pathPattern=".*\\.iiq" />
+                <data android:pathPattern=".*\\.IIQ" />
+                <data android:pathPattern=".*\\.3fr" />
+                <data android:pathPattern=".*\\.3FR" />
+                <data android:pathPattern=".*\\.fff" />
+                <data android:pathPattern=".*\\.FFF" />
+                <data android:pathPattern=".*\\.erf" />
+                <data android:pathPattern=".*\\.ERF" />
+                <data android:pathPattern=".*\\.kdc" />
+                <data android:pathPattern=".*\\.KDC" />
+                <data android:pathPattern=".*\\.dcr" />
+                <data android:pathPattern=".*\\.DCR" />
+                <data android:pathPattern=".*\\.dcs" />
+                <data android:pathPattern=".*\\.DCS" />
+                <data android:pathPattern=".*\\.mrw" />
+                <data android:pathPattern=".*\\.MRW" />
+                <data android:pathPattern=".*\\.mef" />
+                <data android:pathPattern=".*\\.MEF" />
+                <data android:pathPattern=".*\\.mos" />
+                <data android:pathPattern=".*\\.MOS" />
+                <data android:pathPattern=".*\\.rwl" />
+                <data android:pathPattern=".*\\.RWL" />
+                <data android:pathPattern=".*\\.raw" />
+                <data android:pathPattern=".*\\.RAW" />
+                <data android:pathPattern=".*\\.x3f" />
+                <data android:pathPattern=".*\\.X3F" />
+                <data android:pathPattern=".*\\.ari" />
+                <data android:pathPattern=".*\\.ARI" />
+                <data android:pathPattern=".*\\.qtk" />
+                <data android:pathPattern=".*\\.QTK" />
+            </intent-filter>
+        </activity>
+
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.files"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/files" />
+        </provider>
+    </application>
+</manifest>

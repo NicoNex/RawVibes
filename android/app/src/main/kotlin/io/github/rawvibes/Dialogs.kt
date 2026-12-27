@@ -1,0 +1,242 @@
+package io.github.rawvibes
+
+import android.content.ContentUris
+import android.content.Context
+import android.net.Uri
+import android.os.Environment
+import android.provider.DocumentsContract
+import android.provider.MediaStore
+import android.provider.OpenableColumns
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.LinearWavyProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import java.io.File
+
+/** Android's documents as the paths the editor works with: it reads and writes beside the photos (all-files access). */
+object Paths {
+    /** A storage document id ("primary:DCIM/x.RW2", "1234-ABCD:…", "raw:/storage/…") as a path. */
+    private fun volume(id: String): String {
+        if (id.startsWith("raw:")) return id.removePrefix("raw:")
+        val (v, rel) = id.split(':', limit = 2).let { it[0] to it.getOrElse(1) { "" } }
+        val root = if (v.equals("primary", true)) Environment.getExternalStorageDirectory().path else "/storage/$v"
+        return if (rel.isEmpty()) root else "$root/$rel"
+    }
+
+    fun tree(uri: Uri): String? = runCatching { volume(DocumentsContract.getTreeDocumentId(uri)) }.getOrNull()
+
+    /** The file behind `uri`, when there is one this app can read. */
+    fun of(context: Context, uri: Uri): String? = runCatching {
+        when {
+            uri.scheme == "file" -> uri.path
+            uri.authority == "com.android.externalstorage.documents" -> volume(DocumentsContract.getDocumentId(uri))
+            uri.authority == "com.android.providers.downloads.documents" ->
+                DocumentsContract.getDocumentId(uri).takeIf { it.startsWith("raw:") }?.let(::volume)
+            uri.authority == "com.android.providers.media.documents" -> {
+                val (type, id) = DocumentsContract.getDocumentId(uri).split(':', limit = 2)
+                val base = if (type == "video") MediaStore.Video.Media.EXTERNAL_CONTENT_URI else MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+                data(context, ContentUris.withAppendedId(base, id.toLong()))
+            }
+            else -> data(context, uri)
+        }
+    }.getOrNull()?.takeIf { File(it).canRead() }
+
+    @Suppress("DEPRECATION")
+    private fun data(context: Context, uri: Uri): String? =
+        context.contentResolver.query(uri, arrayOf(MediaStore.MediaColumns.DATA), null, null, null)?.use { c ->
+            if (c.moveToFirst()) c.getString(0) else null
+        }
+
+    /** A copy of `uri` in the cache, under its own name: for a photo shared from an app that keeps it to itself. */
+    fun copy(context: Context, uri: Uri): String? = runCatching {
+        val name = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+            if (c.moveToFirst()) c.getString(0) else null
+        } ?: uri.lastPathSegment ?: "photo"
+        val out = File(context.cacheDir, "opened/" + name.replace('/', '_'))
+        out.parentFile?.mkdirs()
+        context.contentResolver.openInputStream(uri)?.use { i -> out.outputStream().use { i.copyTo(it) } } ?: return null
+        out.path
+    }.getOrNull()
+
+    /** A path for an export named `name` in Pictures/RawVibes, never over an earlier one. */
+    fun free(name: String): String {
+        val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "RawVibes").apply { mkdirs() }
+        val stem = name.substringBeforeLast('.')
+        val ext = name.substringAfterLast('.', "").let { if (it.isEmpty()) "" else ".$it" }
+        return generateSequence(0) { it + 1 }.map { File(dir, if (it == 0) name else "$stem-$it$ext") }.first { !it.exists() }.path
+    }
+}
+
+/** The dialogs the editor asks for (`DialogHost.swift`): the system's pickers, and confirmations as Material dialogs. */
+@Composable
+fun Dialogs() {
+    val context = LocalContext.current
+    val req = Engine.dialog
+    val cancel = { req?.let { Engine.answer(it.id, cancelled = true) } }
+    val answer = { paths: List<String> -> req?.let { if (paths.isEmpty()) Engine.answer(it.id, cancelled = true) else Engine.answer(it.id, paths) } }
+    val folder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        answer(listOfNotNull(uri?.let(Paths::tree)))
+    }
+    val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        answer(uris.mapNotNull { Paths.of(context, it) ?: Paths.copy(context, it) })
+    }
+    LaunchedEffect(req?.id) {
+        val r = req ?: return@LaunchedEffect
+        when (r.kind) {
+            "folder" -> folder.launch(null)
+            "open", "openMany" -> open.launch(arrayOf("*/*"))
+            // Into Pictures/RawVibes: the gallery finds it there, and the snackbar offers to share it.
+            "save" -> Engine.answer(r.id, listOf(Paths.free(r.options["name"].string ?: "export")))
+        }
+    }
+    when (req?.kind) {
+        "confirm" -> AlertDialog(
+            onDismissRequest = { cancel() },
+            title = { Text(req.options["title"].string ?: "") },
+            text = { Text(req.options["body"].string ?: "") },
+            confirmButton = { TextButton({ Engine.answer(req.id) }) { Text(req.options["action"].string ?: "OK") } },
+            dismissButton = { TextButton({ cancel() }) { Text(tr("Cancel")) } },
+        )
+        "presetName" -> {
+            var name by remember(req.id) { mutableStateOf(req.options["name"].string ?: "") }
+            AlertDialog(
+                onDismissRequest = { cancel() },
+                title = { Text(tr("Save Preset")) },
+                text = { OutlinedTextField(name, { name = it }, label = { Text(tr("Preset name")) }, singleLine = true) },
+                confirmButton = {
+                    TextButton({ if (name.isBlank()) cancel() else Engine.answer(req.id, name = name.trim()) }) { Text(tr("Save")) }
+                },
+                dismissButton = { TextButton({ cancel() }) { Text(tr("Cancel")) } },
+            )
+        }
+    }
+}
+
+/** The export (`Export.swift`): the format, its quality, what comes out, then the progress. */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun ExportSheet() {
+    val e = Engine.s("export")
+    if (!e["open"].bool) return
+    val haptics = LocalHapticFeedback.current
+    val formats = Engine.constants["formats"].array
+    val fi = formats.indexOfFirst { it["tag"].string == e["format"].string }.coerceAtLeast(0)
+    val fmt = formats.getOrNull(fi)
+    val busy = e["busy"].bool
+    val quality = e["quality"].int ?: 90
+    fun settings(format: String, q: Int) = Engine.cmd("exportSettings", "format" to format, "quality" to q, "all" to false)
+    // Done: the sheet closes itself (`open` goes false); a tick to say so.
+    LaunchedEffect(busy) { if (!busy && (e["progress"].double ?: 0.0) > 0) haptics.performHapticFeedback(HapticFeedbackType.Confirm) }
+    ModalBottomSheet({ if (!busy) Engine.cmd("exportClosed") }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 24.dp).padding(bottom = 16.dp)) {
+            Text(tr("Export Photo"), style = MaterialTheme.typography.headlineSmall)
+            Spacer(Modifier.height(16.dp))
+            // "JPEG · 8-bit, for sharing": the name on the chip, what it is under the chips.
+            val names = formats.map { it["name"].string ?: "" }
+            ChoiceRow(names.map { it.substringBefore(" · ") }, fi) { if (!busy) settings(formats[it]["tag"].key, quality) }
+            names.getOrNull(fi)?.substringAfter(" · ", "")?.takeIf { it.isNotEmpty() }?.let { Hint(it) }
+            if (fmt["lossy"].bool) {
+                Spacer(Modifier.height(12.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(tr("Quality"), style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
+                    Text("$quality", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                }
+                Slider(quality.toFloat(), { v -> v.toInt().let { if (it != quality) settings(e["format"].key, it) } }, valueRange = 1f..100f, enabled = !busy)
+            }
+            Spacer(Modifier.height(8.dp))
+            Fact(tr("Size"), e["size"].string ?: "")
+            Fact(tr("File size"), e["estimate"].string ?: "…")
+            if (fmt["hdr"].bool) Fact(tr("HDR headroom"), e["headroom"].string ?: "")
+            if (busy) {
+                Spacer(Modifier.height(16.dp))
+                Text(e["step"].string ?: tr("Developing…"), style = MaterialTheme.typography.bodyMedium)
+                LinearWavyProgressIndicator(progress = { (e["progress"].double ?: 0.0).toFloat() }, modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp))
+            }
+            Spacer(Modifier.height(20.dp))
+            Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
+                if (!busy) TextButton({ Engine.cmd("exportClosed") }) { Text(tr("Cancel")) }
+                Spacer(Modifier.width(8.dp))
+                Button({ haptics.performHapticFeedback(HapticFeedbackType.Confirm); Engine.cmd("exportGo") }) { Text(if (busy) tr("Stop") else tr("Export")) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Fact(label: String, value: String) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+        Text(value, style = MaterialTheme.typography.bodyMedium)
+    }
+}
+
+/** The phone's own preview choices: how sharp the photo is drawn, and how much it drafts while a slider moves. */
+object Prefs {
+    var full by mutableStateOf(false)
+        private set
+
+    fun load(context: Context) {
+        full = context.getSharedPreferences("rawvibes", Context.MODE_PRIVATE).getBoolean("full", false)
+    }
+
+    fun setFull(context: Context, on: Boolean) {
+        full = on
+        context.getSharedPreferences("rawvibes", Context.MODE_PRIVATE).edit().putBoolean("full", on).apply()
+    }
+
+    /** Engine pixels per screen pixel: about 1.5 per dp by default, which is sharp at arm's length and far lighter. */
+    fun scale(context: Context): Float = if (full) 1f else minOf(1f, 1.5f / context.resources.displayMetrics.density)
+}
+
+@Composable
+fun PreviewSettings(close: () -> Unit) {
+    val context = LocalContext.current
+    AlertDialog(
+        onDismissRequest = close,
+        title = { Text(tr("Preview")) },
+        text = {
+            Column {
+                SwitchRow(tr("Full screen resolution"), Prefs.full) { Prefs.setFull(context, it) }
+                Hint(tr("Off, the photo is drawn lighter than the screen: faster, and the export is always full size."))
+                Spacer(Modifier.height(12.dp))
+                Text(tr("While a slider moves"), style = MaterialTheme.typography.labelLarge)
+                Spacer(Modifier.height(4.dp))
+                ChoiceRow(Engine.constants["qualities"].strings, Engine.s("quality").int ?: 0) { Engine.cmd("quality", "i" to it) }
+                SwitchRow(tr("Full quality when you let go"), Engine.s("refine").bool) { Engine.cmd("refine", "on" to it) }
+            }
+        },
+        confirmButton = { TextButton(close) { Text(tr("Done")) } },
+    )
+}

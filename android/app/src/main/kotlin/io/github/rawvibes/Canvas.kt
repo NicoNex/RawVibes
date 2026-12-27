@@ -1,0 +1,269 @@
+package io.github.rawvibes
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.systemGestureExclusion
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathFillType
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import kotlin.math.abs
+import kotlin.math.log2
+import kotlin.math.roundToInt
+
+/** The tool open on a phone: its sliders and the one a drag on the photo moves (Snapseed's gesture). */
+class Adjuster(val params: List<Param>, val index: Int, val select: (Int) -> Unit)
+
+/**
+ * The photo as graded (`PhotoCanvas.swift`): pinch to zoom, two fingers or one (zoomed) to pan, double tap for 100%, tap to
+ * pick a grey. With a tool open, one finger across the photo moves its slider and up or down picks another. The editor works
+ * in "engine pixels", the screen's times `scale`: under 1, the phone renders a lighter preview than its screen.
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun PhotoCanvas(scale: Float, adjuster: Adjuster?, modifier: Modifier = Modifier) {
+    val density = LocalDensity.current
+    val margin = with(density) { 12.dp.toPx() }
+    val canvas = Engine.s("canvas").string
+    val crop = Engine.s("crop")
+    val photo by Engine.frame("photo")
+    val base by Engine.frame("base")
+    var size by remember { mutableStateOf(IntSize.Zero) }
+    // The value a drag on the photo is moving, shown large over it while the finger is down.
+    var hud by remember { mutableStateOf<String?>(null) }
+    var level by remember { mutableStateOf<Pair<Offset, Offset>?>(null) }
+    val haptics = LocalHapticFeedback.current
+    val slop = LocalViewConfiguration.current.touchSlop
+    val adjust by rememberUpdatedState(adjuster)
+    val zoomed = Engine.s("zoomed").bool
+
+    LaunchedEffect(size, scale) {
+        if (size.width > 0 && size.height > 0) {
+            Engine.cmd("canvasSize", "w" to (size.width - 2 * margin) * scale, "h" to (size.height - 2 * margin) * scale, "past" to 0)
+        }
+    }
+
+    /** A rectangle of the editor (engine pixels, from the picture area's corner) on the screen. */
+    fun place(r: List<Double>): Rect? = if (r.size == 4) {
+        Rect(Offset(margin + r[0].toFloat() / scale, margin + r[1].toFloat() / scale), Size(r[2].toFloat() / scale, r[3].toFloat() / scale))
+    } else null
+
+    val shown = place(Engine.s("photoRect").doubles) ?: photo?.let { fit(it, size, margin) }
+    val shownState by rememberUpdatedState(shown)
+    val zoomedState by rememberUpdatedState(zoomed)
+    val cropState by rememberUpdatedState(crop)
+
+    Box(
+        modifier
+            .onSizeChanged { size = it }
+            // The crop's handles lie at the screen's edges: there a drag is the crop's, not the system's Back.
+            .then(if (crop["editing"].bool) Modifier.systemGestureExclusion() else Modifier)
+            .pointerInput(scale) {
+                var lastTap = 0L
+                var lastTapAt = Offset.Zero
+                fun px(p: Offset) = arrayOf("x" to (p.x - margin) * scale, "y" to (p.y - margin) * scale)
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val start = down.position
+                    var last = start
+                    var travelled = 0f
+                    var pinched = false
+                    // What one finger does, decided once it has moved past the slop.
+                    var mode: String? = null
+                    val box = shownState
+                    val cropping = cropState["editing"].bool
+                    val levelling = cropping && cropState["levelling"].bool
+                    if (cropping && !levelling && box != null) {
+                        Engine.cmd("cropPress", "x" to (start.x - box.left) / box.width, "y" to (start.y - box.top) / box.height,
+                            "tx" to 24.dp.toPx() / box.width, "ty" to 24.dp.toPx() / box.height)
+                        mode = "crop"
+                    }
+                    val a = adjust
+                    var from = a?.params?.getOrNull(a.index)?.current() ?: 0.0
+                    var index = a?.index ?: 0
+                    var steps = 0
+                    do {
+                        val ev = awaitPointerEvent()
+                        val pressed = ev.changes.filter { it.pressed }
+                        if (pressed.size >= 2) {
+                            if (!pinched) { hud = null; pinched = true }
+                            val z = ev.calculateZoom()
+                            val c = ev.calculateCentroid()
+                            val pan = ev.calculatePan()
+                            if (abs(z - 1) > 0.002f) Engine.cmd("zoom", "cmd" to "scroll", "dy" to -2 * log2(z), *px(c))
+                            if (pan != Offset.Zero) Engine.cmd("zoom", "cmd" to "pan", "dx" to pan.x * scale, "dy" to pan.y * scale, "button" to 1)
+                            ev.changes.forEach { it.consume() }
+                        } else if (pressed.size == 1 && !pinched) {
+                            val p = pressed[0].position
+                            val d = p - last
+                            travelled += abs(d.x) + abs(d.y)
+                            if (mode == null && travelled > slop) {
+                                val all = p - start
+                                mode = when {
+                                    levelling -> "level"
+                                    a != null && a.params.isNotEmpty() && !zoomedState -> if (abs(all.x) >= abs(all.y)) "adjust" else "select"
+                                    else -> "pan"
+                                }
+                            }
+                            when (mode) {
+                                "crop" -> if (box != null) Engine.cmd("cropDrag", "dx" to (p.x - start.x) / box.width, "dy" to (p.y - start.y) / box.height)
+                                "level" -> level = start to p
+                                "pan" -> Engine.cmd("zoom", "cmd" to "pan", "dx" to d.x * scale, "dy" to d.y * scale, "button" to 1)
+                                "adjust" -> a?.params?.getOrNull(index)?.let { prm ->
+                                    // The photo's width is the slider's whole range.
+                                    val v = prm.snap(from + (p.x - start.x) / size.width * (prm.max - prm.min))
+                                    val was = prm.current()
+                                    if (v != was) {
+                                        // A tick crossing the resting value, as on the slider; a stronger one at either end.
+                                        val rest = prm.rest()
+                                        if ((was - rest) * (v - rest) <= 0) haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                                        if (v == prm.min || v == prm.max) haptics.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
+                                        prm.send(v)
+                                    }
+                                    hud = "${prm.label}  ${prm.text(v)}"
+                                }
+                                "select" -> if (a != null) {
+                                    val step = ((p.y - start.y) / 48.dp.toPx()).roundToInt()
+                                    if (step != steps) {
+                                        steps = step
+                                        index = (a.index + step).coerceIn(0, a.params.lastIndex)
+                                        a.select(index)
+                                        from = a.params[index].current()
+                                        haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                                    }
+                                    hud = a.params.mapIndexed { i, q -> if (i == index) "▸ ${q.label}" else q.label }.joinToString("\n")
+                                }
+                            }
+                            last = p
+                            pressed[0].consume()
+                        }
+                    } while (ev.changes.any { it.pressed })
+                    hud = null
+                    level?.let { (s, e) -> Engine.cmd("cropLevel", "dx" to e.x - s.x, "dy" to e.y - s.y) }
+                    level = null
+                    if (!pinched && mode == null || mode == "crop" && travelled <= slop) {
+                        if (mode != "crop") {
+                            val now = System.currentTimeMillis()
+                            if (now - lastTap < 300 && (start - lastTapAt).getDistance() < 48.dp.toPx()) {
+                                haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
+                                Engine.cmd("zoom", "cmd" to "toggle", *px(start))
+                                lastTap = 0
+                            } else {
+                                Engine.cmd("canvasClick", *px(start))
+                                lastTap = now
+                                lastTapAt = start
+                            }
+                        }
+                    }
+                }
+            },
+    ) {
+        when (canvas) {
+            "image" -> Canvas(Modifier.fillMaxSize()) {
+                clipRect(margin, margin, this.size.width - margin, this.size.height - margin) {
+                    place(Engine.s("baseRect").doubles)?.let { r -> base?.let { draw(it, r) } }
+                    if (shown != null) photo?.let { draw(it, shown) }
+                }
+                if (crop["editing"].bool && shown != null) drawCrop(crop, shown)
+                level?.let { (s, e) -> drawLine(Color.White, s, e, 2.dp.toPx()) }
+            }
+            "loading" -> LoadingIndicator(Modifier.align(Alignment.Center))
+        }
+        AnimatedVisibility(hud != null, Modifier.align(Alignment.TopCenter).padding(top = 20.dp), enter = fadeIn(), exit = fadeOut()) {
+            Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.inverseSurface.copy(alpha = 0.88f)) {
+                Column(Modifier.padding(horizontal = 18.dp, vertical = 10.dp)) {
+                    Text(hud ?: "", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.inverseOnSurface)
+                }
+            }
+        }
+    }
+}
+
+/** Where `image` is drawn fitted in the area, before the editor says where (`photoRect`). */
+private fun fit(image: ImageBitmap, size: IntSize, margin: Float): Rect {
+    val (w, h) = size.width - 2 * margin to size.height - 2 * margin
+    val f = minOf(w / image.width, h / image.height)
+    val (iw, ih) = image.width * f to image.height * f
+    return Rect(Offset(margin + (w - iw) / 2, margin + (h - ih) / 2), Size(iw, ih))
+}
+
+private fun DrawScope.draw(image: ImageBitmap, r: Rect) {
+    drawImage(
+        image,
+        dstOffset = IntOffset(r.left.roundToInt(), r.top.roundToInt()),
+        dstSize = IntSize(r.width.roundToInt(), r.height.roundToInt()),
+        filterQuality = FilterQuality.Medium,
+    )
+}
+
+/** The crop: the photo outside it dimmed, its thirds, and handles a finger can find. */
+private fun DrawScope.drawCrop(crop: kotlinx.serialization.json.JsonElement?, shown: Rect) {
+    val r = crop["rect"]
+    val box = Rect(
+        Offset(shown.left + (r[0].double ?: 0.0).toFloat() * shown.width, shown.top + (r[1].double ?: 0.0).toFloat() * shown.height),
+        Size((r[2].double ?: 1.0).toFloat() * shown.width, (r[3].double ?: 1.0).toFloat() * shown.height),
+    )
+    val dim = Path().apply {
+        fillType = PathFillType.EvenOdd
+        addRect(shown)
+        addRect(box)
+    }
+    drawPath(dim, Color.Black.copy(alpha = 0.6f))
+    for (t in listOf(1f / 3, 2f / 3)) {
+        drawLine(Color.White.copy(alpha = 0.4f), Offset(box.left + box.width * t, box.top), Offset(box.left + box.width * t, box.bottom), 1.dp.toPx())
+        drawLine(Color.White.copy(alpha = 0.4f), Offset(box.left, box.top + box.height * t), Offset(box.right, box.top + box.height * t), 1.dp.toPx())
+    }
+    drawRect(Color.White, box.topLeft, box.size, style = Stroke(1.5.dp.toPx()))
+    // L-shaped corners, as the camera apps draw them.
+    val l = 18.dp.toPx()
+    val w = 4.dp.toPx()
+    for ((x, y) in listOf(box.left to box.top, box.right to box.top, box.left to box.bottom, box.right to box.bottom)) {
+        val sx = if (x == box.left) 1 else -1
+        val sy = if (y == box.top) 1 else -1
+        drawLine(Color.White, Offset(x, y), Offset(x + sx * l, y), w)
+        drawLine(Color.White, Offset(x, y), Offset(x, y + sy * l), w)
+    }
+}

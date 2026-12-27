@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["core", "gtk", "qt", "shell", "ffi"]
+members = ["core", "gtk", "qt", "shell", "ffi", "android/rust"]
 
 [workspace.package]
 version = "0.1.0"

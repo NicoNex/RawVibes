@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">RawVibes</string>
+    <color name="icon_background">#17181C</color>
+    <!-- Dark from the first frame, as the app is: no white flash on start. -->
+    <style name="Theme.RawVibes" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#FF0F0F11</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+</resources>

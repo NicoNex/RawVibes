@@ -32,31 +32,54 @@ object LutImport {
         return n.endsWith(".zip") || type?.contains("zip") == true || isLut(n)
     }
 
-    /** The folder LUTs go into: the editor's, else the default one, made and set. */
+    /** What an import did: the LUTs added, and why some could not be (empty: none failed). */
+    class Result(val added: List<String>, val errors: List<String>)
+
+    /** A LUT is a few MB at most: anything far larger in a zip is not one (or is a zip bomb). */
+    private const val MAX_BYTES = 64L shl 20
+
+    /**
+     * The folder LUTs go into: the one set (made if it is gone), else the default one, made and set. Only an unset folder
+     * falls back: one the user chose is never replaced.
+     */
     private fun folder(): File {
-        Engine.s("lutFolder").string?.let(::File)?.takeIf { it.isDirectory }?.let { return it }
+        Engine.s("lutFolder").string?.takeIf { it.isNotEmpty() }?.let { return File(it).apply { mkdirs() } }
         val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS), "RawVibes/LUT").apply { mkdirs() }
         Engine.cmd("lutFolder", "path" to dir.path)
         return dir
     }
 
+    /** `input` whole, unless it runs past [MAX_BYTES]. */
+    private fun read(input: InputStream): ByteArray? {
+        val out = java.io.ByteArrayOutputStream()
+        val buf = ByteArray(64 shl 10)
+        while (true) {
+            val n = input.read(buf)
+            if (n < 0) return out.toByteArray()
+            out.write(buf, 0, n)
+            if (out.size() > MAX_BYTES) return null
+        }
+    }
+
     /**
-     * `uris` unpacked into the LUT folder; the names of the LUTs added. Only a file's own name is kept from inside a zip,
-     * never its folders: nothing is written outside the LUT folder.
+     * `uris` unpacked into the LUT folder. Only a file's own name is kept from inside a zip, never its folders: nothing is
+     * written outside the LUT folder. A LUT already there, under its name or a numbered one, is not copied again.
      */
-    fun import(context: Context, uris: List<Uri>): List<String> {
+    fun import(context: Context, uris: List<Uri>): Result {
         val dir = folder()
         val added = mutableListOf<String>()
+        val errors = mutableListOf<String>()
+        if (!dir.isDirectory) return Result(added, listOf(dir.path))
         fun save(raw: String, input: InputStream) {
             val base = raw.substringAfterLast('/').substringAfterLast('\\')
             if (base.isEmpty() || base.startsWith(".") || !isLut(base)) return
-            val bytes = input.readBytes()
-            val same = File(dir, base)
-            // The same LUT shared again is not copied twice; another one with its name gets a number.
-            if (same.exists() && same.length() == bytes.size.toLong()) return
+            val bytes = read(input) ?: return run { errors += base }
             val stem = base.substringBeforeLast('.')
             val ext = base.substringAfterLast('.')
-            val out = generateSequence(1) { it + 1 }.map { if (it == 1) same else File(dir, "$stem ($it).$ext") }.first { !it.exists() }
+            val names = generateSequence(1) { it + 1 }.map { if (it == 1) File(dir, base) else File(dir, "$stem ($it).$ext") }
+            val taken = names.takeWhile { it.exists() }.toList()
+            if (taken.any { it.length() == bytes.size.toLong() && it.readBytes().contentEquals(bytes) }) return
+            val out = names.first { !it.exists() }
             out.writeBytes(bytes)
             added += out.name
         }
@@ -71,11 +94,11 @@ object LutImport {
                     } else {
                         save(n, input)
                     }
-                }
-            }
+                } ?: error("unreadable")
+            }.onFailure { errors += n.ifEmpty { uri.toString() } }
         }
         // The folder is watched; scanned again anyway, for a folder just made.
         if (added.isNotEmpty()) Engine.cmd("reload")
-        return added
+        return Result(added, errors)
     }
 }

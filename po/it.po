@@ -3636,3 +3636,9 @@ msgstr "LUT aggiunta: {}"
 
 msgid "{} LUTs added"
 msgstr "{} LUT aggiunte"
+
+msgid "Allow access to your files, then share the LUTs again."
+msgstr "Consenti l'accesso ai file, poi condividi di nuovo le LUT."
+
+msgid "Could not add: {}"
+msgstr "Impossibile aggiungere: {}"

@@ -187,15 +187,22 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             val (luts, photos) = withContext(Dispatchers.IO) { uris.partition { LutImport.accepts(this@MainActivity, it, type) } }
             if (luts.isNotEmpty()) {
-                val added = withContext(Dispatchers.IO) { LutImport.import(this@MainActivity, luts) }
-                Engine.toasts += Toast(
-                    when (added.size) {
-                        0 -> tr("No new LUTs in what was shared.")
-                        1 -> tr("LUT added: {}", added[0])
-                        else -> tr("{} LUTs added", added.size)
-                    },
-                    "", 0,
-                )
+                // Without access to the storage the LUTs could not be written: asked for first, not lost.
+                if (!storageAllowed()) {
+                    Engine.toasts += Toast(tr("Allow access to your files, then share the LUTs again."), "", 0)
+                } else {
+                    val r = withContext(Dispatchers.IO) { LutImport.import(this@MainActivity, luts) }
+                    val added = r.added
+                    Engine.toasts += Toast(
+                        when {
+                            r.errors.isNotEmpty() -> tr("Could not add: {}", r.errors.joinToString(", "))
+                            added.isEmpty() -> tr("No new LUTs in what was shared.")
+                            added.size == 1 -> tr("LUT added: {}", added[0])
+                            else -> tr("{} LUTs added", added.size)
+                        },
+                        "", 0,
+                    )
+                }
             }
             // One photo at a time on a phone: the first of those shared.
             val path = photos.firstOrNull()?.let { withContext(Dispatchers.IO) { Paths.open(this@MainActivity, it) } } ?: return@launch

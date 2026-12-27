@@ -103,7 +103,12 @@ fun PhotoCanvas(scale: Float, adjuster: Adjuster?, modifier: Modifier = Modifier
         modifier
             .onSizeChanged { size = it }
             // The crop's handles lie at the screen's edges: there a drag is the crop's, not the system's Back.
-            .then(if (cropping) Modifier.systemGestureExclusion() else Modifier)
+            .then(if (cropping) Modifier.systemGestureExclusion() else Modifier),
+    ) {
+    // The photo and its gestures under the overlays, their sibling: a tap on the scope is the scope's, not the photo's.
+    Box(
+        Modifier
+            .fillMaxSize()
             .pointerInput(scale) {
                 var lastTap = 0L
                 var lastTapAt = Offset.Zero
@@ -243,6 +248,7 @@ fun PhotoCanvas(scale: Float, adjuster: Adjuster?, modifier: Modifier = Modifier
             }
             "loading" -> LoadingIndicator(Modifier.align(Alignment.Center))
         }
+    }
         Hud(hud, Modifier.align(Alignment.TopCenter).padding(top = 20.dp))
         if (canvas == "image") {
             ScopeOverlay(Modifier.align(Alignment.TopEnd).padding(16.dp))

@@ -3585,3 +3585,54 @@ msgstr "Mentre un cursore si muove"
 
 msgid "Your photos, where they are"
 msgstr "Le tue foto, dove sono"
+
+msgid "Tap it again to add it."
+msgstr "Toccalo di nuovo per aggiungerlo."
+
+msgid "From a file"
+msgstr "Da un file"
+
+msgid "Drag towards a colour to tint that range; double tap to reset."
+msgstr "Trascina verso un colore per tingere quella zona; doppio tocco per azzerare."
+
+msgid "Remove “{}”?"
+msgstr "Rimuovere «{}»?"
+
+msgid "Adjust this mask"
+msgstr "Regola questa maschera"
+
+msgid "Editing {}"
+msgstr "Modifica di {}"
+
+msgid "Whole photo"
+msgstr "Tutta la foto"
+
+msgid "Drag on the photo from where the mask acts to where it fades out."
+msgstr "Trascina sulla foto da dove la maschera agisce a dove sfuma."
+
+msgid "Drag on the photo from the centre out."
+msgstr "Trascina sulla foto dal centro verso l'esterno."
+
+msgid "Tap the colour on the photo."
+msgstr "Tocca il colore sulla foto."
+
+msgid "Paint on the photo with one finger; two move and zoom it."
+msgstr "Dipingi sulla foto con un dito; con due la sposti e la ingrandisci."
+
+msgid "Information"
+msgstr "Informazioni"
+
+msgid "{} stars"
+msgstr "{} stelle"
+
+msgid "Or the grade as a LUT"
+msgstr "Oppure la correzione come LUT"
+
+msgid "No new LUTs in what was shared."
+msgstr "Nessuna LUT nuova in ciò che è stato condiviso."
+
+msgid "LUT added: {}"
+msgstr "LUT aggiunta: {}"
+
+msgid "{} LUTs added"
+msgstr "{} LUT aggiunte"

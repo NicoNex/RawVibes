@@ -50,6 +50,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import kotlinx.serialization.json.JsonElement
 import kotlin.math.abs
 import kotlin.math.log2
 import kotlin.math.roundToInt
@@ -64,7 +65,7 @@ class Adjuster(val params: List<Param>, val index: Int, val select: (Int) -> Uni
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun PhotoCanvas(scale: Float, adjuster: Adjuster?, modifier: Modifier = Modifier) {
+fun PhotoCanvas(scale: Float, adjuster: Adjuster?, modifier: Modifier = Modifier, masking: Boolean = false) {
     val density = LocalDensity.current
     val margin = with(density) { 12.dp.toPx() }
     val canvas = Engine.s("canvas").string
@@ -79,6 +80,9 @@ fun PhotoCanvas(scale: Float, adjuster: Adjuster?, modifier: Modifier = Modifier
     val haptics = LocalHapticFeedback.current
     val slop = LocalViewConfiguration.current.touchSlop
     val adjust by rememberUpdatedState(adjuster)
+    val drawing by rememberUpdatedState(masking)
+    // Where the finger draws a mask: the brush's ring follows it.
+    var pointer by remember { mutableStateOf<Offset?>(null) }
 
     LaunchedEffect(size, scale) {
         if (size.width > 0 && size.height > 0) {
@@ -120,6 +124,10 @@ fun PhotoCanvas(scale: Float, adjuster: Adjuster?, modifier: Modifier = Modifier
                             "tx" to 24.dp.toPx() / box.width, "ty" to 24.dp.toPx() / box.height)
                         mode = "crop"
                     }
+                    // A mask's shape is drawn, moved or painted with one finger; two still zoom and pan.
+                    if (mode == null && drawing && !Engine.s("masks")["canvas"].isNull) mode = "mask"
+                    var held = false
+                    fun maskAt(name: String, at: Offset, tol: Float) = Engine.cmd(name, *px(at), "tol" to tol * scale, "erase" to false)
                     val a = adjust
                     var from = a?.params?.getOrNull(a.index)?.current() ?: 0.0
                     var index = a?.index ?: 0
@@ -128,7 +136,14 @@ fun PhotoCanvas(scale: Float, adjuster: Adjuster?, modifier: Modifier = Modifier
                         val ev = awaitPointerEvent()
                         val pressed = ev.changes.filter { it.pressed }
                         if (pressed.size >= 2) {
-                            if (!pinched) { hud.value = null; pinched = true }
+                            if (!pinched) {
+                                hud.value = null
+                                pinched = true
+                                // A stroke already begun ends where it got to.
+                                if (held) maskAt("maskRelease", last, 4.dp.toPx())
+                                held = false
+                                pointer = null
+                            }
                             val z = ev.calculateZoom()
                             val c = ev.calculateCentroid()
                             val pan = ev.calculatePan()
@@ -148,6 +163,15 @@ fun PhotoCanvas(scale: Float, adjuster: Adjuster?, modifier: Modifier = Modifier
                                 }
                             }
                             when (mode) {
+                                "mask" -> {
+                                    pointer = p
+                                    // Not at the touch: it may be the first finger of a pinch, which would leave a dab.
+                                    if (!held && travelled > 4.dp.toPx()) {
+                                        maskAt("maskPress", start, 12.dp.toPx())
+                                        held = true
+                                    }
+                                    if (held) Engine.cmd("maskMove", *px(p), "snap" to false)
+                                }
                                 "crop" -> if (box != null) Engine.cmd("cropDrag", "dx" to (p.x - start.x) / box.width, "dy" to (p.y - start.y) / box.height)
                                 "level" -> level = start to p
                                 "pan" -> Engine.cmd("zoom", "cmd" to "pan", "dx" to d.x * scale, "dy" to d.y * scale, "button" to 1)
@@ -180,6 +204,12 @@ fun PhotoCanvas(scale: Float, adjuster: Adjuster?, modifier: Modifier = Modifier
                         }
                     } while (ev.changes.any { it.pressed })
                     hud.value = null
+                    if (mode == "mask" && !pinched) {
+                        // A tap is a press and a release: a colour picked, a point placed.
+                        if (!held) maskAt("maskPress", start, 12.dp.toPx())
+                        maskAt("maskRelease", last, 4.dp.toPx())
+                    }
+                    pointer = null
                     level?.let { (s, e) -> Engine.cmd("cropLevel", "dx" to e.x - s.x, "dy" to e.y - s.y) }
                     level = null
                     if (!pinched && mode == null) {
@@ -206,6 +236,10 @@ fun PhotoCanvas(scale: Float, adjuster: Adjuster?, modifier: Modifier = Modifier
                 val crop = Engine.s("crop")
                 if (crop["editing"].bool) shown?.let { drawCrop(crop, it) }
                 level?.let { (s, e) -> drawLine(Color.White, s, e, 2.dp.toPx()) }
+                // Kept to the picture area: a gradient's lines run on past the photo.
+                if (masking) clipRect(margin, margin, this.size.width - margin, this.size.height - margin) {
+                    drawMasks(Engine.s("masks"), pointer, 1f / scale) { q -> Offset(margin + (q[0].double ?: 0.0).toFloat() / scale, margin + (q[1].double ?: 0.0).toFloat() / scale) }
+                }
             }
             "loading" -> LoadingIndicator(Modifier.align(Alignment.Center))
         }
@@ -251,7 +285,7 @@ private fun DrawScope.draw(image: ImageBitmap, r: Rect) {
 }
 
 /** The crop: the photo outside it dimmed, its thirds, and handles a finger can find. */
-private fun DrawScope.drawCrop(crop: kotlinx.serialization.json.JsonElement?, shown: Rect) {
+private fun DrawScope.drawCrop(crop: JsonElement?, shown: Rect) {
     val r = crop["rect"]
     val box = Rect(
         Offset(shown.left + (r[0].double ?: 0.0).toFloat() * shown.width, shown.top + (r[1].double ?: 0.0).toFloat() * shown.height),
@@ -276,5 +310,36 @@ private fun DrawScope.drawCrop(crop: kotlinx.serialization.json.JsonElement?, sh
         val sy = if (y == box.top) 1 else -1
         drawLine(Color.White, Offset(x, y), Offset(x + sx * l, y), w)
         drawLine(Color.White, Offset(x, y), Offset(x, y + sy * l), w)
+    }
+}
+
+/** The selected mask's outline and grips, the other masks' pins, and the brush under the finger (`MaskOverlay`). */
+private fun DrawScope.drawMasks(f: JsonElement?, pointer: Offset?, unit: Float, at: (JsonElement?) -> Offset) {
+    val t = f["canvas"]
+    if (t.isNull) return
+    // A light line over a dark one: seen on any photo.
+    for (line in t["lines"].array) {
+        val pts = line["points"].array.map(at)
+        if (pts.size < 2) continue
+        val path = Path().apply { moveTo(pts[0].x, pts[0].y); pts.drop(1).forEach { lineTo(it.x, it.y) } }
+        drawPath(path, Color.Black.copy(alpha = 0.45f), style = Stroke(3.5.dp.toPx()))
+        val dash = if (line["dashed"].bool) androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(7f, 5f)) else null
+        drawPath(path, Color.White.copy(alpha = 0.95f), style = Stroke(1.5.dp.toPx(), pathEffect = dash))
+    }
+    for (pin in t["pins"].array) {
+        drawCircle(if (pin["on"].bool) Color(0xFFD9D9D9) else Color(0xFF737373), 7.dp.toPx(), at(pin["at"]))
+        drawCircle(Color.Black.copy(alpha = 0.6f), 7.dp.toPx(), at(pin["at"]), style = Stroke(1.5.dp.toPx()))
+    }
+    for (grip in t["grips"].array) {
+        val move = grip["move"].bool
+        val r = (if (move) 11 else 9).dp.toPx()
+        drawCircle(if (move) Color(0xFFFFB77C) else Color.White, r, at(grip["at"]))
+        drawCircle(Color.Black.copy(alpha = 0.6f), r, at(grip["at"]), style = Stroke(1.5.dp.toPx()))
+    }
+    val radius = t["brush"].double
+    if (radius != null && pointer != null) {
+        val r = radius.toFloat() * unit
+        drawCircle(Color.Black.copy(alpha = 0.5f), r, pointer, style = Stroke(3.dp.toPx()))
+        drawCircle(Color.White, r, pointer, style = Stroke(1.5.dp.toPx()))
     }
 }

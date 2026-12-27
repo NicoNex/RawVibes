@@ -300,6 +300,8 @@ pub fn command(name: &str, a: &Value) -> Option<Msg> {
         // LUTs
         "chooseFolder" => Msg::ChooseFolder,
         "reload" => Msg::Reload,
+        // A LUT folder chosen by the interface itself (Android's default one for shared LUTs).
+        "lutFolder" => Msg::Folder(path(a)?),
         "group" => Msg::Group(u(a, "i") as u32),
         "search" => Msg::Search(s(a, "text")),
         "browse" => Msg::Browse(b(a, "on")),

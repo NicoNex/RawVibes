@@ -28,7 +28,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
@@ -40,6 +42,7 @@ import androidx.compose.material.icons.automirrored.outlined.Undo
 import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.CameraAlt
 import androidx.compose.material.icons.outlined.Flare
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Compare
 import androidx.compose.material.icons.outlined.ContentCopy
@@ -108,15 +111,30 @@ fun EditorScreen(scale: Float, openSettings: () -> Unit) {
     val tool = all.firstOrNull { it.id == active }
     val haptics = LocalHapticFeedback.current
 
+    val inMasks by remember { derivedStateOf { masking() } }
+    // Out here: closing a tool brings the tray back where it was scrolled to.
+    val tray = rememberLazyListState()
+
     fun open(t: Tool?) {
-        // The crop is edited on the photo while its tool is open.
+        // The crop is edited on the photo while its tool is open; the masks while theirs is, and their adjustments after.
         if ((tool?.id == "crop") != (t?.id == "crop")) Engine.cmd("cropEdit", "on" to (t?.id == "crop"))
+        if (t?.id == "masks" && !inMasks) Engine.cmd("tab", "tab" to "masks")
         if (t != null) haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
         active = t?.id
     }
 
+    fun wholePhoto() {
+        Engine.cmd("tab", "tab" to "photo")
+        active = null
+    }
+
     BackHandler {
-        if (tool != null) open(null) else leave()
+        when {
+            tool?.id == "masks" -> wholePhoto()
+            tool != null -> open(null)
+            inMasks -> wholePhoto()
+            else -> leave()
+        }
     }
 
     BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainerLowest)) {
@@ -135,14 +153,16 @@ fun EditorScreen(scale: Float, openSettings: () -> Unit) {
             EditorBar(openSettings, showTitle = titled)
             if (wide) {
                 Row(Modifier.weight(1f)) {
-                    PhotoCanvas(scale, null, Modifier.weight(1f).fillMaxHeight())
+                    PhotoCanvas(scale, null, Modifier.weight(1f).fillMaxHeight(), masking = inMasks)
                     SidePanel(all, Modifier.width(panel).fillMaxHeight())
                 }
             } else {
                 var index by remember(active) { mutableIntStateOf(0) }
                 val params = rememberParams(tool)
-                val adjuster = tool?.let { Adjuster(params, index.coerceIn(0, maxOf(0, params.lastIndex))) { index = it } }
-                PhotoCanvas(scale, adjuster, Modifier.weight(1f).fillMaxWidth())
+                // Drawing masks takes the finger on the photo: no slider to move with it then.
+                val drawing = inMasks && (tool == null || tool.id == "masks")
+                val adjuster = tool?.takeUnless { drawing }?.let { Adjuster(params, index.coerceIn(0, maxOf(0, params.lastIndex))) { index = it } }
+                PhotoCanvas(scale, adjuster, Modifier.weight(1f).fillMaxWidth(), masking = drawing)
                 AnimatedContent(
                     tool,
                     transitionSpec = {
@@ -152,7 +172,13 @@ fun EditorScreen(scale: Float, openSettings: () -> Unit) {
                     label = "tools",
                 ) { t ->
                     if (t == null) {
-                        ToolTray(all, ::open)
+                        Column {
+                            if (inMasks) MaskBanner(back = { open(all.first { it.id == "masks" }) }, done = ::wholePhoto)
+                            ToolTray(all.filter { it.inTray(inMasks) }, tray, ::open)
+                        }
+                    } else if (t.id == "masks") {
+                        // Done leaves the masks; "Adjust this mask" goes to the grade's tools, which then act on it.
+                        ToolPanel(t, index, { index = it }, adjust = { active = null }, done = ::wholePhoto)
                     } else {
                         // Its own tool's sliders: while it slides away, the next tool's are not its.
                         ToolPanel(t, index, { index = it }) { open(null) }
@@ -169,6 +195,8 @@ fun EditorScreen(scale: Float, openSettings: () -> Unit) {
 private fun EditorBar(openSettings: () -> Unit, showTitle: Boolean) {
     val haptics = LocalHapticFeedback.current
     var menu by remember { mutableStateOf(false) }
+    var info by remember { mutableStateOf(false) }
+    if (info) InfoSheet { info = false }
     val hasPhoto = Engine.s("hasPhoto").bool
     TopAppBar(
         title = {
@@ -210,6 +238,7 @@ private fun EditorBar(openSettings: () -> Unit, showTitle: Boolean) {
                 @Composable
                 fun item(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, enabled: Boolean = true, run: () -> Unit) =
                     DropdownMenuItem({ Text(label) }, { menu = false; run() }, leadingIcon = { Icon(icon, null) }, enabled = enabled)
+                item(tr("Information"), Icons.Outlined.Info, hasPhoto) { info = true }
                 item(tr("As in camera"), Icons.Outlined.CameraAlt, Engine.s("raw").bool) { Engine.cmd("asInCamera") }
                 item(tr("Copy Edits"), Icons.Outlined.ContentCopy, hasPhoto) { Engine.cmd("copyEdits") }
                 item(tr("Paste Edits"), Icons.Outlined.ContentPaste, Engine.s("clipboard").bool) { Engine.cmd("pasteEdits") }
@@ -247,8 +276,15 @@ private fun leave() {
     Engine.cmd("libraryShow")
 }
 
-/** Whether `tool` works on the photo open: development tools need a RAW. */
-private fun Tool.usable(): Boolean = Engine.s("hasPhoto").bool && (!raw || Engine.s("raw").bool) && !(id == "crop" && Engine.s("chart").bool)
+/** Whether `tool` works on the photo open: development tools need a RAW, a mask's detail a mask. */
+private fun Tool.usable(): Boolean = Engine.s("hasPhoto").bool && (!raw || Engine.s("raw").bool) && !(id == "crop" && Engine.s("chart").bool) &&
+    !(id == "maskdetail" && Engine.s("masks")["selected"].isNull)
+
+/** The grade's tools that also act on a mask (`GradeTools(mask: true)`), with the masks' own. */
+private val maskTools = setOf("masks", "maskdetail", "warmth", "tone", "curves", "wheels", "color", "selective", "huecurves", "skin", "film", "mixer")
+
+/** Whether the tray shows `tool`: while a mask is adjusted, only what acts on it. */
+private fun Tool.inTray(masks: Boolean): Boolean = if (masks) id in maskTools else id != "maskdetail"
 
 private fun Tool.off(): Boolean = eye in Engine.s("off").strings
 
@@ -261,10 +297,11 @@ private fun rememberParams(t: Tool?): List<Param> {
 
 /** The tools in a row under the thumb, in their phases' order, each phase named over its first. */
 @Composable
-private fun ToolTray(all: List<Tool>, open: (Tool) -> Unit) {
+private fun ToolTray(all: List<Tool>, state: LazyListState, open: (Tool) -> Unit) {
     Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)) {
         LazyRow(
             Modifier.fillMaxWidth().navigationBarsPadding(),
+            state = state,
             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 14.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
@@ -330,6 +367,7 @@ private fun ToolTile(t: Tool, open: (Tool) -> Unit) {
 /** The eye that switches a tool's section off and on, as on the desktop. */
 @Composable
 private fun EyeButton(t: Tool) {
+    if (t.eye.isEmpty()) return
     val haptics = LocalHapticFeedback.current
     val off = t.off()
     IconToggleButton(!off, {
@@ -345,7 +383,7 @@ private fun resetTool(params: List<Param>) = params.filter(Param::moved).forEach
 /** A tool open on a phone: its name and actions, what it offers over its sliders, the sliders as chips, one slider large. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun ToolPanel(t: Tool, index: Int, select: (Int) -> Unit, done: () -> Unit) {
+private fun ToolPanel(t: Tool, index: Int, select: (Int) -> Unit, adjust: (() -> Unit)? = null, done: () -> Unit) {
     val haptics = LocalHapticFeedback.current
     val params = rememberParams(t)
     Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)) {
@@ -355,13 +393,15 @@ private fun ToolPanel(t: Tool, index: Int, select: (Int) -> Unit, done: () -> Un
                 Spacer(Modifier.width(12.dp))
                 Text(t.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 EyeButton(t)
-                IconButton({ haptics.performHapticFeedback(HapticFeedbackType.Reject); resetTool(params) }) { Icon(Icons.Outlined.RestartAlt, tr("Reset")) }
+                if (params.isNotEmpty()) IconButton({ haptics.performHapticFeedback(HapticFeedbackType.Reject); resetTool(params) }) { Icon(Icons.Outlined.RestartAlt, tr("Reset")) }
                 FilledIconButton(done, shapes = androidx.compose.material3.IconButtonDefaults.shapes()) { Icon(Icons.Outlined.Check, tr("Done")) }
             }
-            ToolExtras(t)
-            if (params.size > 1) ChoiceRow(params.map { "${it.label}  ${it.text(it.current())}" }, index, Modifier.padding(top = 4.dp), select)
-            params.getOrNull(index)?.let { ParamSlider(it, Modifier.padding(top = 4.dp), header = params.size == 1) }
-            if (t.id != "crop") when {
+            ToolExtras(t, index, adjust)
+            if (t.stacked) {
+                params.forEach { ParamSlider(it) }
+            } else if (params.size > 1) ChoiceRow(params.map { "${it.label}  ${it.text(it.current())}" }, index, Modifier.padding(top = 4.dp), select)
+            if (!t.stacked) params.getOrNull(index)?.let { ParamSlider(it, Modifier.padding(top = 4.dp), header = params.size == 1) }
+            if (t.id != "crop" && t.id != "masks") when {
                 params.size > 1 -> Hint(tr("Or drag across the photo; up or down picks another slider."))
                 params.size == 1 -> Hint(tr("Or drag across the photo."))
             }
@@ -375,19 +415,35 @@ private fun ToolPanel(t: Tool, index: Int, select: (Int) -> Unit, done: () -> Un
 private fun SidePanel(all: List<Tool>, modifier: Modifier) {
     var grade by rememberSaveable { mutableStateOf(false) }
     val haptics = LocalHapticFeedback.current
+    // The third tab is the editor's masks tab: the grade's cards act on the selected mask there.
+    val masks = masking()
+    val tab = if (masks) 2 else if (grade) 1 else 0
     Surface(modifier, color = MaterialTheme.colorScheme.surfaceContainer, shape = RoundedCornerShape(topStart = 28.dp)) {
         Column {
             Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
-                listOf(tr("Develop"), tr("Grade")).forEachIndexed { i, name ->
+                val names = listOf(tr("Develop"), tr("Grade"), tr("Masks"))
+                names.forEachIndexed { i, name ->
                     ToggleButton(
-                        checked = grade == (i == 1),
-                        onCheckedChange = { haptics.performHapticFeedback(HapticFeedbackType.SegmentTick); grade = i == 1 },
-                        shapes = if (i == 0) ButtonGroupDefaults.connectedLeadingButtonShapes() else ButtonGroupDefaults.connectedTrailingButtonShapes(),
+                        checked = tab == i,
+                        onCheckedChange = {
+                            haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                            if ((i == 2) != masks) Engine.cmd("tab", "tab" to if (i == 2) "masks" else "photo")
+                            if (i < 2) grade = i == 1
+                        },
+                        shapes = when (i) {
+                            0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                            names.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                            else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+                        },
                         modifier = Modifier.weight(1f),
                     ) { Text(name) }
                 }
             }
-            val shown = all.filter { (it.phase == Phase.Grade || it.phase == Phase.Effects) == grade }
+            val shown = when (tab) {
+                2 -> all.filter { it.inTray(true) }
+                1 -> all.filter { it.phase == Phase.Grade || it.phase == Phase.Effects }
+                else -> all.filter { it.phase != Phase.Grade && it.phase != Phase.Effects && it.phase != Phase.Local }
+            }
             LazyColumn(
                 contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),

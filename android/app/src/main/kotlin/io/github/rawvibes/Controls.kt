@@ -140,7 +140,7 @@ fun ParamSlider(param: Param, modifier: Modifier = Modifier, enabled: Boolean = 
 /** What a tool shows over its sliders: presets, modes and the buttons it acts with. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun ToolExtras(tool: Tool) {
+fun ToolExtras(tool: Tool, index: Int? = null, adjust: (() -> Unit)? = null) {
     val c = Engine.constants
     when (tool.id) {
         "wb" -> {
@@ -187,6 +187,44 @@ fun ToolExtras(tool: Tool) {
             dev["aiMsg"].string?.let { Hint(it) }
         }
         "selective" -> Bands()
+        "looks" -> Looks()
+        "masks" -> MaskPanel(adjust)
+        "presets" -> Presets()
+        "curves" -> {
+            ChoiceRow(listOf("Luma", tr("Red"), tr("Green"), tr("Blue")), Picks.curve) { Picks.curve = it }
+            CurveEditor(Picks.curve, (0..3).toList(), Modifier.padding(top = 8.dp))
+        }
+        "huecurves" -> {
+            ChoiceRow(listOf(tr("Hue vs Hue"), tr("Hue vs Sat"), tr("Lum vs Sat")), Picks.hueCurve) { Picks.hueCurve = it }
+            CurveEditor(4 + Picks.hueCurve, (4..6).toList(), Modifier.padding(top = 8.dp))
+        }
+        // A phone shows the wheel its chip picked; the tablet's card all four.
+        "wheels" -> {
+            val names = listOf(tr("Shadows"), tr("Midtones"), tr("Highlights"), tr("Global"))
+            if (index != null) {
+                Box(Modifier.fillMaxWidth().padding(vertical = 4.dp), contentAlignment = Alignment.Center) {
+                    ColorWheel(index, names[index], Modifier.height(170.dp))
+                }
+            } else {
+                for (row in listOf(0..1, 2..3)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        for (i in row) {
+                            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(names[i], style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                ColorWheel(i, names[i], Modifier.fillMaxWidth().padding(8.dp))
+                            }
+                        }
+                    }
+                }
+            }
+            Hint(tr("Drag towards a colour to tint that range; double tap to reset."))
+        }
+        "mixer" -> {
+            val mono = Engine.s("mixerMono").bool
+            SwitchRow(tr("Black & white"), mono) { Engine.cmd("mixerMono", "on" to it) }
+            SwitchRow(tr("Preserve luminance"), !Engine.s("mixerFree").bool) { Engine.cmd("mixerFree", "on" to !it) }
+            if (!mono) ChoiceRow(listOf(tr("Red"), tr("Green"), tr("Blue")), Picks.mixerRow) { Picks.mixerRow = it }
+        }
         "grain" -> ChoiceRow(c["films"].strings, Engine.s("film").int ?: 0) { Engine.cmd("film", "i" to it) }
     }
 }

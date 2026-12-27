@@ -49,6 +49,10 @@ object Engine : Native.Sink {
         private set
     var libraryPhotos by mutableStateOf<List<JsonElement>>(emptyList())
         private set
+
+    /** The LUT browser's cards the search and folder show, with their places in the whole list (`thumb/<place>`). */
+    var gallery by mutableStateOf<List<Pair<Int, JsonElement>>>(emptyList())
+        private set
     var dialog by mutableStateOf<DialogRequest?>(null)
     val toasts = mutableStateListOf<Toast>()
 
@@ -102,6 +106,7 @@ object Engine : Native.Sink {
             "constants" -> constants = doc
             "library" -> library = doc
             "libraryPhotos" -> libraryPhotos = doc.array
+            "gallery" -> gallery = doc.array.withIndex().filter { it.value["shown"].bool }.map { it.index to it.value }
             "written" -> written = doc.string
         }
     }

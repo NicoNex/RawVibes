@@ -2,6 +2,8 @@ package io.github.rawvibes
 
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.BlurOn
+import androidx.compose.material.icons.outlined.Bookmarks
+import androidx.compose.material.icons.outlined.ViewInAr
 import androidx.compose.material.icons.outlined.Brightness6
 import androidx.compose.material.icons.outlined.Colorize
 import androidx.compose.material.icons.outlined.Contrast
@@ -9,6 +11,7 @@ import androidx.compose.material.icons.outlined.Crop
 import androidx.compose.material.icons.outlined.Face
 import androidx.compose.material.icons.outlined.FilterVintage
 import androidx.compose.material.icons.outlined.Grain
+import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.Lens
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Thermostat
@@ -17,6 +20,10 @@ import androidx.compose.material.icons.outlined.Vignette
 import androidx.compose.material.icons.outlined.WbSunny
 import androidx.compose.material.icons.outlined.Exposure
 import androidx.compose.material.icons.outlined.Details
+import androidx.compose.material.icons.outlined.DonutLarge
+import androidx.compose.material.icons.outlined.ShowChart
+import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.Waves
 import androidx.compose.ui.graphics.vector.ImageVector
 import kotlin.math.abs
 
@@ -55,7 +62,7 @@ private fun d(label: String, key: String, min: Double = -100.0, max: Double = 10
 private fun d0(label: String, key: String) = d(label, key, 0.0)
 
 /** The phase a tool belongs to: the tray's groups, in the order a photo is usually worked on. */
-enum class Phase(val label: String) { Light("Light and colour"), Geometry("Geometry"), Detail("Detail"), Grade("Grade"), Effects("Effects") }
+enum class Phase(val label: String) { Light("Light and colour"), Geometry("Geometry"), Detail("Detail"), Grade("Grade"), Effects("Effects"), Local("Masks") }
 
 /**
  * A tool: its sliders, the section it switches off (`off`, its eye key) and whether it needs a RAW. `params` is a
@@ -68,6 +75,8 @@ class Tool(
     val phase: Phase,
     val eye: String,
     val raw: Boolean = false,
+    /** All its sliders at once on a phone too, not one picked by chips: they are read together (the mixer's row). */
+    val stacked: Boolean = false,
     val params: () -> List<Param>,
 )
 
@@ -112,9 +121,25 @@ fun tools(): List<Tool> {
         Tool("detail", tr("Detail"), Icons.Outlined.Details, Phase.Detail, "d:Detail", raw = true) {
             listOf(d0("Capture sharpening", "sharpen"), d0("Sharpening", "usm"), d("Sharpening radius", "usm_radius", 0.5, 3.0, 1), d0("Sharpening threshold", "usm_threshold"))
         },
+        Tool("looks", tr("LUTs"), Icons.Outlined.ViewInAr, Phase.Grade, "looks") {
+            // The applied LUTs' intensities (a conversion has none).
+            Engine.s("looks").array.withIndex().filter { it.value["kind"].string != "convert" }.map { (i, l) ->
+                Param(l["title"].string ?: "LUT", 0.0, 100.0, unit = "%", neutral = { 100.0 }, value = { Engine.s("looks")[i]["intensity"].double }) {
+                    Engine.cmd("layerIntensity", "which" to "look", "i" to i, "v" to it)
+                }
+            }
+        },
+        Tool("presets", tr("Presets"), Icons.Outlined.Bookmarks, Phase.Grade, "") { emptyList() },
         Tool("warmth", tr("Warmth"), Icons.Outlined.WbSunny, Phase.Grade, "g:WhiteBalance") { listOf(p("Temperature", "temperature"), p("Tint", "tint")) },
         Tool("tone", tr("Tone"), Icons.Outlined.Brightness6, Phase.Grade, "g:Tone") {
             listOf(p("Exposure", "exposure", -3.0, 3.0, 2, " EV"), p("Contrast", "contrast"), p("Highlights", "highlights"), p("Shadows", "shadows"), p("Whites", "whites"), p("Blacks", "blacks"))
+        },
+        Tool("curves", tr("Curves"), Icons.Outlined.ShowChart, Phase.Grade, "g:Curves") { emptyList() },
+        Tool("wheels", tr("Primary colour wheels"), Icons.Outlined.DonutLarge, Phase.Grade, "g:Wheels") {
+            // Each wheel's brightness; the chips pick the wheel shown.
+            listOf("Shadows", "Midtones", "Highlights", "Global").mapIndexed { i, name ->
+                Param(tr(name), value = { Engine.s("wheels")[i]["luma"].double }) { Engine.cmd("wheelLuma", "i" to i, "v" to it) }
+            }
         },
         Tool("color", tr("Colour"), Icons.Outlined.Palette, Phase.Grade, "g:Color") {
             listOf(p("Saturation", "saturation"), p("Vibrance", "vibrance"), p("Hue", "hue", -180.0, 180.0), p("Shadow saturation", "sat_shadows"), p("Highlight saturation", "sat_highlights"))
@@ -122,11 +147,25 @@ fun tools(): List<Tool> {
         Tool("selective", tr("Selective colour"), Icons.Outlined.Colorize, Phase.Grade, "g:Selective") {
             listOf(hue("Hue", 0), hue("Saturation", 1), hue("Luminance", 2))
         },
+        Tool("huecurves", tr("Hue curves"), Icons.Outlined.Waves, Phase.Grade, "g:HueCurves") { emptyList() },
         Tool("skin", tr("Skin protection"), Icons.Outlined.Face, Phase.Grade, "g:Skin") {
             listOf(p("Protection", "skin", 0.0), p("Evenness", "skin_even", 0.0), p("Skin hue", "skin_hue"), p("Hue range", "skin_range"))
         },
         Tool("film", tr("Film colour"), Icons.Outlined.FilterVintage, Phase.Grade, "g:Film") {
             listOf(p("Subtractive saturation", "film_sat"), p("Colour density", "film_density", 0.0), p("Soft light", "soft_light", 0.0))
+        },
+        Tool("mixer", tr("Channel mixer"), Icons.Outlined.Tune, Phase.Grade, "g:Mixer", stacked = true) {
+            // An output row's mix of red, green and blue, from 100 % of its own channel; black & white from the luma weights.
+            val mono = Engine.s("mixerMono").bool
+            val luma = Engine.constants["luma"].doubles
+            val row = Picks.mixerRow
+            listOf("Red", "Green", "Blue").mapIndexed { i, name ->
+                val coeff = if (mono) 9 + i else row * 3 + i
+                val base = if (mono) Math.round(luma.getOrElse(i) { 0.0 } * 1000) / 10.0 else if (row == i) 100.0 else 0.0
+                Param(tr(name), -200.0, 200.0, neutral = { base }, value = { base + (Engine.s("mixer")[coeff].double ?: 0.0) }) {
+                    Engine.cmd("mixer", "i" to coeff, "v" to it - base)
+                }
+            }
         },
         Tool("vignette", tr("Vignette"), Icons.Outlined.Vignette, Phase.Effects, "g:Vignette") {
             listOf(p("Amount", "vignette"), p("Midpoint", "vignette_mid"), p("Roundness", "vignette_round"), p("Feather", "vignette_feather"))
@@ -134,5 +173,8 @@ fun tools(): List<Tool> {
         Tool("grain", tr("Film grain"), Icons.Outlined.Grain, Phase.Effects, "g:Grain") {
             listOf(p("Amount", "grain", 0.0), p("Size", "grain_size"), p("Roughness", "grain_roughness"), p("Colour", "grain_color", 0.0))
         },
+        Tool("masks", tr("Masks"), Icons.Outlined.Layers, Phase.Local, "") { maskParams() },
+        // Only while a mask is adjusted: its detail and grain, which the grade's tools do not have.
+        Tool("maskdetail", tr("Presence and noise"), Icons.Outlined.Grain, Phase.Local, "") { maskDetailParams() },
     )
 }

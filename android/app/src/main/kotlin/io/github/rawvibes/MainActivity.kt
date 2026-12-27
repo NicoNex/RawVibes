@@ -165,16 +165,40 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /** A photo opened with RawVibes from another app: by its path when it has one, else a copy in the cache. */
+    /**
+     * What another app opened or shared with RawVibes: LUTs (alone or zipped, as Lumix Lab shares them) go into the LUT
+     * folder; a photo opens, by its path when it has one, else a copy in the cache.
+     */
     private fun handle(intent: Intent?) {
-        val uri = when (intent?.action) {
-            Intent.ACTION_VIEW, Intent.ACTION_EDIT -> intent.data
-            Intent.ACTION_SEND -> if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java) else @Suppress("DEPRECATION") intent.getParcelableExtra(Intent.EXTRA_STREAM)
-            else -> null
-        } ?: return
+        val uris: List<Uri> = when (intent?.action) {
+            Intent.ACTION_VIEW, Intent.ACTION_EDIT -> listOfNotNull(intent.data)
+            Intent.ACTION_SEND -> listOfNotNull(
+                if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+                else @Suppress("DEPRECATION") intent.getParcelableExtra(Intent.EXTRA_STREAM),
+            )
+            Intent.ACTION_SEND_MULTIPLE ->
+                (if (Build.VERSION.SDK_INT >= 33) intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java)
+                else @Suppress("DEPRECATION") intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM)).orEmpty()
+            else -> emptyList()
+        }
+        if (uris.isEmpty()) return
+        val type = intent?.type
         setIntent(Intent())
         lifecycleScope.launch {
-            val path = withContext(Dispatchers.IO) { Paths.open(this@MainActivity, uri) } ?: return@launch
+            val (luts, photos) = withContext(Dispatchers.IO) { uris.partition { LutImport.accepts(this@MainActivity, it, type) } }
+            if (luts.isNotEmpty()) {
+                val added = withContext(Dispatchers.IO) { LutImport.import(this@MainActivity, luts) }
+                Engine.toasts += Toast(
+                    when (added.size) {
+                        0 -> tr("No new LUTs in what was shared.")
+                        1 -> tr("LUT added: {}", added[0])
+                        else -> tr("{} LUTs added", added.size)
+                    },
+                    "", 0,
+                )
+            }
+            // One photo at a time on a phone: the first of those shared.
+            val path = photos.firstOrNull()?.let { withContext(Dispatchers.IO) { Paths.open(this@MainActivity, it) } } ?: return@launch
             Engine.cmd("rollAdd", "paths" to listOf(path))
         }
     }

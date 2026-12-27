@@ -191,6 +191,19 @@ fun ExportSheet() {
                 Text(e["step"].string ?: tr("Developing…"), style = MaterialTheme.typography.bodyMedium)
                 LinearWavyProgressIndicator(progress = { (e["progress"].double ?: 0.0).toFloat() }, modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp))
             }
+            if (!busy) {
+                // The grade as a LUT, for the camera (a Lumix's VLT) or another editor: into Pictures/RawVibes too.
+                Spacer(Modifier.height(16.dp))
+                Text(tr("Or the grade as a LUT"), style = MaterialTheme.typography.labelLarge)
+                val luts = listOf(
+                    Triple(tr("33³ .cube · cameras and monitors"), "cube", 33), Triple(tr("65³ .cube · grading and editing"), "cube", 65),
+                    Triple(tr("Panasonic VLT · 17³ .vlt"), "vlt", 17), Triple(tr("HALD CLUT · 64³ .png"), "png", 64),
+                )
+                ChoiceRow(luts.map { it.first.substringBefore(" · ") }, -1, Modifier.padding(top = 4.dp)) { i ->
+                    Engine.cmd("exportClosed")
+                    Engine.cmd("exportLut", "format" to luts[i].second, "size" to luts[i].third, "what" to "grade")
+                }
+            }
             Spacer(Modifier.height(20.dp))
             Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
                 if (!busy) TextButton({ Engine.cmd("exportClosed") }) { Text(tr("Cancel")) }

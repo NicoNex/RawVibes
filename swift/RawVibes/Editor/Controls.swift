@@ -20,6 +20,11 @@ nonisolated extension Color {
     static let tintTrack = ["#4cbf5a", "#e8e8e8", "#d85bd0"].map(Color.init(hex:))
 }
 
+extension ColorScheme {
+    /// The scheme that reads on the preview's background.
+    static func preview(_ name: String?) -> ColorScheme { name == "white" ? .light : .dark }
+}
+
 /// A labelled slider (`qt/qml/ValueSlider.qml`): its value, a fill from neutral to it (or a colour track),
 /// a double tap back to neutral, the value typed in by tapping it. Dragging follows the finger at once;
 /// the editor hears every step, and its answer takes over again when the finger lifts.

@@ -6,6 +6,7 @@ struct EditorView: View {
     @Environment(Engine.self) private var engine
     @State private var inspector = true
     @Environment(\.accessibilityReduceMotion) private var still
+    @Environment(\.colorScheme) private var scheme
     @AppStorage("showStrip") private var showStrip = true
     @FocusState private var canvasFocus: Bool
 
@@ -18,7 +19,7 @@ struct EditorView: View {
             VStack(spacing: 0) {
                 ZStack {
                     if s["tab"].string == "lab" {
-                        LabCanvas().modifier(OnPreview())
+                        LabCanvas()
                     } else if s["grid"].bool {
                         RollGrid().transition(.opacity)
                     } else {
@@ -27,13 +28,14 @@ struct EditorView: View {
                 }
                 .animation(.smooth(duration: 0.3), value: s["grid"].bool)
                 if s["hasPhoto"].bool && s["tab"].string != "lab" && !s["grid"].bool {
-                    StatusBar(showStrip: $showStrip).modifier(OnPreview())
+                    StatusBar(showStrip: $showStrip)
                 }
                 if showStrip && !engine.roll.isEmpty {
-                    Filmstrip().modifier(OnPreview()).transition(.move(edge: .bottom).combined(with: .opacity))
+                    Filmstrip().transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             }
             .animation(.snappy, value: showStrip)
+            .modifier(OnPreview())
             // The floating tools sit over the photo's background; what is under them moves aside.
             .environment(\.trailingInset, inspector ? Self.panel + 2 * Self.gap : 0)
             .overlay(alignment: .trailing) {
@@ -44,6 +46,9 @@ struct EditorView: View {
                         // A material, not glass: glass mirrored the photo into the panel even where none lay under it, and
                         // turned the text by what lay behind.
                         .background(.regularMaterial)
+                        // Over a preview background of the other scheme the material turned a grey nothing read on: its own
+                        // colour goes under it.
+                        .background { if scheme != .preview(s["prefs"]["background"].string) { Color.preview(scheme == .dark ? nil : "white") } }
                         .clipShape(.rect(cornerRadius: Self.corner))
                         // All of it takes the pointer: the photo's gestures lie under it.
                         .contentShape(.rect(cornerRadius: Self.corner))
@@ -59,6 +64,8 @@ struct EditorView: View {
             .navigationSubtitle(s["photoInfo"].string ?? "")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
+            // The title and the glass lie on the preview's background, whatever the app's appearance.
+            .toolbarColorScheme(.preview(s["prefs"]["background"].string), for: .navigationBar)
             #endif
             .toolbar { toolbar }
             .focusable()
@@ -205,10 +212,21 @@ private struct StatusBar: View {
     @Binding var showStrip: Bool
 
     var body: some View {
+        // Upright, an iPad has no room for the zoom beside the marks: it pushed the whole editor off the screen. A pinch
+        // still zooms.
+        ViewThatFits(in: .horizontal) {
+            row(zoom: true)
+            row(zoom: false)
+        }
+        .frame(height: hitSide(38))
+        .overlay(alignment: .top) { Divider() }
+    }
+
+    private func row(zoom: Bool) -> some View {
         HStack {
             Marks()
             Spacer()
-            if engine.s["canvas"].string == "image" && !engine.s["chart"].bool { ZoomBar() }
+            if zoom && engine.s["canvas"].string == "image" && !engine.s["chart"].bool { ZoomBar() }
             if !engine.roll.isEmpty {
                 Divider().frame(height: 16).padding(.horizontal, 4)
                 // One chevron, turned: a swapped symbol faded out where the bar had been instead of moving with it.
@@ -224,8 +242,6 @@ private struct StatusBar: View {
         }
         .padding(.leading, 14)
         .padding(.trailing, 14 + inset)
-        .frame(height: hitSide(38))
-        .overlay(alignment: .top) { Divider() }
     }
 }
 
@@ -234,7 +250,7 @@ extension EnvironmentValues {
     @Entry var trailingInset: CGFloat = 0
 }
 
-/// The bars under the photo, and the LUT Lab's canvas, on the photo's own background, in the scheme that reads on it.
+/// The canvas and the bars under it on the preview's background, in the scheme that reads on it.
 private struct OnPreview: ViewModifier {
     @Environment(Engine.self) private var engine
 
@@ -249,6 +265,6 @@ private struct OnPreview: ViewModifier {
         let name = engine.s["prefs"]["background"].string
         content
             .background(Color.preview(name), ignoresSafeAreaEdges: Self.edges)
-            .environment(\.colorScheme, name == "white" ? .light : .dark)
+            .environment(\.colorScheme, .preview(name))
     }
 }

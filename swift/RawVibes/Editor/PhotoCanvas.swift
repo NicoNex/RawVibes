@@ -68,7 +68,7 @@ struct PhotoCanvas: View {
                             masks: s["tab"].string == "masks" ? s["masks"] : .null, shown: shown, margin: margin,
                             scale: scale, pointer: pointer, drawing: mode == .mask, level: level)
                 } else {
-                    EmptyCanvas(loading: s["canvas"].string == "loading")
+                    EmptyCanvas(loading: s["canvas"].string == "loading").padding(.trailing, inset)
                 }
             }
             .contentShape(.rect)
@@ -86,7 +86,7 @@ struct PhotoCanvas: View {
                 return true
             }
         }
-        .overlay(alignment: .top) { if s["overlay"].bool && s["canvas"].string == "image" { ClippingLegend().padding(.top, 12) } }
+        .overlay(alignment: .top) { if s["overlay"].bool && s["canvas"].string == "image" { ClippingLegend().padding(.top, 12).padding(.trailing, inset) } }
         .onChange(of: s["hdrPreview"].bool, initial: true) { tellHdr() }
         #if os(macOS)
         // Another screen, or HDR switched on or off in System Settings.
@@ -97,10 +97,6 @@ struct PhotoCanvas: View {
         #endif
         .clipped()
         .onChange(of: pinched) { if !pinched { endPinch() } }
-        #if os(iOS)
-        // Under the bar at the top too: iPadOS's toolbar is glass over the content, not a band of its own.
-        .background(background.ignoresSafeArea())
-        #endif
     }
 
     private var background: Color { Color.preview(s["prefs"]["background"].string) }

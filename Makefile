@@ -50,7 +50,7 @@ DML_SHA    := 4e7cb7ddce8cf837a7a75dc029209b520ca0101470fcdf275c1f49736a3615b9
 # macOS: shasum (its sha256sum -c reads no stdin); Linux: sha256sum.
 SHA256     := $(shell command -v shasum >/dev/null && echo shasum -a 256 || echo sha256sum)
 
-.PHONY: all build run release run-release qt run-qt qt-debug run-qt-debug test check fmt clean install install-data install-gtk install-qt uninstall arch arch-qt dmg dmg-qt dmg-swift setup-qt pot locale models lensfun share-into android swift run-swift swift-debug run-swift-debug swift-icon
+.PHONY: all build run release run-release qt run-qt qt-debug run-qt-debug test check fmt clean install install-data install-gtk install-qt uninstall arch arch-qt dmg dmg-qt dmg-swift setup-qt pot locale models lensfun share-into android android-debug install-android install-android-debug run-android run-android-debug swift run-swift swift-debug run-swift-debug swift-icon
 
 all: release
 
@@ -165,11 +165,36 @@ run-swift-debug: swift-debug
 run-swift run-swift-debug:
 	open -a "$(CURDIR)/$(call SWIFTAPP,$(CONF))" $(FILE)
 
-# The Android app (android/): a release APK for phones and tablets (arm64-v8a) in target/. Needs the Android SDK and NDK,
-# cargo-ndk and the aarch64-linux-android Rust target. Its data comes from `make share-into RES=<assets> COREML=`.
+# The Android app (android/): `make android` builds the release APK into target/, `make install-android` puts it on the
+# device adb sees (ADB="adb -s <serial>" picks one), `make run-android` starts it too; the -debug ones the same with a
+# debug build (cargo's quick profile). ABIS=x86_64 for an emulator, arm64-v8a,x86_64 for both. Needs the Android SDK and
+# NDK, cargo-ndk and the Rust targets. Its data comes from `make share-into RES=<assets> COREML=`.
+ABIS     ?= arm64-v8a
+ADB      ?= adb
+APK_DIR  := android/app/build/outputs/apk
+ANDROID_ID := io.github.rawvibes
+GRADLE   := cd android && ./gradlew --no-daemon -Prawvibes.abis=$(ABIS)
+
 android:
-	cd android && ./gradlew --no-daemon assembleRelease -Prawvibes.abis=arm64-v8a
-	install -Dm644 android/app/build/outputs/apk/release/app-release.apk target/$(BIN)-$(VERSION)-android-arm64.apk
+	$(GRADLE) assembleRelease
+	install -Dm644 $(APK_DIR)/release/app-release.apk target/$(BIN)-$(VERSION)-android-arm64.apk
+
+android-debug:
+	$(GRADLE) assembleDebug
+
+# -r keeps the app's data (settings, LUT folder); a release and a debug build signed with different keys do not install
+# over each other: uninstall first (`$(ADB) uninstall $(ANDROID_ID)`).
+install-android: android
+	$(ADB) install -r $(APK_DIR)/release/app-release.apk
+
+install-android-debug: android-debug
+	$(ADB) install -r $(APK_DIR)/debug/app-debug.apk
+
+run-android: install-android
+	$(ADB) shell am start -n $(ANDROID_ID)/.MainActivity
+
+run-android-debug: install-android-debug
+	$(ADB) shell am start -n $(ANDROID_ID)/.MainActivity
 
 # The Swift app's bundle data (swift/scripts/rust.sh): `make share-into RES=<Resources> FRAMEWORKS=<Frameworks>`, MAC=1 for the
 # Mac, whose ONNX Runtime goes beside it in Frameworks, if downloaded.

@@ -27,6 +27,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
@@ -119,6 +122,8 @@ fun EditorScreen(scale: Float, openSettings: () -> Unit) {
         // The crop is edited on the photo while its tool is open; the masks while theirs is, and their adjustments after.
         if ((tool?.id == "crop") != (t?.id == "crop")) Engine.cmd("cropEdit", "on" to (t?.id == "crop"))
         if (t?.id == "masks" && !inMasks) Engine.cmd("tab", "tab" to "masks")
+        // LUT Lab is a tab of the editor's own: the photo shows the combined LUT while it is open.
+        if (t?.id == "lab") Engine.cmd("tab", "tab" to "lab") else if (tool?.id == "lab") Engine.cmd("tab", "tab" to "photo")
         if (t != null) haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
         active = t?.id
     }
@@ -387,7 +392,12 @@ private fun ToolPanel(t: Tool, index: Int, select: (Int) -> Unit, adjust: (() ->
     val haptics = LocalHapticFeedback.current
     val params = rememberParams(t)
     Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)) {
-        Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp).padding(top = 8.dp, bottom = 12.dp).animateContentSize()) {
+        // At most most of the screen: a long tool (LUT Lab, curves) scrolls, the photo stays in sight.
+        val most = (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * 0.6f).dp
+        Column(
+            Modifier.fillMaxWidth().heightIn(max = most).verticalScroll(rememberScrollState()).navigationBarsPadding()
+                .padding(horizontal = 16.dp).padding(top = 8.dp, bottom = 12.dp).animateContentSize(),
+        ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(t.icon, null, tint = MaterialTheme.colorScheme.primary)
                 Spacer(Modifier.width(12.dp))
@@ -417,17 +427,19 @@ private fun SidePanel(all: List<Tool>, modifier: Modifier) {
     val haptics = LocalHapticFeedback.current
     // The third tab is the editor's masks tab: the grade's cards act on the selected mask there.
     val masks = masking()
-    val tab = if (masks) 2 else if (grade) 1 else 0
+    val lab = inLab()
+    val tab = if (lab) 3 else if (masks) 2 else if (grade) 1 else 0
     Surface(modifier, color = MaterialTheme.colorScheme.surfaceContainer, shape = RoundedCornerShape(topStart = 28.dp)) {
         Column {
             Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
-                val names = listOf(tr("Develop"), tr("Grade"), tr("Masks"))
+                val names = listOf(tr("Develop"), tr("Grade"), tr("Masks"), "LUT Lab")
                 names.forEachIndexed { i, name ->
                     ToggleButton(
                         checked = tab == i,
                         onCheckedChange = {
                             haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                            if ((i == 2) != masks) Engine.cmd("tab", "tab" to if (i == 2) "masks" else "photo")
+                            val want = when (i) { 2 -> "masks"; 3 -> "lab"; else -> "photo" }
+                            if (want != Engine.s("tab").string) Engine.cmd("tab", "tab" to want)
                             if (i < 2) grade = i == 1
                         },
                         shapes = when (i) {
@@ -436,13 +448,14 @@ private fun SidePanel(all: List<Tool>, modifier: Modifier) {
                             else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
                         },
                         modifier = Modifier.weight(1f),
-                    ) { Text(name) }
+                    ) { Text(name, maxLines = 1, style = MaterialTheme.typography.labelMedium) }
                 }
             }
             val shown = when (tab) {
+                3 -> all.filter { it.id == "lab" }
                 2 -> all.filter { it.inTray(true) }
                 1 -> all.filter { it.phase == Phase.Grade || it.phase == Phase.Effects }
-                else -> all.filter { it.phase != Phase.Grade && it.phase != Phase.Effects && it.phase != Phase.Local }
+                else -> all.filter { it.phase in setOf(Phase.Light, Phase.Geometry, Phase.Detail) }
             }
             LazyColumn(
                 contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 24.dp),

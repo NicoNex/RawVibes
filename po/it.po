@@ -3642,3 +3642,6 @@ msgstr "Consenti l'accesso ai file, poi condividi di nuovo le LUT."
 
 msgid "Could not add: {}"
 msgstr "Impossibile aggiungere: {}"
+
+msgid "3 · Export"
+msgstr "3 · Esporta"

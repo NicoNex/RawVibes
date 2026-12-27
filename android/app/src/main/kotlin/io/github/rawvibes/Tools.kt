@@ -15,6 +15,7 @@ import androidx.compose.material.icons.outlined.Grain
 import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.Lens
 import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.Science
 import androidx.compose.material.icons.outlined.Thermostat
 import androidx.compose.material.icons.outlined.Tonality
 import androidx.compose.material.icons.outlined.Vignette
@@ -63,7 +64,7 @@ private fun d(label: String, key: String, min: Double = -100.0, max: Double = 10
 private fun d0(label: String, key: String) = d(label, key, 0.0)
 
 /** The phase a tool belongs to: the tray's groups, in the order a photo is usually worked on. */
-enum class Phase(val label: String) { Light("Light and colour"), Geometry("Geometry"), Detail("Detail"), Grade("Grade"), Effects("Effects"), Local("Masks") }
+enum class Phase(val label: String) { Light("Light and colour"), Geometry("Geometry"), Detail("Detail"), Grade("Grade"), Effects("Effects"), Local("Masks"), Lab("LUT Lab") }
 
 /**
  * A tool: its sliders, the section it switches off (`off`, its eye key) and whether it needs a RAW. `params` is a
@@ -180,6 +181,7 @@ fun tools(): List<Tool> {
         },
         Tool("masks", tr("Masks"), Icons.Outlined.Layers, Phase.Local, "") { maskParams() },
         // Only while a mask is adjusted: its detail and grain, which the grade's tools do not have.
+        Tool("lab", "LUT Lab", Icons.Outlined.Science, Phase.Lab, "") { emptyList() },
         Tool("maskdetail", tr("Presence and noise"), Icons.Outlined.Grain, Phase.Local, "") { maskDetailParams() },
     )
 }

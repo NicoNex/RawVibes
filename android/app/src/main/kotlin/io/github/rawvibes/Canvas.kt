@@ -232,8 +232,10 @@ fun PhotoCanvas(scale: Float, adjuster: Adjuster?, modifier: Modifier = Modifier
                 }
             },
     ) {
-        when (canvas) {
-            "image" -> Canvas(Modifier.fillMaxSize()) {
+        when {
+            // LUT Lab: the combined LUT on the photo, or what the Lab is for.
+            inLab() -> LabPreview()
+            canvas == "image" -> Canvas(Modifier.fillMaxSize()) {
                 clipRect(margin, margin, this.size.width - margin, this.size.height - margin) {
                     place(Engine.s("baseRect").doubles)?.let { r -> base.value?.let { draw(it, r) } }
                     shown?.let { r -> photo.value?.let { draw(it, r) } }
@@ -246,11 +248,11 @@ fun PhotoCanvas(scale: Float, adjuster: Adjuster?, modifier: Modifier = Modifier
                     drawMasks(Engine.s("masks"), pointer, 1f / scale) { q -> Offset(margin + (q[0].double ?: 0.0).toFloat() / scale, margin + (q[1].double ?: 0.0).toFloat() / scale) }
                 }
             }
-            "loading" -> LoadingIndicator(Modifier.align(Alignment.Center))
+            canvas == "loading" -> LoadingIndicator(Modifier.align(Alignment.Center))
         }
     }
         Hud(hud, Modifier.align(Alignment.TopCenter).padding(top = 20.dp))
-        if (canvas == "image") {
+        if (canvas == "image" && !inLab()) {
             ScopeOverlay(Modifier.align(Alignment.TopEnd).padding(16.dp))
             ClippingLegend(Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp))
         }
@@ -347,5 +349,23 @@ private fun DrawScope.drawMasks(f: JsonElement?, pointer: Offset?, unit: Float, 
         val r = radius.toFloat() * unit
         drawCircle(Color.Black.copy(alpha = 0.5f), r, pointer, style = Stroke(3.dp.toPx()))
         drawCircle(Color.White, r, pointer, style = Stroke(1.5.dp.toPx()))
+    }
+}
+
+@Composable
+private fun LabPreview() {
+    val lab by Engine.frame("lab")
+    val frame = lab
+    if (Engine.s("lab").array.isNotEmpty() && frame != null) {
+        androidx.compose.foundation.Image(frame, tr("Combined LUT preview"), Modifier.fillMaxSize().padding(16.dp))
+    } else {
+        Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
+            Text(
+                tr("Combine LUTs, grades and profile conversions: chained or mixed, each with its own intensity.\nE.g. a Fujifilm LUT for F-Log becomes a LUT for V-Log or for the Standard profile."),
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            )
+        }
     }
 }

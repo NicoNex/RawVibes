@@ -188,6 +188,7 @@ fun ToolExtras(tool: Tool, index: Int? = null, adjust: (() -> Unit)? = null) {
         }
         "selective" -> Bands()
         "looks" -> Looks()
+        "lab" -> LabPanel()
         "profile" -> {
             ChoiceRow(c["profileNames"].strings, Engine.s("profileIndex").int ?: 0) { Engine.cmd("profile", "profile" to c["profiles"][it]["key"]) }
             Engine.s("profileHint").string?.takeIf { it.isNotEmpty() }?.let { Hint(it) }

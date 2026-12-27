@@ -2,6 +2,7 @@ package io.github.rawvibes
 
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.BlurOn
+import androidx.compose.material.icons.outlined.Camera
 import androidx.compose.material.icons.outlined.Bookmarks
 import androidx.compose.material.icons.outlined.ViewInAr
 import androidx.compose.material.icons.outlined.Brightness6
@@ -95,6 +96,10 @@ fun tools(): List<Tool> {
     val band = { Engine.s("hue") }
     fun hue(label: String, k: Int) = Param(tr(label), value = { band()[k].double }) { Engine.cmd("hue", "k" to k, "v" to it) }
     return listOf(
+        Tool("profile", tr("Input profile"), Icons.Outlined.Camera, Phase.Light, "") {
+            // How bright the highlights go in the HDR exports; the profile itself is picked above it.
+            listOf(Param(tr("Headroom"), 1.0, 3.0, 1, neutral = { 2.0 }, value = { Engine.s("headroom").double }) { Engine.cmd("headroom", "v" to it) })
+        },
         Tool("wb", tr("White balance"), Icons.Outlined.Thermostat, Phase.Light, "d:WhiteBalance", raw = true) { listOf(temperature, tint) },
         Tool("exposure", tr("Exposure"), Icons.Outlined.Exposure, Phase.Light, "d:Exposure", raw = true) { listOf(exposure) },
         Tool("tones", tr("Shadows and highlights"), Icons.Outlined.Tonality, Phase.Light, "d:Tones", raw = true) {

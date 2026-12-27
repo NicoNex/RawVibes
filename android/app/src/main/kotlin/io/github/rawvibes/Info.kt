@@ -127,7 +127,9 @@ fun Rating() {
                 Icon(if (n <= rating) Icons.Rounded.Star else Icons.Rounded.StarOutline, null, tint = if (n <= rating) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        Spacer(Modifier.weight(1f))
+    }
+    // The colours on a row of their own: with the stars they did not fit a phone's width.
+    Row(verticalAlignment = Alignment.CenterVertically) {
         for (l in Engine.constants["labels"].array.drop(1)) {
             val key = l["key"].string ?: continue
             val on = key == label

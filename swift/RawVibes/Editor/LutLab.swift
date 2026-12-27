@@ -57,7 +57,6 @@ struct LabCanvas: View {
 
     var body: some View {
         ZStack {
-            Color(white: 0.11)
             if !engine.s["lab"].array.isEmpty && engine.s["hasSource"].bool {
                 FrameImage(frame: engine.frame("lab"))
                     .padding(24)
@@ -72,7 +71,8 @@ struct LabCanvas: View {
                 .padding(30)
             }
         }
-        .safeAreaPadding(.trailing, inset)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(.trailing, inset)
     }
 }
 

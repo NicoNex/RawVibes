@@ -3,15 +3,16 @@ import SwiftUI
 /// A frame of the editor, as it arrives: nothing until it does, then fades in.
 struct FrameImage: View {
     let frame: Frame
-    var contentMode: ContentMode = .fit
+    /// `nil` stretches it to its frame.
+    var contentMode: ContentMode? = .fit
 
     var body: some View {
         if let image = frame.image {
-            Image(decorative: image, scale: 1)
-                .resizable()
-                .interpolation(.high)
-                .aspectRatio(contentMode: contentMode)
-                .transition(.opacity)
+            let picture = Image(decorative: image, scale: 1).resizable().interpolation(.high)
+            Group {
+                if let contentMode { picture.aspectRatio(contentMode: contentMode) } else { picture }
+            }
+            .transition(.opacity)
         }
     }
 }

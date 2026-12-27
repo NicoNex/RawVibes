@@ -538,10 +538,12 @@ struct MatchPanel: View {
         case "busy":
             ProgressView().frame(maxWidth: .infinity)
         case "set":
-            if s["matchFile"].bool || !(s["matchName"].string ?? "").isEmpty {
-                FrameImage(frame: engine.frame("match"), contentMode: .fill)
+            // A preset's match has a name and no picture.
+            if engine.frame("match").image != nil, s["matchFile"].bool || !(s["matchName"].string ?? "").isEmpty {
+                // Over a sized box: filled, a panorama grew wider than the panel, and a portrait took the clicks above it.
+                Color.clear
                     .frame(height: 110)
-                    .frame(maxWidth: .infinity)
+                    .overlay { FrameImage(frame: engine.frame("match"), contentMode: .fill).allowsHitTesting(false) }
                     .clipShape(.rect(cornerRadius: 10))
                     .accessibilityLabel(tr("Reference photo"))
             }

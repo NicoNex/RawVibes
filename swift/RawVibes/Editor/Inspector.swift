@@ -84,6 +84,7 @@ struct Scopes: View {
     @AppStorage("scopesHeight") private var height = 110.0
     /// The height while the grip is held: saved once, when let go.
     @State private var dragged: Double?
+    @GestureState private var held = false
 
     var body: some View {
         VStack(spacing: 6) {
@@ -97,7 +98,8 @@ struct Scopes: View {
             }
             ZStack {
                 Color(white: 0.09)
-                FrameImage(frame: engine.frame(["hist", "wave", "vec"][kind]), contentMode: kind == 2 ? .fit : .fill)
+                // Stretched, not filled: a tall scope filled grew wider than the panel, and pushed everything in it out.
+                FrameImage(frame: engine.frame(["hist", "wave", "vec"][kind]), contentMode: kind == 2 ? .fit : nil)
                 if kind == 2 && engine.s["skin"].bool {
                     // The skin tone line: 123° from +Cb, between red and yellow.
                     GeometryReader { g in
@@ -113,8 +115,6 @@ struct Scopes: View {
             }
             .frame(height: dragged ?? height)
             .clipShape(.rect(cornerRadius: 12))
-            // Only shown: filled, the scope's image overflows its frame, and took the clicks meant for the selector and pin above.
-            .allowsHitTesting(false)
             // The vectorscope's skin tone line, in its corner: beside the selector it made the row too wide.
             .overlay(alignment: .topTrailing) {
                 if kind == 2 {
@@ -132,14 +132,21 @@ struct Scopes: View {
             Capsule().fill(.tertiary).frame(width: 36, height: 4).frame(maxWidth: .infinity, minHeight: 14)
                 .contentShape(.rect)
                 // In the window's space: the grip moves with the height, so its own space would shake.
-                .gesture(DragGesture(coordinateSpace: .global)
-                    .onChanged { v in dragged = min(320, max(50, height + v.translation.height)) }
-                    .onEnded { _ in
-                        if let dragged { height = dragged }
-                        dragged = nil
-                    })
+                // Before the scroll's own pan, which took the drag when the scopes scroll with the tab.
+                .highPriorityGesture(DragGesture(minimumDistance: 0, coordinateSpace: .global)
+                    .updating($held) { _, held, _ in held = true }
+                    .onChanged { v in dragged = min(320, max(50, height + v.translation.height)) })
+                // Not `onEnded`, which a cancelled drag never calls: unsaved, the height was lost on pinning.
+                .onChange(of: held) { if !held { save() } }
+                // Nor does the grip let go if a tab or pin change takes it away, still held.
+                .onDisappear(perform: save)
                 .accessibilityHidden(true)
         }
+    }
+
+    private func save() {
+        if let dragged { height = dragged }
+        dragged = nil
     }
 }
 

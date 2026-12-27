@@ -18,7 +18,7 @@ struct EditorView: View {
             VStack(spacing: 0) {
                 ZStack {
                     if s["tab"].string == "lab" {
-                        LabCanvas()
+                        LabCanvas().modifier(OnPreview())
                     } else if s["grid"].bool {
                         RollGrid().transition(.opacity)
                     } else {
@@ -234,14 +234,21 @@ extension EnvironmentValues {
     @Entry var trailingInset: CGFloat = 0
 }
 
-/// The bars under the photo on the photo's own background, in the scheme that reads on it.
+/// The bars under the photo, and the LUT Lab's canvas, on the photo's own background, in the scheme that reads on it.
 private struct OnPreview: ViewModifier {
     @Environment(Engine.self) private var engine
+
+    // Under iPadOS's toolbar too, glass over the content; the Mac's is a band of its own.
+    #if os(iOS)
+    private static let edges: Edge.Set = .all
+    #else
+    private static let edges: Edge.Set = [.horizontal, .bottom]
+    #endif
 
     func body(content: Content) -> some View {
         let name = engine.s["prefs"]["background"].string
         content
-            .background(Color.preview(name))
+            .background(Color.preview(name), ignoresSafeAreaEdges: Self.edges)
             .environment(\.colorScheme, name == "white" ? .light : .dark)
     }
 }

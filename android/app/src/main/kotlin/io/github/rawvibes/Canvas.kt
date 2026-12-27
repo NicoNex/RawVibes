@@ -210,6 +210,10 @@ fun PhotoCanvas(scale: Float, adjuster: Adjuster?, modifier: Modifier = Modifier
             "loading" -> LoadingIndicator(Modifier.align(Alignment.Center))
         }
         Hud(hud, Modifier.align(Alignment.TopCenter).padding(top = 20.dp))
+        if (canvas == "image") {
+            ScopeOverlay(Modifier.align(Alignment.TopEnd).padding(16.dp))
+            ClippingLegend(Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp))
+        }
     }
 }
 

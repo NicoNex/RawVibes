@@ -3507,3 +3507,81 @@ msgstr "Eliminare {}?"
 #, rust-format
 #~ msgid "The filmstrip holds up to {} photos"
 #~ msgstr "La pellicola contiene al massimo {} foto"
+
+msgid "Allow access"
+msgstr "Consenti l'accesso"
+
+msgid "As in camera"
+msgstr "Come in macchina"
+
+msgid "Camera photos"
+msgstr "Foto della fotocamera"
+
+msgid "Choose a folder on the phone's storage or its SD card."
+msgstr "Scegli una cartella nella memoria del telefono o nella sua scheda SD."
+
+msgid "Clipping warning"
+msgstr "Avviso di clipping"
+
+msgid "Develop"
+msgstr "Sviluppo"
+
+msgid "Develop RAW photos and grade them, then export a JPEG, an HDR photo or a LUT."
+msgstr "Sviluppa le foto RAW e correggine il colore, poi esporta un JPEG, una foto HDR o una LUT."
+
+msgid "Drag along a horizon or an edge."
+msgstr "Trascina lungo un orizzonte o un bordo."
+
+msgid "Full quality when you let go"
+msgstr "Qualità piena quando lasci"
+
+msgid "Full screen resolution"
+msgstr "Risoluzione piena dello schermo"
+
+msgid "Hold to see the original"
+msgstr "Tieni premuto per vedere l'originale"
+
+msgid "Level a line"
+msgstr "Raddrizza su una linea"
+
+msgid "Manual distortion"
+msgstr "Distorsione manuale"
+
+msgid "Manual vignetting"
+msgstr "Vignettatura manuale"
+
+msgid "Next scope"
+msgstr "Strumento successivo"
+
+msgid "No lens profile"
+msgstr "Nessun profilo obiettivo"
+
+msgid "Off, the photo is drawn lighter than the screen: faster, and the export is always full size."
+msgstr "Se disattivato, la foto è disegnata più leggera dello schermo: più veloce, e l'esportazione resta sempre a piena dimensione."
+
+msgid "Or drag across the photo."
+msgstr "Oppure trascina sulla foto."
+
+msgid "Or drag across the photo; up or down picks another slider."
+msgstr "Oppure trascina sulla foto; in su o in giù scegli un altro cursore."
+
+msgid "Pick a neutral grey on the photo"
+msgstr "Scegli un grigio neutro sulla foto"
+
+msgid "Preview"
+msgstr "Anteprima"
+
+msgid "RawVibes opens RAW photos in their folders and saves your edits in a small file beside each, so nothing is copied or lost. Android asks you to allow access to all files for that."
+msgstr "RawVibes apre le foto RAW nelle loro cartelle e salva le modifiche in un piccolo file accanto a ognuna, così niente viene copiato o perso. Per questo Android chiede di consentire l'accesso a tutti i file."
+
+msgid "Saved in Pictures/RawVibes"
+msgstr "Salvata in Immagini/RawVibes"
+
+msgid "Tap something that should be neutral grey."
+msgstr "Tocca qualcosa che dovrebbe essere grigio neutro."
+
+msgid "While a slider moves"
+msgstr "Mentre un cursore si muove"
+
+msgid "Your photos, where they are"
+msgstr "Le tue foto, dove sono"

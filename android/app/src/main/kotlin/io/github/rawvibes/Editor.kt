@@ -37,7 +37,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Redo
 import androidx.compose.material.icons.automirrored.outlined.Undo
+import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.CameraAlt
+import androidx.compose.material.icons.outlined.Flare
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Compare
 import androidx.compose.material.icons.outlined.ContentCopy
@@ -82,11 +84,14 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.Hyphens
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -213,6 +218,22 @@ private fun EditorBar(openSettings: () -> Unit, showTitle: Boolean) {
                     Engine.cmd("resetAll")
                 }
                 HorizontalDivider()
+                // What to watch the exposure by: a scope in the photo's corner, and the clipped areas painted on it.
+                val context = LocalContext.current
+                @Composable
+                fun toggle(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, on: Boolean, set: (Boolean) -> Unit) =
+                    DropdownMenuItem(
+                        { Text(label) },
+                        {
+                            haptics.performHapticFeedback(if (on) HapticFeedbackType.ToggleOff else HapticFeedbackType.ToggleOn)
+                            set(!on)
+                        },
+                        leadingIcon = { Icon(icon, null) },
+                        trailingIcon = { if (on) Icon(Icons.Outlined.Check, null) },
+                    )
+                toggle(tr("Scopes"), Icons.Outlined.BarChart, Prefs.scopes) { Prefs.setScopes(context, it) }
+                toggle(tr("Clipping warning"), Icons.Outlined.Flare, Engine.s("overlay").bool) { Engine.cmd("overlay", "on" to it) }
+                HorizontalDivider()
                 item(tr("Preview"), Icons.Outlined.Speed, run = openSettings)
             }
         },
@@ -295,7 +316,14 @@ private fun ToolTile(t: Tool, open: (Tool) -> Unit) {
             }
         }
         Spacer(Modifier.height(6.dp))
-        Text(t.name, style = MaterialTheme.typography.labelMedium, maxLines = 2, textAlign = TextAlign.Center, minLines = 2)
+        // Long names ("Bilanciamento del bianco") break at a syllable, not anywhere.
+        Text(
+            t.name,
+            style = MaterialTheme.typography.labelMedium.copy(hyphens = Hyphens.Auto, lineBreak = LineBreak.Paragraph),
+            maxLines = 2,
+            textAlign = TextAlign.Center,
+            minLines = 2,
+        )
     }
 }
 

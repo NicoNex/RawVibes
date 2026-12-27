@@ -33,6 +33,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -213,13 +214,34 @@ object Prefs {
     var full by mutableStateOf(false)
         private set
 
+    /** The scope over the photo's corner, and which one (histogram, waveform, vectorscope). */
+    var scopes by mutableStateOf(false)
+        private set
+    var scope by mutableIntStateOf(0)
+        private set
+
+    private fun store(context: Context) = context.getSharedPreferences("rawvibes", Context.MODE_PRIVATE)
+
     fun load(context: Context) {
-        full = context.getSharedPreferences("rawvibes", Context.MODE_PRIVATE).getBoolean("full", false)
+        val s = store(context)
+        full = s.getBoolean("full", false)
+        scopes = s.getBoolean("scopes", false)
+        scope = s.getInt("scope", 0)
     }
 
     fun setFull(context: Context, on: Boolean) {
         full = on
-        context.getSharedPreferences("rawvibes", Context.MODE_PRIVATE).edit().putBoolean("full", on).apply()
+        store(context).edit().putBoolean("full", on).apply()
+    }
+
+    fun setScopes(context: Context, on: Boolean) {
+        scopes = on
+        store(context).edit().putBoolean("scopes", on).apply()
+    }
+
+    fun setScope(context: Context, i: Int) {
+        scope = i
+        store(context).edit().putInt("scope", i).apply()
     }
 
     /** Engine pixels per screen pixel: about 1.5 per dp by default, which is sharp at arm's length and far lighter. */

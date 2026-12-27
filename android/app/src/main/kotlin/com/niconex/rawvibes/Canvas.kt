@@ -1,5 +1,8 @@
 package com.niconex.rawvibes
 
+import android.content.pm.ActivityInfo
+import android.os.Build
+import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -20,6 +23,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -45,6 +49,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
@@ -69,9 +74,12 @@ fun PhotoCanvas(scale: Float, adjuster: Adjuster?, modifier: Modifier = Modifier
     val density = LocalDensity.current
     val margin = with(density) { 12.dp.toPx() }
     val canvas = Engine.s("canvas").string
+    val lab by remember { derivedStateOf { Section.current() == Section.Lab } }
     // The frames, the crop and the zoom are read where they are drawn or used: a new frame redraws, it does not recompose.
     val photo = Engine.frame("photo")
     val base = Engine.frame("base")
+    val hdr = Engine.frame("hdr")
+    HdrWindow()
     val cropping by remember { derivedStateOf { Engine.s("crop")["editing"].bool } }
     var size by remember { mutableStateOf(IntSize.Zero) }
     // The value a drag on the photo is moving, shown large over it while the finger is down.
@@ -85,7 +93,7 @@ fun PhotoCanvas(scale: Float, adjuster: Adjuster?, modifier: Modifier = Modifier
     var pointer by remember { mutableStateOf<Offset?>(null) }
 
     LaunchedEffect(size, scale) {
-        if (size.width > 0 && size.height > 0) {
+        if (size.width > 2 * margin && size.height > 2 * margin) {
             Engine.cmd("canvasSize", "w" to (size.width - 2 * margin) * scale, "h" to (size.height - 2 * margin) * scale, "past" to 0)
         }
     }
@@ -115,6 +123,8 @@ fun PhotoCanvas(scale: Float, adjuster: Adjuster?, modifier: Modifier = Modifier
                 fun px(p: Offset) = arrayOf("x" to (p.x - margin) * scale, "y" to (p.y - margin) * scale)
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
+                    // The photo is not there to be touched.
+                    if (lab) return@awaitEachGesture
                     val start = down.position
                     var last = start
                     var travelled = 0f
@@ -158,6 +168,8 @@ fun PhotoCanvas(scale: Float, adjuster: Adjuster?, modifier: Modifier = Modifier
                         } else if (pressed.size == 1 && !pinched) {
                             val p = pressed[0].position
                             val d = p - last
+                            // A side or a corner of the crop, held.
+                            if (mode == "crop" && travelled == 0f && d != Offset.Zero) haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
                             travelled += abs(d.x) + abs(d.y)
                             if (mode == null && travelled > slop) {
                                 val all = p - start
@@ -174,6 +186,7 @@ fun PhotoCanvas(scale: Float, adjuster: Adjuster?, modifier: Modifier = Modifier
                                     if (!held && travelled > 4.dp.toPx()) {
                                         maskAt("maskPress", start, 12.dp.toPx())
                                         held = true
+                                        haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
                                     }
                                     if (held) Engine.cmd("maskMove", *px(p), "snap" to false)
                                 }
@@ -185,9 +198,7 @@ fun PhotoCanvas(scale: Float, adjuster: Adjuster?, modifier: Modifier = Modifier
                                     val v = prm.snap(from + (p.x - start.x) / size.width * (prm.max - prm.min))
                                     val was = prm.current()
                                     if (v != was) {
-                                        // A tick crossing the resting value, as on the slider; a stronger one at either end.
-                                        if (prm.crossesRest(was, v)) haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                                        if (v == prm.min || v == prm.max) haptics.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
+                                        haptics.slide(prm, was, v)
                                         prm.send(v)
                                     }
                                     hud.value = "${prm.label}  ${prm.text(v)}"
@@ -215,7 +226,10 @@ fun PhotoCanvas(scale: Float, adjuster: Adjuster?, modifier: Modifier = Modifier
                         maskAt("maskRelease", last, 4.dp.toPx())
                     }
                     pointer = null
-                    level?.let { (s, e) -> Engine.cmd("cropLevel", "dx" to e.x - s.x, "dy" to e.y - s.y) }
+                    level?.let { (s, e) ->
+                        haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                        Engine.cmd("cropLevel", "dx" to e.x - s.x, "dy" to e.y - s.y)
+                    }
                     level = null
                     if (!pinched && mode == null) {
                         val now = System.currentTimeMillis()
@@ -234,11 +248,13 @@ fun PhotoCanvas(scale: Float, adjuster: Adjuster?, modifier: Modifier = Modifier
     ) {
         when {
             // LUT Lab: the combined LUT on the photo, or what the Lab is for.
-            inLab() -> LabPreview()
+            lab -> LabPreview()
             canvas == "image" -> Canvas(Modifier.fillMaxSize()) {
                 clipRect(margin, margin, this.size.width - margin, this.size.height - margin) {
                     place(Engine.s("baseRect").doubles)?.let { r -> base.value?.let { draw(it, r) } }
                     shown?.let { r -> photo.value?.let { draw(it, r) } }
+                    // The HDR rendition over the SDR photo: only while nothing else is drawn on it.
+                    if (Engine.s("hdrPreview").bool && !cropping && !masking && !Engine.s("compare").bool) shown?.let { r -> hdr.value?.let { draw(it, r) } }
                 }
                 val crop = Engine.s("crop")
                 if (crop["editing"].bool) shown?.let { drawCrop(crop, it) }
@@ -252,10 +268,27 @@ fun PhotoCanvas(scale: Float, adjuster: Adjuster?, modifier: Modifier = Modifier
         }
     }
         Hud(hud, Modifier.align(Alignment.TopCenter).padding(top = 20.dp))
-        if (canvas == "image" && !inLab()) {
+        if (canvas == "image" && !lab) {
             ScopeOverlay(Modifier.align(Alignment.TopEnd).padding(16.dp), size)
             ClippingLegend(Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp))
         }
+    }
+}
+
+/** Whether this screen can show highlights brighter than white, beside a photo that is not (Android 14). */
+@Composable
+fun hdrScreen(): Boolean = Build.VERSION.SDK_INT >= 34 && LocalView.current.display?.isHdrSdrRatioAvailable == true
+
+/** The window shows HDR while the HDR preview is on, and the editor renders for it: linear, white at 1. */
+@Composable
+private fun HdrWindow() {
+    val can = hdrScreen()
+    val on = can && Engine.s("hdrPreview").bool
+    val window = LocalActivity.current?.window
+    LaunchedEffect(can) { if (can) Engine.cmd("hdrWhite", "hdr" to true, "v" to 1, "pq" to false) }
+    DisposableEffect(on, window) {
+        if (on) window?.colorMode = ActivityInfo.COLOR_MODE_HDR
+        onDispose { if (on) window?.colorMode = ActivityInfo.COLOR_MODE_DEFAULT }
     }
 }
 

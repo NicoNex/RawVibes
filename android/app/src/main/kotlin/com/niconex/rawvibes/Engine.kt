@@ -9,10 +9,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.graphics.scale
+import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -21,6 +23,10 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.doubleOrNull
+import java.io.IOException
+import java.io.InputStream
+import java.net.HttpURLConnection
+import java.net.URL
 import java.nio.ByteBuffer
 
 /** A dialog the editor asked for (`shell/src/app.rs`, `App::ask`), answered with [Engine.answer]. */
@@ -40,7 +46,7 @@ object Engine : Native.Sink {
     private val translations = HashMap<String, String>()
 
     /** The frames that change many times a second, each with the bitmap it showed before, to draw the next one into. */
-    private val reused = setOf("photo", "base")
+    private val reused = setOf("photo", "base", "hdr")
     private val spare = HashMap<String, Bitmap>()
 
     var constants by mutableStateOf<JsonElement>(JsonNull)
@@ -82,16 +88,34 @@ object Engine : Native.Sink {
         Native.start(this, share)
     }
 
+    /** Until the editor has said how it is: before that, what is not set and what is not known yet look the same. */
+    suspend fun awaitState() {
+        snapshotFlow { s("tab").isNull }.first { !it }
+    }
+
     /** Writes pending edits now: the app goes to the background and may be killed there. */
     fun save() {
         cmd("save")
         Native.pump()
     }
 
-    // From Rust: `wake` on any thread, the rest on the main thread.
+    // From Rust: `wake` and `download` on any thread, the rest on the main thread.
 
     override fun wake() {
         main.post { Native.pump() }
+    }
+
+    override fun download(url: String, from: Long): InputStream {
+        val c = URL(url).openConnection() as HttpURLConnection
+        c.connectTimeout = 20_000
+        c.readTimeout = 20_000
+        c.setRequestProperty("Range", "bytes=$from-")
+        // Only the bytes asked for.
+        if (c.responseCode != HttpURLConnection.HTTP_PARTIAL) {
+            c.disconnect()
+            throw IOException("the server answered ${c.responseCode}")
+        }
+        return c.inputStream
     }
 
     override fun publish(kind: String, json: String) {

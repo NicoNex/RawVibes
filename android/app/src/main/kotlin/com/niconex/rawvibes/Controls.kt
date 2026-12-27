@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -18,14 +19,19 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CameraAlt
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Colorize
 import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.outlined.ScreenRotationAlt
 import androidx.compose.material.icons.outlined.Straighten
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ButtonGroupDefaults
+import androidx.compose.material3.InputChip
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilterChip
@@ -46,6 +52,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -55,6 +62,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -124,7 +132,7 @@ fun ParamSlider(param: Param, modifier: Modifier = Modifier, enabled: Boolean = 
                 state.value = f
                 val v = param.snap(f.toDouble())
                 if (v != dragging) {
-                    if (param.crossesRest(dragging ?: value, v)) haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                    haptics.slide(param, dragging ?: value, v)
                     dragging = v
                     if (v != value) param.send(v)
                 }
@@ -132,7 +140,8 @@ fun ParamSlider(param: Param, modifier: Modifier = Modifier, enabled: Boolean = 
             onValueChangeFinished = { dragging = null },
             enabled = enabled,
             track = { st -> if (param.bipolar()) SliderDefaults.CenteredTrack(st) else SliderDefaults.Track(st) },
-            modifier = Modifier.semantics { contentDescription = param.label },
+            // At an end its handle is where a swipe goes back.
+            modifier = Modifier.systemGestureExclusion().semantics { contentDescription = param.label },
         )
     }
 }
@@ -140,7 +149,7 @@ fun ParamSlider(param: Param, modifier: Modifier = Modifier, enabled: Boolean = 
 /** What a tool shows over its sliders: presets, modes and the buttons it acts with. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun ToolExtras(tool: Tool, index: Int? = null, adjust: (() -> Unit)? = null) {
+fun ToolExtras(tool: Tool, index: Int? = null) {
     val c = Engine.constants
     when (tool.id) {
         "wb" -> {
@@ -148,31 +157,33 @@ fun ToolExtras(tool: Tool, index: Int? = null, adjust: (() -> Unit)? = null) {
             val picking = Engine.s("picker").bool
             Row(verticalAlignment = Alignment.CenterVertically) {
                 ChoiceRow(c["wbPresets"].strings, dev["wbRow"].int ?: 0, Modifier.weight(1f)) { Engine.cmd("wbPreset", "i" to it) }
-                IconToggleButton(picking, { Engine.cmd("pick", "on" to it) }) {
+                IconToggleButton(picking, feltSwitch { Engine.cmd("pick", "on" to it) }) {
                     Icon(Icons.Outlined.Colorize, tr("Pick a neutral grey on the photo"))
                 }
             }
             if (picking) Hint(tr("Tap something that should be neutral grey."))
         }
-        "exposure" -> OutlinedButton({ Engine.cmd("cameraExposure") }) { IconText(Icons.Outlined.CameraAlt, tr("As in camera")) }
+        "exposure" -> OutlinedButton(felt(HapticFeedbackType.Confirm) { Engine.cmd("cameraExposure") }) { IconText(Icons.Outlined.CameraAlt, tr("As in camera")) }
         "crop" -> {
             val crop = Engine.s("crop")
             Row(verticalAlignment = Alignment.CenterVertically) {
                 ChoiceRow(c["ratios"].strings, crop["ratio"].int ?: 0, Modifier.weight(1f)) { Engine.cmd("cropRatio", "i" to it) }
-                IconButton({ Engine.cmd("cropSwap") }, enabled = crop["swappable"].bool) {
+                IconButton(felt { Engine.cmd("cropSwap") }, enabled = crop["swappable"].bool) {
                     Icon(Icons.Outlined.ScreenRotationAlt, tr("Swap orientation"))
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                ToggleButton(crop["levelling"].bool, { Engine.cmd("level", "on" to it) }) { IconText(Icons.Outlined.Straighten, tr("Level a line")) }
-                OutlinedButton({ Engine.cmd("cropReset") }) { IconText(Icons.Outlined.RestartAlt, tr("Reset")) }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ToggleButton(crop["levelling"].bool, feltSwitch { Engine.cmd("level", "on" to it) }) { IconText(Icons.Outlined.Straighten, tr("Level a line")) }
+                OutlinedButton(felt(HapticFeedbackType.Reject) { Engine.cmd("cropReset") }) { IconText(Icons.Outlined.RestartAlt, tr("Reset")) }
             }
             if (crop["levelling"].bool) Hint(tr("Drag along a horizon or an edge."))
         }
         "lens" -> {
-            val dev = Engine.s("develop")
-            Hint(dev["lensStatus"].string?.takeIf { it.isNotEmpty() }?.let { tr("Profile") + ": " + it } ?: tr("No lens profile"))
-            SwitchRow(tr("Automatic chromatic aberration"), dev["caCorrect"].bool) { Engine.cmd("caCorrect", "on" to it) }
+            LensProfile()
+            if (Engine.s("develop")["lensProfile"].bool) {
+                SwitchRow(tr("The profile's lateral CA correction"), Engine.s("develop")["lensTca"].bool) { Engine.cmd("lensTca", "on" to it) }
+            }
+            SwitchRow(tr("Automatic chromatic aberration"), Engine.s("develop")["caCorrect"].bool) { Engine.cmd("caCorrect", "on" to it) }
         }
         "noise" -> {
             val dev = Engine.s("develop")
@@ -186,14 +197,19 @@ fun ToolExtras(tool: Tool, index: Int? = null, adjust: (() -> Unit)? = null) {
             }
             dev["aiMsg"].string?.let { Hint(it) }
         }
+        "deblur", "maskdetail" -> {
+            AiStatus(Engine.s("develop")["deblur"], "deblurModel")
+            if (tool.id == "deblur") Hint(tr("For photos taken with a shaking camera, subjects that moved or focus that missed. To sharpen only a part, use the same sliders in a mask."))
+        }
         "selective" -> Bands()
         "looks" -> Looks()
-        "lab" -> LabPanel()
+        "match" -> MatchPanel()
+        "skin" -> SwitchRow(tr("Show the skin found"), Engine.s("skinShow").bool) { Engine.cmd("skinShow", "on" to it) }
         "profile" -> {
             ChoiceRow(c["profileNames"].strings, Engine.s("profileIndex").int ?: 0) { Engine.cmd("profile", "profile" to c["profiles"][it]["key"]) }
             Engine.s("profileHint").string?.takeIf { it.isNotEmpty() }?.let { Hint(it) }
+            if (hdrScreen()) SwitchRow(tr("HDR preview"), Engine.s("hdrPreview").bool) { Engine.cmd("hdrPreview", "on" to it) }
         }
-        "masks" -> MaskPanel(adjust)
         "presets" -> Presets()
         "curves" -> {
             ChoiceRow(listOf("Luma", tr("Red"), tr("Green"), tr("Blue")), Picks.curve) { Picks.curve = it }
@@ -205,7 +221,7 @@ fun ToolExtras(tool: Tool, index: Int? = null, adjust: (() -> Unit)? = null) {
         }
         // A phone shows the wheel its chip picked; the tablet's card all four.
         "wheels" -> {
-            val names = listOf(tr("Shadows"), tr("Midtones"), tr("Highlights"), tr("Global"))
+            val names = wheelNames.map { tr(it) }
             if (index != null) {
                 Box(Modifier.fillMaxWidth().padding(vertical = 4.dp), contentAlignment = Alignment.Center) {
                     ColorWheel(index, names[index], Modifier.height(170.dp))
@@ -280,6 +296,92 @@ fun ChoiceRow(names: List<String>, index: Int, modifier: Modifier = Modifier, pi
     }
 }
 
+/** A few choices side by side, connected: what a phone has room to show at once. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun Segments(names: List<String>, index: Int, modifier: Modifier = Modifier, pick: (Int) -> Unit) {
+    val haptics = LocalHapticFeedback.current
+    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
+        names.forEachIndexed { i, name ->
+            ToggleButton(
+                checked = i == index,
+                onCheckedChange = { haptics.performHapticFeedback(HapticFeedbackType.SegmentTick); pick(i) },
+                shapes = when (i) {
+                    0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                    names.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                    else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+                },
+                modifier = Modifier.weight(1f),
+            ) { Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+        }
+    }
+}
+
+/** The sliders `params` makes, made again only when what they depend on changes (the lens profile, the noise reduction's mode). */
+@Composable
+fun rememberParams(params: (() -> List<Param>)?): List<Param> {
+    val made by remember(params) { derivedStateOf(structuralEqualityPolicy()) { params?.invoke().orEmpty() } }
+    return made
+}
+
+/** Sliders on a phone: each a chip with its value, the one picked large under them. */
+@Composable
+fun ParamPicker(params: List<Param>, index: Int, select: (Int) -> Unit) {
+    val haptics = LocalHapticFeedback.current
+    val at = index.coerceIn(0, maxOf(0, params.lastIndex))
+    if (params.size > 1) LazyRow(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        itemsIndexed(params) { i, p ->
+            FilterChip(
+                selected = i == at,
+                onClick = { haptics.performHapticFeedback(HapticFeedbackType.SegmentTick); select(i) },
+                // Read here: a tick redraws the one chip.
+                label = { Text("${p.label}  ${p.text(p.current())}", maxLines = 1) },
+            )
+        }
+    }
+    params.getOrNull(at)?.let { ParamSlider(it, Modifier.padding(top = 4.dp), header = params.size == 1) }
+}
+
+/** A chip for something of the photo's (a LUT, a mask, a shape, a preset), with what takes it away. */
+@Composable
+fun RemovableChip(label: String, selected: Boolean, removes: String, remove: (() -> Unit)?, modifier: Modifier = Modifier, leading: (@Composable () -> Unit)? = null, pick: () -> Unit) {
+    val haptics = LocalHapticFeedback.current
+    InputChip(
+        selected = selected,
+        onClick = { haptics.performHapticFeedback(HapticFeedbackType.SegmentTick); pick() },
+        label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 140.dp)) },
+        leadingIcon = leading,
+        trailingIcon = remove?.let {
+            {
+                Icon(Icons.Outlined.Close, removes, Modifier.size(18.dp).clickable(role = Role.Button) {
+                    haptics.performHapticFeedback(HapticFeedbackType.Reject)
+                    it()
+                })
+            }
+        },
+        modifier = modifier,
+    )
+}
+
+/** What a LUT is exported as (`what`: the grade or LUT Lab's): the camera's formats and the editors'. */
+@Composable
+fun LutExports(what: String, before: () -> Unit = {}) {
+    val haptics = LocalHapticFeedback.current
+    val luts = listOf(
+        Triple(tr("33³ .cube · cameras and monitors"), "cube", 33), Triple(tr("65³ .cube · grading and editing"), "cube", 65),
+        Triple(tr("Panasonic VLT · 17³ .vlt"), "vlt", 17), Triple(tr("HALD CLUT · 64³ .png"), "png", 64),
+    )
+    LazyRow(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        itemsIndexed(luts) { _, (name, format, size) ->
+            AssistChip({
+                haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                before()
+                Engine.cmd("exportLut", "format" to format, "size" to size, "what" to what)
+            }, { Text(name.substringBefore(" · ")) })
+        }
+    }
+}
+
 /** A button's icon and label, Material's spacing between them. */
 @Composable
 fun IconText(icon: ImageVector, text: String) {
@@ -290,12 +392,13 @@ fun IconText(icon: ImageVector, text: String) {
 
 @Composable
 fun SwitchRow(title: String, on: Boolean, set: (Boolean) -> Unit) {
+    val turn = feltSwitch(set)
     Row(
-        Modifier.fillMaxWidth().clickable { set(!on) }.padding(vertical = 4.dp),
+        Modifier.fillMaxWidth().clickable { turn(!on) }.padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(title, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-        Switch(on, set)
+        Switch(on, turn)
     }
 }
 

@@ -3,6 +3,8 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+val abis = providers.gradleProperty("rawvibes.abis").get().split(',')
+
 android {
     namespace = "com.niconex.rawvibes"
     compileSdk { version = release(37) { minorApiLevel = 2 } }
@@ -14,6 +16,7 @@ android {
         targetSdk = 37
         versionCode = 1
         versionName = "0.1.0"
+        ndk { abiFilters += abis }
     }
 
     // A release key from the environment (CI secrets: RAWVIBES_KEYSTORE is the keystore's path), else the debug key: an
@@ -37,7 +40,7 @@ android {
     }
     buildFeatures { compose = true }
     // Compressed in the APK: a download a third smaller, unpacked once at install.
-    packaging { jniLibs { useLegacyPackaging = true } }
+    packaging { jniLibs { useLegacyPackaging = true; excludes += "**/libonnxruntime4j_jni.so" } }
     // The models and the lens database are read as files: stored, not compressed, they unpack faster.
     androidResources { noCompress += listOf("bin", "json", "onnx", "mo") }
 }
@@ -49,6 +52,8 @@ dependencies {
     implementation("androidx.compose.material:material-icons-extended:1.7.8")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.11.1")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0")
+    // The AI networks' runtime, which the Rust editor opens (core/src/segment.rs); its Java half is not used.
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.32.0")
 }
 
 // The Rust editor (android/rust) for each ABI into jniLibs, and the data it reads (models, lens database, translations)
@@ -57,7 +62,6 @@ val repo = rootDir.parentFile
 val ndk = androidComponents.sdkComponents.ndkDirectory.get().asFile
 fun rustLibs(variant: String) = layout.buildDirectory.dir("rust/$variant").get().asFile
 fun rust(variant: String) = tasks.register<Exec>("rust${variant.replaceFirstChar(Char::uppercase)}") {
-    val abis = providers.gradleProperty("rawvibes.abis").get().split(',')
     val out = rustLibs(variant)
     workingDir = repo
     // Only the ABIs asked for this time: one left from another build would ship too.

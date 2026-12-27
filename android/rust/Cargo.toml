@@ -12,3 +12,4 @@ crate-type = ["cdylib"]
 [dependencies]
 rawvibes-ffi = { path = "../../ffi" }
 jni = "0.22"
+rawvibes-core = { path = "../../core" }

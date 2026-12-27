@@ -13,7 +13,11 @@ import androidx.compose.material.icons.outlined.Face
 import androidx.compose.material.icons.outlined.FilterVintage
 import androidx.compose.material.icons.outlined.Grain
 import androidx.compose.material.icons.outlined.Layers
+import androidx.compose.material.icons.outlined.PhotoCamera
+import androidx.compose.material.icons.outlined.ImageSearch
 import androidx.compose.material.icons.outlined.Lens
+import androidx.compose.material.icons.outlined.MotionPhotosOff
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Science
 import androidx.compose.material.icons.outlined.Thermostat
@@ -37,9 +41,16 @@ class Param(
     val decimals: Int = 0,
     val unit: String = "",
     val neutral: () -> Double? = { null },
+    /** What it acts on, where its label does not tell (a LUT's place, a mixer's coefficient). */
+    val key: Any? = null,
     val value: () -> Double?,
     val send: (Double) -> Unit,
 ) {
+    /** The same slider, made again: what shows it need not start over at every tick. */
+    override fun equals(other: Any?): Boolean =
+        other is Param && other.label == label && other.key == key && other.min == min && other.max == max && other.decimals == decimals
+    override fun hashCode(): Int = 31 * label.hashCode() + key.hashCode()
+
     /** Where a reset goes: the neutral given, else 0 for a range across it, else its start. */
     fun rest(): Double = neutral() ?: if (bipolar()) 0.0 else min
     fun current(): Double = value() ?: rest()
@@ -63,8 +74,26 @@ private fun d(label: String, key: String, min: Double = -100.0, max: Double = 10
 
 private fun d0(label: String, key: String) = d(label, key, 0.0)
 
-/** The phase a tool belongs to: the tray's groups, in the order a photo is usually worked on. */
-enum class Phase(val label: String) { Light("Light and colour"), Geometry("Geometry"), Detail("Detail"), Grade("Grade"), Effects("Effects"), Local("Masks"), Lab("LUT Lab") }
+/** The editor's tabs (`ui.tab`), as on the desktop: the bar at the bottom of a phone, over the panel on a tablet. */
+enum class Section(val key: String, val label: String, val icon: ImageVector) {
+    Photo("photo", "Photo", Icons.Outlined.PhotoCamera), Grade("grade", "Grade", Icons.Outlined.Palette), Masks("masks", "Masks", Icons.Outlined.Layers),
+    Meta("meta", "Metadata", Icons.Outlined.Info), Lab("lab", "LUT Lab", Icons.Outlined.Science);
+
+    companion object {
+        /** The one open. */
+        fun current(): Section = Engine.s("tab").string.let { k -> entries.firstOrNull { it.key == k } } ?: Photo
+    }
+}
+
+/** The tray's groups, in the order a photo is usually worked on, each in its tab. */
+enum class Phase(val label: String, val section: Section) {
+    Light("Light and colour", Section.Photo), Geometry("Geometry", Section.Photo), Detail("Detail", Section.Photo),
+    Look("Look", Section.Grade), Balance("Balance", Section.Grade), Colour("Colour", Section.Grade), Effects("Effects", Section.Grade),
+    Mask("Detail", Section.Masks),
+}
+
+/** The four colour wheels, in the grade's order. */
+val wheelNames = listOf("Shadows", "Midtones", "Highlights", "Global")
 
 /**
  * A tool: its sliders, the section it switches off (`off`, its eye key) and whether it needs a RAW. `params` is a
@@ -79,11 +108,12 @@ class Tool(
     val raw: Boolean = false,
     /** All its sliders at once on a phone too, not one picked by chips: they are read together (the mixer's row). */
     val stacked: Boolean = false,
+    /** Whether it changes the photo by more than its sliders (a LUT, a reference, a curve). */
+    val changes: () -> Boolean = { false },
     val params: () -> List<Param>,
 )
 
-/** The tools the Android interface offers: the Photo and Grade tabs' sections that work with one finger. */
-// shortcut: no curves, colour wheels, masks, LUTs or LUT Lab yet; the tablet panel is where they would go first.
+/** The Photo and Grade tabs' tools, and the one only a mask has; the other tabs are a panel of their own. */
 fun tools(): List<Tool> {
     val dev = { Engine.s("develop") }
     val kelvins = Engine.constants["kelvinRange"].doubles
@@ -115,6 +145,9 @@ fun tools(): List<Tool> {
             (if (profile) listOf(d0("Distortion", "lens_dist_amount"), d0("Vignetting", "lens_vig_amount")) else emptyList()) + listOf(
                 d("Manual distortion", "lens_distortion"),
                 d("Manual vignetting", "lens_vignette"),
+                d("Midpoint", "lens_vignette_mid"),
+                d("Red/cyan fringe", "lens_ca_red"),
+                d("Blue/yellow fringe", "lens_ca_blue"),
                 d0("Purple fringe", "defringe"),
                 d0("Green fringe", "defringe_green"),
             )
@@ -124,43 +157,51 @@ fun tools(): List<Tool> {
             (if (ai) listOf(d0("Strength", "nr_ai_strength")) else listOf(d0("Luminance", "nr_luma"), d0("Detail", "nr_detail"))) +
                 d0("Chrominance", "nr_chroma")
         },
+        Tool("deblur", tr("Deblur"), Icons.Outlined.MotionPhotosOff, Phase.Detail, "d:Deblur", raw = true) { listOf(d0("Motion blur", "deblur_motion"), d0("Out of focus", "deblur_focus")) },
         Tool("detail", tr("Detail"), Icons.Outlined.Details, Phase.Detail, "d:Detail", raw = true) {
-            listOf(d0("Capture sharpening", "sharpen"), d0("Sharpening", "usm"), d("Sharpening radius", "usm_radius", 0.5, 3.0, 1), d0("Sharpening threshold", "usm_threshold"))
+            listOf(
+                d0("Capture sharpening", "sharpen"), d("Capture radius", "sharpen_radius", 0.5, 2.0, 1), d0("Sharpening", "usm"),
+                d("Sharpening radius", "usm_radius", 0.5, 3.0, 1), d0("Sharpening threshold", "usm_threshold"),
+            )
         },
-        Tool("looks", tr("LUTs"), Icons.Outlined.ViewInAr, Phase.Grade, "looks") {
+        Tool("looks", tr("LUTs"), Icons.Outlined.ViewInAr, Phase.Look, "looks", changes = { Engine.s("looks").array.isNotEmpty() }) {
             // The applied LUTs' intensities (a conversion has none).
             Engine.s("looks").array.withIndex().filter { it.value["kind"].string != "convert" }.map { (i, l) ->
-                Param(l["title"].string ?: "LUT", 0.0, 100.0, unit = "%", neutral = { 100.0 }, value = { Engine.s("looks")[i]["intensity"].double }) {
+                Param(l["title"].string ?: "LUT", 0.0, 100.0, unit = "%", neutral = { 100.0 }, key = i, value = { Engine.s("looks")[i]["intensity"].double }) {
                     Engine.cmd("layerIntensity", "which" to "look", "i" to i, "v" to it)
                 }
             }
         },
-        Tool("presets", tr("Presets"), Icons.Outlined.Bookmarks, Phase.Grade, "") { emptyList() },
-        Tool("warmth", tr("Warmth"), Icons.Outlined.WbSunny, Phase.Grade, "g:WhiteBalance") { listOf(p("Temperature", "temperature"), p("Tint", "tint")) },
-        Tool("tone", tr("Tone"), Icons.Outlined.Brightness6, Phase.Grade, "g:Tone") {
+        Tool("presets", tr("Presets"), Icons.Outlined.Bookmarks, Phase.Look, "") { emptyList() },
+        Tool("match", tr("Reference"), Icons.Outlined.ImageSearch, Phase.Look, "g:Match", changes = { Engine.s("matching").string == "set" }) {
+            if (Engine.s("matching").string != "set") emptyList()
+            else listOf(Param(tr("Strength"), 0.0, 100.0, neutral = { 100.0 }, value = { Engine.s("matchAmount").double }) { Engine.cmd("matchAmount", "v" to it) })
+        },
+        Tool("warmth", tr("Warmth"), Icons.Outlined.WbSunny, Phase.Balance, "g:WhiteBalance") { listOf(p("Temperature", "temperature"), p("Tint", "tint")) },
+        Tool("tone", tr("Tone"), Icons.Outlined.Brightness6, Phase.Balance, "g:Tone") {
             listOf(p("Exposure", "exposure", -3.0, 3.0, 2, " EV"), p("Contrast", "contrast"), p("Highlights", "highlights"), p("Shadows", "shadows"), p("Whites", "whites"), p("Blacks", "blacks"))
         },
-        Tool("curves", tr("Curves"), Icons.AutoMirrored.Outlined.ShowChart, Phase.Grade, "g:Curves") { emptyList() },
-        Tool("wheels", tr("Primary colour wheels"), Icons.Outlined.DonutLarge, Phase.Grade, "g:Wheels") {
+        Tool("curves", tr("Curves"), Icons.AutoMirrored.Outlined.ShowChart, Phase.Balance, "g:Curves", changes = { curved(0..3) }) { emptyList() },
+        Tool("wheels", tr("Primary colour wheels"), Icons.Outlined.DonutLarge, Phase.Balance, "g:Wheels") {
             // Each wheel's brightness; the chips pick the wheel shown.
-            listOf("Shadows", "Midtones", "Highlights", "Global").mapIndexed { i, name ->
+            wheelNames.mapIndexed { i, name ->
                 Param(tr(name), value = { Engine.s("wheels")[i]["luma"].double }) { Engine.cmd("wheelLuma", "i" to i, "v" to it) }
             }
         },
-        Tool("color", tr("Colour"), Icons.Outlined.Palette, Phase.Grade, "g:Color") {
+        Tool("color", tr("Colour"), Icons.Outlined.Palette, Phase.Colour, "g:Color") {
             listOf(p("Saturation", "saturation"), p("Vibrance", "vibrance"), p("Hue", "hue", -180.0, 180.0), p("Shadow saturation", "sat_shadows"), p("Highlight saturation", "sat_highlights"))
         },
-        Tool("selective", tr("Selective colour"), Icons.Outlined.Colorize, Phase.Grade, "g:Selective") {
+        Tool("selective", tr("Selective colour"), Icons.Outlined.Colorize, Phase.Colour, "g:Selective") {
             listOf(hue("Hue", 0), hue("Saturation", 1), hue("Luminance", 2))
         },
-        Tool("huecurves", tr("Hue curves"), Icons.Outlined.Waves, Phase.Grade, "g:HueCurves") { emptyList() },
-        Tool("skin", tr("Skin protection"), Icons.Outlined.Face, Phase.Grade, "g:Skin") {
+        Tool("huecurves", tr("Hue curves"), Icons.Outlined.Waves, Phase.Colour, "g:HueCurves", changes = { curved(4..6) }) { emptyList() },
+        Tool("skin", tr("Skin protection"), Icons.Outlined.Face, Phase.Colour, "g:Skin") {
             listOf(p("Protection", "skin", 0.0), p("Evenness", "skin_even", 0.0), p("Skin hue", "skin_hue"), p("Hue range", "skin_range"))
         },
-        Tool("film", tr("Film colour"), Icons.Outlined.FilterVintage, Phase.Grade, "g:Film") {
+        Tool("film", tr("Film colour"), Icons.Outlined.FilterVintage, Phase.Colour, "g:Film") {
             listOf(p("Subtractive saturation", "film_sat"), p("Colour density", "film_density", 0.0), p("Soft light", "soft_light", 0.0))
         },
-        Tool("mixer", tr("Channel mixer"), Icons.Outlined.Tune, Phase.Grade, "g:Mixer", stacked = true) {
+        Tool("mixer", tr("Channel mixer"), Icons.Outlined.Tune, Phase.Colour, "g:Mixer", stacked = true) {
             // An output row's mix of red, green and blue, from 100 % of its own channel; black & white from the luma weights.
             val mono = Engine.s("mixerMono").bool
             val luma = Engine.constants["luma"].doubles
@@ -168,7 +209,7 @@ fun tools(): List<Tool> {
             listOf("Red", "Green", "Blue").mapIndexed { i, name ->
                 val coeff = if (mono) 9 + i else row * 3 + i
                 val base = if (mono) Math.round(luma.getOrElse(i) { 0.0 } * 1000) / 10.0 else if (row == i) 100.0 else 0.0
-                Param(tr(name), -200.0, 200.0, neutral = { base }, value = { base + (Engine.s("mixer")[coeff].double ?: 0.0) }) {
+                Param(tr(name), -200.0, 200.0, neutral = { base }, key = coeff, value = { base + (Engine.s("mixer")[coeff].double ?: 0.0) }) {
                     Engine.cmd("mixer", "i" to coeff, "v" to it - base)
                 }
             }
@@ -177,11 +218,10 @@ fun tools(): List<Tool> {
             listOf(p("Amount", "vignette"), p("Midpoint", "vignette_mid"), p("Roundness", "vignette_round"), p("Feather", "vignette_feather"))
         },
         Tool("grain", tr("Film grain"), Icons.Outlined.Grain, Phase.Effects, "g:Grain") {
-            listOf(p("Amount", "grain", 0.0), p("Size", "grain_size"), p("Roughness", "grain_roughness"), p("Colour", "grain_color", 0.0))
+            listOf(p("Amount", "grain", 0.0), p("Size", "grain_size"), p("Roughness", "grain_roughness"), p("Colour", "grain_color", 0.0),
+                p("In the shadows", "grain_shadows"), p("In the highlights", "grain_highlights"))
         },
-        Tool("masks", tr("Masks"), Icons.Outlined.Layers, Phase.Local, "") { maskParams() },
-        // Only while a mask is adjusted: its detail and grain, which the grade's tools do not have.
-        Tool("lab", "LUT Lab", Icons.Outlined.Science, Phase.Lab, "") { emptyList() },
-        Tool("maskdetail", tr("Presence and noise"), Icons.Outlined.Grain, Phase.Local, "") { maskDetailParams() },
+        // Its detail and grain, which the grade's tools do not have.
+        Tool("maskdetail", tr("Presence and noise"), Icons.Outlined.Grain, Phase.Mask, "") { maskDetailParams() },
     )
 }

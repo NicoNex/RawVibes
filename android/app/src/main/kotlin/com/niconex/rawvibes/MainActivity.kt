@@ -1,5 +1,7 @@
 package com.niconex.rawvibes
 
+import android.app.ActivityManager
+import android.app.ApplicationExitInfo
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -122,9 +124,31 @@ class MainActivity : ComponentActivity() {
         Os.setenv("LANGUAGE", languages.distinct().joinToString(":"), true)
         val share = File(filesDir, "share")
         withContext(Dispatchers.IO) { unpack(share) }
+        withContext(Dispatchers.IO) { forgive(File(filesDir, "data/rawvibes/models")) }
         Engine.start(share.path)
         // Back to the folder or the photos of last time; the first time, the welcome rather than a picker out of nowhere.
         Engine.cmd("libraryResume", "pick" to false)
+    }
+
+    /**
+     * A network that was running when the app ended is not run a third time (`core/src/guard.rs`): unless it was the user
+     * who closed the app, as Android remembers. Only the run of that time is forgiven, not those that ended the app before.
+     */
+    private fun forgive(models: File) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
+        val exits = getSystemService(ActivityManager::class.java).getHistoricalProcessExitReasons(null, 0, 2)
+        val last = exits.firstOrNull() ?: return
+        val closed = setOf(ApplicationExitInfo.REASON_USER_REQUESTED, ApplicationExitInfo.REASON_USER_STOPPED, ApplicationExitInfo.REASON_EXIT_SELF)
+        if (last.reason !in closed) return
+        val before = exits.getOrNull(1)?.timestamp ?: 0
+        models.listFiles { f -> f.extension == "running" && f.lastModified() > before }?.forEach { mark ->
+            val written = mark.lastModified()
+            val runs = mark.readLines().dropLast(1)
+            if (runs.isEmpty()) mark.delete() else {
+                mark.writeText(runs.joinToString("") { "$it\n" })
+                mark.setLastModified(written)
+            }
+        }
     }
 
     /** `assets/share` into `share`, once per installed version. */
@@ -250,7 +274,9 @@ private fun Root() {
     }
     Dialogs()
     ExportSheet()
-    if (settings) PreviewSettings { settings = false }
+    // The default LUT folder from the first start: there to be found, and filled, by the file manager too.
+    LaunchedEffect(Unit) { LutImport.folder() }
+    if (settings) Preferences { settings = false }
 
     // The editor's messages, one at a time; one with a button answers with its id.
     val toast = Engine.toasts.firstOrNull()

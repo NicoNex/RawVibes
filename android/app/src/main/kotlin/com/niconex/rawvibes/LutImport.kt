@@ -3,10 +3,11 @@ package com.niconex.rawvibes
 import android.content.Context
 import android.net.Uri
 import android.os.Environment
-import android.provider.OpenableColumns
 import java.io.File
 import java.io.InputStream
 import java.util.zip.ZipInputStream
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * LUTs shared with RawVibes (Lumix Lab shares them zipped): each `.cube`, `.vlt` or HALD `.png` into the LUT folder, the
@@ -21,14 +22,9 @@ object LutImport {
         return ext in formats || ext == "png" && "hald" in name.lowercase()
     }
 
-    private fun name(context: Context, uri: Uri): String =
-        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
-            if (c.moveToFirst()) c.getString(0) else null
-        } ?: uri.lastPathSegment?.substringAfterLast('/') ?: ""
-
     /** Whether `uri` is something to import as LUTs rather than a photo to open. */
     fun accepts(context: Context, uri: Uri, type: String?): Boolean {
-        val n = name(context, uri).lowercase()
+        val n = Paths.name(context, uri).lowercase()
         return n.endsWith(".zip") || type?.contains("zip") == true || isLut(n)
     }
 
@@ -42,30 +38,36 @@ object LutImport {
      * The folder LUTs go into: the one set (made if it is gone), else the default one, made and set. Only an unset folder
      * falls back: one the user chose is never replaced.
      */
-    private fun folder(): File {
-        Engine.s("lutFolder").string?.takeIf { it.isNotEmpty() }?.let { return File(it).apply { mkdirs() } }
-        val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS), "RawVibes/LUT").apply { mkdirs() }
-        Engine.cmd("lutFolder", "path" to dir.path)
+    suspend fun folder(): File {
+        // The editor's state is the main thread's.
+        val set = withContext(Dispatchers.Main) {
+            Engine.awaitState()
+            Engine.s("lutFolder").string?.takeIf { it.isNotEmpty() }
+        }
+        val dir = set?.let(::File) ?: File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS), "RawVibes/LUT")
+        withContext(Dispatchers.IO) { dir.mkdirs() }
+        if (set == null) Engine.cmd("lutFolder", "path" to dir.path)
         return dir
     }
 
-    /** `input` whole, unless it runs past [MAX_BYTES]. */
-    private fun read(input: InputStream): ByteArray? {
-        val out = java.io.ByteArrayOutputStream()
+    /** `input` into `out`, unless it runs past [MAX_BYTES]. */
+    private fun write(input: InputStream, out: File): Boolean = out.outputStream().use { o ->
         val buf = ByteArray(64 shl 10)
-        while (true) {
-            val n = input.read(buf)
-            if (n < 0) return out.toByteArray()
-            out.write(buf, 0, n)
-            if (out.size() > MAX_BYTES) return null
+        var left = MAX_BYTES
+        var n = input.read(buf)
+        while (n in 0..left) {
+            o.write(buf, 0, n)
+            left -= n
+            n = input.read(buf)
         }
+        n < 0
     }
 
     /**
      * `uris` unpacked into the LUT folder. Only a file's own name is kept from inside a zip, never its folders: nothing is
      * written outside the LUT folder. A LUT already there, under its name or a numbered one, is not copied again.
      */
-    fun import(context: Context, uris: List<Uri>): Result {
+    suspend fun import(context: Context, uris: List<Uri>): Result {
         val dir = folder()
         val added = mutableListOf<String>()
         val errors = mutableListOf<String>()
@@ -73,18 +75,23 @@ object LutImport {
         fun save(raw: String, input: InputStream) {
             val base = raw.substringAfterLast('/').substringAfterLast('\\')
             if (base.isEmpty() || base.startsWith(".") || !isLut(base)) return
-            val bytes = read(input) ?: return run { errors += base }
-            val stem = base.substringBeforeLast('.')
-            val ext = base.substringAfterLast('.')
-            val names = generateSequence(1) { it + 1 }.map { if (it == 1) File(dir, base) else File(dir, "$stem ($it).$ext") }
-            val taken = names.takeWhile { it.exists() }.toList()
-            if (taken.any { it.length() == bytes.size.toLong() && it.readBytes().contentEquals(bytes) }) return
-            val out = names.first { !it.exists() }
-            out.writeBytes(bytes)
-            added += out.name
+            // Beside its place, then moved there whole: the editor watches the folder.
+            val part = File(dir, ".$base.part")
+            try {
+                if (!write(input, part)) return run { errors += base }
+                val stem = base.substringBeforeLast('.')
+                val ext = base.substringAfterLast('.')
+                val names = generateSequence(1) { it + 1 }.map { if (it == 1) File(dir, base) else File(dir, "$stem ($it).$ext") }
+                val taken = names.takeWhile { it.exists() }.toList()
+                if (taken.any { it.length() == part.length() && it.readBytes().contentEquals(part.readBytes()) }) return
+                val out = names.first { !it.exists() }
+                if (part.renameTo(out)) added += out.name else errors += base
+            } finally {
+                part.delete()
+            }
         }
         for (uri in uris) {
-            val n = name(context, uri)
+            val n = Paths.name(context, uri)
             runCatching {
                 context.contentResolver.openInputStream(uri)?.use { input ->
                     if (n.lowercase().endsWith(".zip") || !isLut(n)) {

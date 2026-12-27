@@ -87,7 +87,7 @@ fun LibraryScreen() {
                 title = { Text(crumbs.lastOrNull()["name"].string ?: "RawVibes", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 subtitle = { Text(lib["count"].string ?: "") },
                 navigationIcon = {
-                    if (crumbs.size > 1) IconButton({ act("Up") }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, tr("Folder above")) }
+                    if (crumbs.size > 1) IconButton(felt { act("Up") }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, tr("Folder above")) }
                 },
                 actions = {
                     IconButton({ Engine.cmd("libraryChoose") }) { Icon(Icons.Outlined.CreateNewFolder, tr("Open Folder…")) }

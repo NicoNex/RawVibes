@@ -21,18 +21,22 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.CreateNewFolder
 import androidx.compose.material.icons.outlined.FileOpen
 import androidx.compose.material.icons.outlined.SaveAlt
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.InputChip
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedIconButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -43,6 +47,8 @@ import kotlinx.serialization.json.JsonElement
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -57,37 +63,44 @@ import androidx.compose.ui.unit.dp
 @Composable
 fun Looks() {
     val haptics = LocalHapticFeedback.current
-    // The browser renders the cards' previews only while it is open, on the editor's Grade tab.
+    // The browser renders the cards' previews only while it is open.
     DisposableEffect(Unit) {
-        Engine.cmd("tab", "tab" to "grade")
         Engine.cmd("browse", "on" to true)
         onDispose {
             Engine.cmd("browse", "on" to false)
-            if (Engine.s("tab").string == "grade") Engine.cmd("tab", "tab" to "photo")
+            // The field goes with the tool: what it looked for too.
+            Engine.cmd("search", "text" to "")
         }
     }
     val looks = Engine.s("looks").array
     if (looks.isNotEmpty()) {
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(looks.size) { i ->
-                InputChip(
-                    selected = looks[i]["on"].bool,
-                    onClick = { Engine.cmd("layerOn", "which" to "look", "i" to i, "on" to !looks[i]["on"].bool) },
-                    label = { Text(looks[i]["title"].string ?: "", maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(120.dp)) },
-                    trailingIcon = {
-                        Icon(Icons.Outlined.Close, tr("Remove"), Modifier.size(18.dp).clickable {
-                            haptics.performHapticFeedback(HapticFeedbackType.Reject)
-                            Engine.cmd("layerRemove", "which" to "look", "i" to i)
-                        })
-                    },
-                )
+                RemovableChip(looks[i]["title"].string ?: "", looks[i]["on"].bool, tr("Remove"), { Engine.cmd("layerRemove", "which" to "look", "i" to i) }) {
+                    Engine.cmd("layerOn", "which" to "look", "i" to i, "on" to !looks[i]["on"].bool)
+                }
             }
         }
+        BlendPicker("lookBlend", looks.size)
     }
+    var search by remember { mutableStateOf<String?>(null) }
+    search?.let { text ->
+        // Ready to type in: opening it is asking for the keyboard.
+        val focus = remember { FocusRequester() }
+        LaunchedEffect(Unit) { focus.requestFocus() }
+        OutlinedTextField(
+            text, { search = it; Engine.cmd("search", "text" to it) }, placeholder = { Text(tr("Search LUTs")) }, singleLine = true,
+            trailingIcon = { IconButton({ search = null; Engine.cmd("search", "text" to "") }) { Icon(Icons.Outlined.Close, tr("Close")) } },
+            modifier = Modifier.fillMaxWidth().padding(top = 4.dp).focusRequester(focus),
+        )
+    }
+    // "All folders" and one more are one folder: nothing to pick.
+    val groups = Engine.s("groups").strings
+    if (groups.size > 2) ChoiceRow(groups, Engine.s("groupIndex").int ?: 0, Modifier.padding(top = 4.dp)) { Engine.cmd("group", "i" to it) }
     val cards = Engine.gallery
     val candidate = Engine.s("candidate").int
     if (cards.isEmpty()) {
-        Hint(tr("Choose a folder with .cube files"))
+        Hint(tr(if (search.isNullOrEmpty()) "Choose a folder with .cube files" else "No LUTs"))
     } else {
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(vertical = 6.dp)) {
             items(cards, key = { it.first }) { (i, card) ->
@@ -104,7 +117,8 @@ fun Looks() {
         }
         if (candidate != null) Hint(tr("Tap it again to add it."))
     }
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (search == null && cards.size > 6) OutlinedIconButton({ search = "" }) { Icon(Icons.Outlined.Search, tr("Search LUTs")) }
         OutlinedButton({ Engine.cmd("chooseFolder") }) { IconText(Icons.Outlined.CreateNewFolder, tr("LUT folder")) }
         OutlinedButton({ Engine.cmd("layerAdd", "which" to "look", "kind" to "file") }) { IconText(Icons.Outlined.FileOpen, tr("From a file")) }
     }
@@ -159,21 +173,11 @@ fun Presets() {
     if (presets.isEmpty()) Hint(tr("The grade is saved with all its settings and can be applied to any photo."))
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         for (p in presets) {
-            InputChip(
-                selected = false,
-                onClick = {
-                    haptics.performHapticFeedback(HapticFeedbackType.Confirm)
-                    Engine.cmd("presetApply", "path" to p["path"].key)
-                },
-                label = { Text(p["name"].string ?: "") },
-                trailingIcon = {
-                    Icon(Icons.Outlined.Close, tr("Remove"), Modifier.size(18.dp).clickable { deleting = p })
-                },
-            )
+            RemovableChip(p["name"].string ?: "", false, tr("Remove"), { deleting = p }) { Engine.cmd("presetApply", "path" to p["path"].key) }
         }
     }
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
-        AssistChip({ Engine.cmd("presetSave") }, { Text(tr("Save Current Grade…")) }, leadingIcon = { Icon(Icons.Outlined.SaveAlt, null) })
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
+        AssistChip(felt { Engine.cmd("presetSave") }, { Text(tr("Save Current Grade…")) }, leadingIcon = { Icon(Icons.Outlined.SaveAlt, null) })
         AssistChip({ Engine.cmd("presetImport") }, { Text(tr("Import…")) }, leadingIcon = { Icon(Icons.Outlined.FileOpen, null) })
     }
 }

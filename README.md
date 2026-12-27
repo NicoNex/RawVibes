@@ -208,7 +208,7 @@ water, buildings, mountains, ground, animals, vehicles and snow. What AI finds i
 | Mask | Selects |
 |---|---|
 | AI: sky, people and 14 more | What [SAM 3](https://github.com/facebookresearch/sam3) finds, refined along the photo's edges, with a step of its own for sky through branches |
-| AI: subject, background | What [BiRefNet](https://github.com/ZhengPeng7/BiRefNet) mattes, fine hair included |
+| AI: subject, background | What [BiRefNet](https://github.com/ZhengPeng7/BiRefNet) mattes, fine hair included (on Android, [RMBG-1.4](https://huggingface.co/briaai/RMBG-1.4)) |
 | Linear, radial | A gradient you drag on the photo |
 | Brush | What you paint; *Follow edges* (`A`) keeps it on the colour under its centre |
 | Tones, colour | A range of brightness, or the colours like the one you click |
@@ -218,7 +218,7 @@ water, buildings, mountains, ground, animals, vehicles and snow. What AI finds i
 - **Every grading tool in every mask:** wheels, curves, selective colour, plus clarity,
   sharpness, deblurring, dehaze, noise and grain of its own.
 - **Private:** the networks run on your GPU (NVIDIA, AMD or DirectML on Windows) or, more
-  slowly, on the CPU, as on macOS. No photo leaves the computer.
+  slowly, on the CPU, as on macOS and Android. No photo leaves the device.
 
 <img src="docs/screenshots/masks.jpg" alt="Masks tab of RawVibes (GTK interface): a sheep selected as the subject by AI in one click, fleece edges included, and shown in red" width="100%">
 
@@ -427,6 +427,7 @@ and the others as well as on V-Log.
 ```
 core/    rawvibes-core: RAW development, colour science, profiles, lens corrections, metadata, LUT I/O, GPU engine (wgpu + WGSL), AI denoise and masks, film grain
 gtk/     rawvibes: GTK4 / libadwaita desktop app (Relm4)
+android/ Material 3 Expressive app for phones and tablets (Jetpack Compose), on the same editor
 qt/      rawvibes-qt: Qt 6 / QML desktop app (cxx-qt), with the HDR swapchain preview
 models/  RawNIND denoise weights (fetched with `make models`), SAM 3's prompts
 po/      translations (gettext)
@@ -497,6 +498,22 @@ installer is not signed: if SmartScreen stops it, choose *More info*, then
 declarative, svg, tools), libjxl, gettext, lensfun, cmake and nasm, plus
 [Inno Setup](https://jrsoftware.org/isinfo.php), and run `make setup-qt`; it downloads
 ONNX Runtime and DirectML into the installer.
+
+---
+
+### Android (9 or later, arm64)
+
+Every push to `master` also builds an APK, an artifact of the same workflow run. From source,
+with the Android SDK and NDK and `cargo-ndk`:
+
+```sh
+make install-android        # the release APK, built and installed over adb
+make install-android-debug  # the debug one
+```
+
+The app opens RAW files and photos from other apps, and imports the LUTs shared with it, zipped
+or not, as Lumix Lab does. The AI networks are downloaded when first needed and run on the
+phone; SAM 3's takes some 2.5 GB of memory.
 
 ---
 
@@ -597,7 +614,8 @@ GPU.
 **Is it free?**
 Yes. RawVibes is free software under the GPL-3.0. The RawNIND weights are
 GPL-3.0 / CC-BY-4.0, BiRefNet's are MIT and SAM 3's, downloaded apart, are under Meta's
-SAM License (see [models/README.md](models/README.md)); the lensfun
+SAM License; the Android app downloads RMBG-1.4 instead of BiRefNet, whose BRIA licence is
+for non-commercial use only (see [models/README.md](models/README.md)); the lensfun
 database is CC-BY-SA 3.0 (see [LENSFUN.md](LENSFUN.md)).
 
 ## License

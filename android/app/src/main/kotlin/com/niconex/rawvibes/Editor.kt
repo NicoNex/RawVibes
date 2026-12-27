@@ -45,7 +45,6 @@ import androidx.compose.material.icons.automirrored.outlined.Undo
 import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.CameraAlt
 import androidx.compose.material.icons.outlined.Flare
-import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Compare
 import androidx.compose.material.icons.outlined.ContentCopy
@@ -55,10 +54,9 @@ import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.IosShare
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.RestartAlt
-import androidx.compose.material.icons.outlined.Speed
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
-import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -100,11 +98,24 @@ import androidx.compose.ui.text.style.Hyphens
 import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.ShortNavigationBar
+import androidx.compose.material3.ShortNavigationBarDefaults
+import androidx.compose.material3.ShortNavigationBarItem
+import androidx.compose.runtime.key
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 
 /**
- * The editor. A phone holds it upright, as Snapseed: the photo, then the tool tray under the thumb; a tool replaces the tray
- * with its sliders. A tablet (or a phone on its side) gets the photo beside a panel with every tool open at once.
+ * The editor. A phone holds it upright, as Snapseed: the photo, the open tab's tools under the thumb and the tabs at the
+ * bottom; a tool replaces both with its sliders. A tablet (or a phone on its side) gets the photo beside a panel with the
+ * tab's tools open at once.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -113,31 +124,21 @@ fun EditorScreen(scale: Float, openSettings: () -> Unit) {
     var active by rememberSaveable { mutableStateOf<String?>(null) }
     val tool = all.firstOrNull { it.id == active }
     val haptics = LocalHapticFeedback.current
-
-    val inMasks by remember { derivedStateOf { masking() } }
-    // Out here: closing a tool brings the tray back where it was scrolled to.
-    val tray = rememberLazyListState()
+    val section by remember { derivedStateOf(Section::current) }
+    // Out here: closing a tool, or coming back to a tab, brings its tray back where it was scrolled to.
+    val trays = Section.entries.associateWith { key(it) { rememberLazyListState() } }
 
     fun open(t: Tool?) {
-        // The crop is edited on the photo while its tool is open; the masks while theirs is, and their adjustments after.
+        // The crop is edited on the photo while its tool is open.
         if ((tool?.id == "crop") != (t?.id == "crop")) Engine.cmd("cropEdit", "on" to (t?.id == "crop"))
-        if (t?.id == "masks" && !inMasks) Engine.cmd("tab", "tab" to "masks")
-        // LUT Lab is a tab of the editor's own: the photo shows the combined LUT while it is open.
-        if (t?.id == "lab") Engine.cmd("tab", "tab" to "lab") else if (tool?.id == "lab") Engine.cmd("tab", "tab" to "photo")
         if (t != null) haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
         active = t?.id
     }
 
-    fun wholePhoto() {
-        Engine.cmd("tab", "tab" to "photo")
-        active = null
-    }
-
     BackHandler {
         when {
-            tool?.id == "masks" -> wholePhoto()
             tool != null -> open(null)
-            inMasks -> wholePhoto()
+            section != Section.Photo -> Engine.cmd("tab", "tab" to Section.Photo.key)
             else -> leave()
         }
     }
@@ -146,28 +147,29 @@ fun EditorScreen(scale: Float, openSettings: () -> Unit) {
         val wide = maxWidth >= 840.dp || (maxWidth > maxHeight && maxWidth >= 600.dp)
         val panel = if (maxWidth >= 1000.dp) 400.dp else 340.dp
         val titled = maxWidth >= 600.dp
+        // At most this much under the photo: a long panel (LUT Lab, curves) scrolls, the photo stays in sight.
+        val most = maxHeight * 0.55f
         // Upright, the crop tool is open exactly while the crop is edited, however that began (the tablet's card,
         // before a rotation).
         val editing by remember { derivedStateOf { Engine.s("crop")["editing"].bool } }
         LaunchedEffect(editing, wide) {
             if (!wide && editing != (active == "crop")) active = if (editing) "crop" else null
         }
-        val slide = MaterialTheme.motionScheme.fastSpatialSpec<androidx.compose.ui.unit.IntOffset>()
+        val slide = MaterialTheme.motionScheme.fastSpatialSpec<IntOffset>()
         val fade = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
         Column(Modifier.fillMaxSize()) {
             EditorBar(openSettings, showTitle = titled)
             if (wide) {
                 Row(Modifier.weight(1f)) {
-                    PhotoCanvas(scale, null, Modifier.weight(1f).fillMaxHeight(), masking = inMasks)
-                    SidePanel(all, Modifier.width(panel).fillMaxHeight())
+                    PhotoCanvas(scale, null, Modifier.weight(1f).fillMaxHeight(), masking = section == Section.Masks)
+                    SidePanel(all, section, Modifier.width(panel).fillMaxHeight())
                 }
             } else {
                 var index by remember(active) { mutableIntStateOf(0) }
-                val params = rememberParams(tool)
-                // Drawing masks takes the finger on the photo: no slider to move with it then.
-                val drawing = inMasks && (tool == null || tool.id == "masks")
-                val adjuster = tool?.takeUnless { drawing }?.let { Adjuster(params, index.coerceIn(0, maxOf(0, params.lastIndex))) { index = it } }
-                PhotoCanvas(scale, adjuster, Modifier.weight(1f).fillMaxWidth(), masking = drawing)
+                val params = rememberParams(tool?.params)
+                val adjuster = tool?.let { Adjuster(params, index.coerceIn(0, maxOf(0, params.lastIndex))) { index = it } }
+                // Without a tool, the finger draws the masks on the Masks tab; with one it moves the tool's slider.
+                PhotoCanvas(scale, adjuster, Modifier.weight(1f).fillMaxWidth(), masking = section == Section.Masks && tool == null)
                 AnimatedContent(
                     tool,
                     transitionSpec = {
@@ -176,20 +178,59 @@ fun EditorScreen(scale: Float, openSettings: () -> Unit) {
                     contentKey = { it?.id },
                     label = "tools",
                 ) { t ->
-                    if (t == null) {
-                        Column {
-                            if (inMasks) MaskBanner(back = { open(all.first { it.id == "masks" }) }, done = ::wholePhoto)
-                            ToolTray(all.filter { it.inTray(inMasks) }, tray, ::open)
+                    if (t == null) SectionTray(all, section, trays, most, ::open) else ToolPanel(t, index, most, { index = it }) { open(null) }
+                }
+            }
+        }
+    }
+}
+
+/** The bottom of a phone's screen: what the open tab offers, and the tabs. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SectionTray(all: List<Tool>, section: Section, trays: Map<Section, LazyListState>, most: Dp, open: (Tool) -> Unit) {
+    Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)) {
+        Column(Modifier.imePadding()) {
+            AnimatedContent(section, label = "tab") { s ->
+                val tray = @Composable { ToolTray(all.filter { it.on(s) }, trays.getValue(s), open) }
+                when (s) {
+                    Section.Photo, Section.Grade -> tray()
+                    else -> Column(
+                        Modifier.fillMaxWidth().heightIn(max = most).verticalScroll(rememberScrollState()).padding(top = 12.dp),
+                    ) {
+                        val inset = Modifier.padding(horizontal = 16.dp)
+                        when (s) {
+                            Section.Masks -> MasksTray(inset, tray)
+                            Section.Meta -> Column(inset) { InfoContent() }
+                            else -> Column(inset.padding(bottom = 12.dp)) { LabPanel() }
                         }
-                    } else if (t.id == "masks") {
-                        // Done leaves the masks; "Adjust this mask" goes to the grade's tools, which then act on it.
-                        ToolPanel(t, index, { index = it }, adjust = { active = null }, done = ::wholePhoto)
-                    } else {
-                        // Its own tool's sliders: while it slides away, the next tool's are not its.
-                        ToolPanel(t, index, { index = it }) { open(null) }
                     }
                 }
             }
+            // Not over a keyboard: there is little room left, and it is for the field.
+            if (!WindowInsets.isImeVisible) SectionBar(section, ShortNavigationBarDefaults.windowInsets)
+        }
+    }
+}
+
+/** The editor's tabs, an icon over each name. */
+@Composable
+private fun SectionBar(section: Section, insets: WindowInsets) {
+    val haptics = LocalHapticFeedback.current
+    ShortNavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer, windowInsets = insets) {
+        for (s in Section.entries) {
+            ShortNavigationBarItem(
+                selected = s == section,
+                onClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                    if (s != section) {
+                        letGo()
+                        Engine.cmd("tab", "tab" to s.key)
+                    }
+                },
+                icon = { Icon(s.icon, null) },
+                label = { Text(tr(s.label), maxLines = 1) },
+            )
         }
     }
 }
@@ -200,8 +241,6 @@ fun EditorScreen(scale: Float, openSettings: () -> Unit) {
 private fun EditorBar(openSettings: () -> Unit, showTitle: Boolean) {
     val haptics = LocalHapticFeedback.current
     var menu by remember { mutableStateOf(false) }
-    var info by remember { mutableStateOf(false) }
-    if (info) InfoSheet { info = false }
     val hasPhoto = Engine.s("hasPhoto").bool
     TopAppBar(
         title = {
@@ -237,13 +276,22 @@ private fun EditorBar(openSettings: () -> Unit, showTitle: Boolean) {
             ) {
                 Icon(Icons.Outlined.Compare, null, Modifier.alpha(if (hasPhoto) 1f else 0.38f))
             }
-            FilledTonalButton({ Engine.cmd("exportPhoto") }, enabled = hasPhoto) { IconText(Icons.Outlined.IosShare, tr("Export")) }
+            FilledTonalButton(felt { Engine.cmd("exportPhoto") }, enabled = hasPhoto) { IconText(Icons.Outlined.IosShare, tr("Export")) }
             IconButton({ menu = true }) { Icon(Icons.Outlined.MoreVert, tr("More")) }
             DropdownMenu(menu, { menu = false }) {
+                // `on` makes it a switch: its tick, and the menu stays open.
                 @Composable
-                fun item(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, enabled: Boolean = true, run: () -> Unit) =
-                    DropdownMenuItem({ Text(label) }, { menu = false; run() }, leadingIcon = { Icon(icon, null) }, enabled = enabled)
-                item(tr("Information"), Icons.Outlined.Info, hasPhoto) { info = true }
+                fun item(label: String, icon: ImageVector, enabled: Boolean = true, on: Boolean? = null, run: () -> Unit) = DropdownMenuItem(
+                    { Text(label) },
+                    {
+                        if (on == null) menu = false
+                        else haptics.performHapticFeedback(if (on) HapticFeedbackType.ToggleOff else HapticFeedbackType.ToggleOn)
+                        run()
+                    },
+                    leadingIcon = { Icon(icon, null) },
+                    trailingIcon = { if (on == true) Icon(Icons.Outlined.Check, tr("On")) },
+                    enabled = enabled,
+                )
                 item(tr("As in camera"), Icons.Outlined.CameraAlt, Engine.s("raw").bool) { Engine.cmd("asInCamera") }
                 item(tr("Copy Edits"), Icons.Outlined.ContentCopy, hasPhoto) { Engine.cmd("copyEdits") }
                 item(tr("Paste Edits"), Icons.Outlined.ContentPaste, Engine.s("clipboard").bool) { Engine.cmd("pasteEdits") }
@@ -254,77 +302,73 @@ private fun EditorBar(openSettings: () -> Unit, showTitle: Boolean) {
                 HorizontalDivider()
                 // What to watch the exposure by: a scope in the photo's corner, and the clipped areas painted on it.
                 val context = LocalContext.current
-                @Composable
-                fun toggle(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, on: Boolean, set: (Boolean) -> Unit) =
-                    DropdownMenuItem(
-                        { Text(label) },
-                        {
-                            haptics.performHapticFeedback(if (on) HapticFeedbackType.ToggleOff else HapticFeedbackType.ToggleOn)
-                            set(!on)
-                        },
-                        leadingIcon = { Icon(icon, null) },
-                        trailingIcon = { if (on) Icon(Icons.Outlined.Check, null) },
-                    )
-                toggle(tr("Scopes"), Icons.Outlined.BarChart, Prefs.scopes) { Prefs.setScopes(context, it) }
-                toggle(tr("Clipping warning"), Icons.Outlined.Flare, Engine.s("overlay").bool) { Engine.cmd("overlay", "on" to it) }
+                val clipping = Engine.s("overlay").bool
+                item(tr("Scopes"), Icons.Outlined.BarChart, on = Prefs.scopes) { Prefs.setScopes(context, !Prefs.scopes) }
+                item(tr("Clipping warning"), Icons.Outlined.Flare, on = clipping) { Engine.cmd("overlay", "on" to !clipping) }
                 HorizontalDivider()
-                item(tr("Preview"), Icons.Outlined.Speed, run = openSettings)
+                item(tr("Preferences"), Icons.Outlined.Settings, run = openSettings)
             }
         },
         colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
     )
 }
 
-/** Back to the photos, the crop's editing ended first: it would be on still when the next photo opens. */
-private fun leave() {
+/** Ends what takes the touches on the photo, the crop's editing and the grey's picker: their buttons go out of sight. */
+private fun letGo() {
     if (Engine.s("crop")["editing"].bool) Engine.cmd("cropEdit", "on" to false)
+    if (Engine.s("picker").bool) Engine.cmd("pick", "on" to false)
+}
+
+/** Back to the photos; what was being edited on this one is not still on when the next opens. */
+private fun leave() {
+    letGo()
     Engine.cmd("libraryShow")
 }
 
-/** Whether `tool` works on the photo open: development tools need a RAW, a mask's detail a mask. */
-private fun Tool.usable(): Boolean = Engine.s("hasPhoto").bool && (!raw || Engine.s("raw").bool) && !(id == "crop" && Engine.s("chart").bool) &&
-    !(id == "maskdetail" && Engine.s("masks")["selected"].isNull)
+/** Whether the tool works on the photo open: development tools need a RAW. */
+private fun Tool.usable(): Boolean = Engine.s("hasPhoto").bool && (!raw || Engine.s("raw").bool) && !(id == "crop" && Engine.s("chart").bool)
 
-/** The grade's tools that also act on a mask (`GradeTools(mask: true)`), with the masks' own. */
-private val maskTools = setOf("masks", "maskdetail", "warmth", "tone", "curves", "wheels", "color", "selective", "huecurves", "skin", "film", "mixer")
+/** The photo open is not a RAW (known only once it is loaded). */
+private fun developed(): Boolean = Engine.s("canvas").string == "image" && Engine.s("hasPhoto").bool && !Engine.s("raw").bool
 
-/** Whether the tray shows `tool`: while a mask is adjusted, only what acts on it. */
-private fun Tool.inTray(masks: Boolean): Boolean = if (masks) id in maskTools else id != "maskdetail"
+/** The grade's tools that also act on a mask (`GradeTools(mask: true)`). */
+private val maskTools = setOf("warmth", "tone", "curves", "wheels", "color", "selective", "huecurves", "skin", "film", "mixer")
+
+/** Whether tab `s` offers the tool: the Masks tab the grade's that act on a mask too, and none a photo cannot use. */
+private fun Tool.on(s: Section): Boolean = (phase.section == s || (s == Section.Masks && id in maskTools)) && !(raw && developed())
 
 private fun Tool.off(): Boolean = eye in Engine.s("off").strings
-
-/** `t`'s sliders, made again only when what they depend on changes (the lens profile, the noise reduction's mode). */
-@Composable
-private fun rememberParams(t: Tool?): List<Param> {
-    val params by remember(t) { derivedStateOf { t?.params?.invoke().orEmpty() } }
-    return params
-}
 
 /** The tools in a row under the thumb, in their phases' order, each phase named over its first. */
 @Composable
 private fun ToolTray(all: List<Tool>, state: LazyListState, open: (Tool) -> Unit) {
-    Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)) {
+    Column {
+        if (all.any { it.phase.section == Section.Photo } && developed()) {
+            Box(Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp)) { Hint(tr("RAW development: open a RAW file to use it")) }
+        }
         LazyRow(
-            Modifier.fillMaxWidth().navigationBarsPadding(),
+            Modifier.fillMaxWidth(),
             state = state,
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 14.dp),
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             itemsIndexed(all, key = { _, t -> t.id }) { i, t ->
                 val first = i == 0 || all[i - 1].phase != t.phase
-                Column {
-                    // Wider than its tile: it runs on over the next ones, which have none.
-                    Text(
-                        if (first) tr(t.phase.label) else "",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                        maxLines = 1,
-                        softWrap = false,
-                        modifier = Modifier.width(76.dp).wrapContentWidth(Alignment.Start, unbounded = true).padding(start = 8.dp, bottom = 4.dp),
-                    )
-                    ToolTile(t, open)
+                Row {
+                    Column {
+                        // Wider than its tile: it runs on over the next ones, which have none.
+                        Text(
+                            if (first) tr(t.phase.label) else "",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.width(76.dp).wrapContentWidth(Alignment.Start, unbounded = true).padding(start = 8.dp, bottom = 4.dp),
+                        )
+                        ToolTile(t, open)
+                    }
+                    if (i < all.lastIndex && all[i + 1].phase != t.phase) Spacer(Modifier.width(12.dp))
                 }
-                if (i < all.lastIndex && all[i + 1].phase != t.phase) Spacer(Modifier.width(12.dp))
             }
         }
     }
@@ -350,8 +394,8 @@ private fun ToolTile(t: Tool, open: (Tool) -> Unit) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(t.icon, null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
                 // A dot on the tools that change the photo: where the edits are, at a glance.
-                val params = rememberParams(t)
-                val moved by remember(params) { derivedStateOf { params.any(Param::moved) } }
+                val params = rememberParams(t.params)
+                val moved by remember(params) { derivedStateOf { params.any(Param::moved) || t.changes() } }
                 if (usable && moved) {
                     Box(Modifier.align(Alignment.TopEnd).padding(7.dp).size(8.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
                 }
@@ -386,16 +430,13 @@ private fun EyeButton(t: Tool) {
 private fun resetTool(params: List<Param>) = params.filter(Param::moved).forEach { it.send(it.rest()) }
 
 /** A tool open on a phone: its name and actions, what it offers over its sliders, the sliders as chips, one slider large. */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun ToolPanel(t: Tool, index: Int, select: (Int) -> Unit, adjust: (() -> Unit)? = null, done: () -> Unit) {
+private fun ToolPanel(t: Tool, index: Int, most: Dp, select: (Int) -> Unit, done: () -> Unit) {
     val haptics = LocalHapticFeedback.current
-    val params = rememberParams(t)
+    val params = rememberParams(t.params)
     Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)) {
-        // At most most of the screen: a long tool (LUT Lab, curves) scrolls, the photo stays in sight.
-        val most = (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * 0.6f).dp
         Column(
-            Modifier.fillMaxWidth().heightIn(max = most).verticalScroll(rememberScrollState()).navigationBarsPadding()
+            Modifier.fillMaxWidth().imePadding().heightIn(max = most).verticalScroll(rememberScrollState()).navigationBarsPadding()
                 .padding(horizontal = 16.dp).padding(top = 8.dp, bottom = 12.dp).animateContentSize(),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -404,14 +445,11 @@ private fun ToolPanel(t: Tool, index: Int, select: (Int) -> Unit, adjust: (() ->
                 Text(t.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 EyeButton(t)
                 if (params.isNotEmpty()) IconButton({ haptics.performHapticFeedback(HapticFeedbackType.Reject); resetTool(params) }) { Icon(Icons.Outlined.RestartAlt, tr("Reset")) }
-                FilledIconButton(done, shapes = androidx.compose.material3.IconButtonDefaults.shapes()) { Icon(Icons.Outlined.Check, tr("Done")) }
+                FilledIconButton(felt(HapticFeedbackType.Confirm, done), shapes = IconButtonDefaults.shapes()) { Icon(Icons.Outlined.Check, tr("Done")) }
             }
-            ToolExtras(t, index, adjust)
-            if (t.stacked) {
-                params.forEach { ParamSlider(it) }
-            } else if (params.size > 1) ChoiceRow(params.map { "${it.label}  ${it.text(it.current())}" }, index, Modifier.padding(top = 4.dp), select)
-            if (!t.stacked) params.getOrNull(index)?.let { ParamSlider(it, Modifier.padding(top = 4.dp), header = params.size == 1) }
-            if (t.id != "crop" && t.id != "masks") when {
+            ToolExtras(t, index)
+            if (t.stacked) params.forEach { ParamSlider(it) } else ParamPicker(params, index, select)
+            if (t.id != "crop") when {
                 params.size > 1 -> Hint(tr("Or drag across the photo; up or down picks another slider."))
                 params.size == 1 -> Hint(tr("Or drag across the photo."))
             }
@@ -419,50 +457,31 @@ private fun ToolPanel(t: Tool, index: Int, select: (Int) -> Unit, adjust: (() ->
     }
 }
 
-/** The tablet's panel: Develop and Grade, every tool a card with all its sliders. */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+/** The tablet's panel: the tabs, and the open one's tools, each a card with all its sliders. */
 @Composable
-private fun SidePanel(all: List<Tool>, modifier: Modifier) {
-    var grade by rememberSaveable { mutableStateOf(false) }
-    val haptics = LocalHapticFeedback.current
-    // The third tab is the editor's masks tab: the grade's cards act on the selected mask there.
-    val masks = masking()
-    val lab = inLab()
-    val tab = if (lab) 3 else if (masks) 2 else if (grade) 1 else 0
+private fun SidePanel(all: List<Tool>, section: Section, modifier: Modifier) {
     Surface(modifier, color = MaterialTheme.colorScheme.surfaceContainer, shape = RoundedCornerShape(topStart = 28.dp)) {
-        Column {
-            Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
-                val names = listOf(tr("Develop"), tr("Grade"), tr("Masks"), "LUT Lab")
-                names.forEachIndexed { i, name ->
-                    ToggleButton(
-                        checked = tab == i,
-                        onCheckedChange = {
-                            haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                            val want = when (i) { 2 -> "masks"; 3 -> "lab"; else -> "photo" }
-                            if (want != Engine.s("tab").string) Engine.cmd("tab", "tab" to want)
-                            if (i < 2) grade = i == 1
-                        },
-                        shapes = when (i) {
-                            0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
-                            names.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
-                            else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
-                        },
-                        modifier = Modifier.weight(1f),
-                    ) { Text(name, maxLines = 1, style = MaterialTheme.typography.labelMedium) }
+        Column(Modifier.imePadding()) {
+            SectionBar(section, WindowInsets(0))
+            val adjusts = section != Section.Masks || !Engine.s("masks")["selected"].isNull
+            val shown = if (adjusts) all.filter { it.on(section) } else emptyList()
+            key(section) {
+                LazyColumn(
+                    contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.navigationBarsPadding(),
+                ) {
+                    item {
+                        when (section) {
+                            Section.Masks -> MasksPanel()
+                            Section.Meta -> InfoContent()
+                            Section.Lab -> LabPanel()
+                            Section.Photo -> if (developed()) Hint(tr("RAW development: open a RAW file to use it"))
+                            Section.Grade -> Unit
+                        }
+                    }
+                    items(shown, key = { it.id }) { ToolCard(it) }
                 }
-            }
-            val shown = when (tab) {
-                3 -> all.filter { it.id == "lab" }
-                2 -> all.filter { it.inTray(true) }
-                1 -> all.filter { it.phase == Phase.Grade || it.phase == Phase.Effects }
-                else -> all.filter { it.phase in setOf(Phase.Light, Phase.Geometry, Phase.Detail) }
-            }
-            LazyColumn(
-                contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.navigationBarsPadding(),
-            ) {
-                items(shown, key = { it.id }) { ToolCard(it) }
             }
         }
     }
@@ -489,10 +508,10 @@ private fun ToolCard(t: Tool) {
                 Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp)) {
                     if (t.id == "crop") {
                         val editing = Engine.s("crop")["editing"].bool
-                        ToggleButton(editing, { Engine.cmd("cropEdit", "on" to it) }, modifier = Modifier.padding(bottom = 4.dp)) { Text(tr("Edit crop")) }
+                        ToggleButton(editing, feltSwitch { Engine.cmd("cropEdit", "on" to it) }, modifier = Modifier.padding(bottom = 4.dp)) { Text(tr("Edit crop")) }
                     }
                     ToolExtras(t)
-                    rememberParams(t).forEach { ParamSlider(it) }
+                    rememberParams(t.params).forEach { ParamSlider(it) }
                 }
             }
         }

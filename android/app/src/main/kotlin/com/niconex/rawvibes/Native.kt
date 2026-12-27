@@ -1,5 +1,6 @@
 package com.niconex.rawvibes
 
+import java.io.InputStream
 import java.nio.ByteBuffer
 
 /** The Rust editor (`android/rust/src/lib.rs`, over `ffi/src/lib.rs`): commands in, state out as JSON. */
@@ -24,6 +25,9 @@ object Native {
 
         /** A message, and the label of a button that answers with `toastAction {id}` (empty: none). */
         fun toast(text: String, action: String, id: Int)
+
+        /** `url` from byte `from` on; on a thread of the editor's. Throws, as the stream does, without a connection. */
+        fun download(url: String, from: Long): InputStream
 
         /** open, openMany, save, folder, confirm or presetName; its options as JSON with an `id`. */
         fun dialog(kind: String, options: String)

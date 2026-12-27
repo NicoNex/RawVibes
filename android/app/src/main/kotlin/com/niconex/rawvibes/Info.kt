@@ -10,21 +10,16 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarOutline
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -48,42 +43,37 @@ import androidx.compose.ui.unit.dp
  * The photo's information (`MetaPage.swift`): what the camera recorded, the title, caption, keywords, rights and place it
  * carries into exports, and its stars and colour label. Each keystroke is sent, as on the desktop.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun InfoSheet(close: () -> Unit) {
-    val haptics = LocalHapticFeedback.current
+fun InfoContent() {
     val m = Engine.s("meta")
     val cam = Engine.s("camera").strings
-    ModalBottomSheet(close) {
-        Column(Modifier.fillMaxWidth().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 24.dp)) {
-            Text(Engine.s("title").string ?: "", style = MaterialTheme.typography.headlineSmall)
-            Spacer(Modifier.height(12.dp))
-            Rating()
-            Spacer(Modifier.height(16.dp))
-            Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Fact(tr("Shot"), cam.getOrElse(0) { "—" })
-                    Row { Fact(tr("Exposure"), cam.getOrElse(1) { "—" }, Modifier.weight(1f)); Fact(tr("Focal length"), cam.getOrElse(2) { "—" }, Modifier.weight(1f)) }
-                    Row { Fact(tr("Taken"), cam.getOrElse(3) { "—" }, Modifier.weight(1f)); Fact(tr("GPS location"), cam.getOrElse(4) { "—" }, Modifier.weight(1f)) }
-                }
+    Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+        Text(Engine.s("title").string ?: "", style = MaterialTheme.typography.headlineSmall)
+        Spacer(Modifier.height(12.dp))
+        Rating()
+        Spacer(Modifier.height(16.dp))
+        Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Fact(tr("Shot"), cam.getOrElse(0) { "—" })
+                Row { Fact(tr("Exposure"), cam.getOrElse(1) { "—" }, Modifier.weight(1f)); Fact(tr("Focal length"), cam.getOrElse(2) { "—" }, Modifier.weight(1f)) }
+                Row { Fact(tr("Taken"), cam.getOrElse(3) { "—" }, Modifier.weight(1f)); Fact(tr("GPS location"), cam.getOrElse(4) { "—" }, Modifier.weight(1f)) }
             }
-            Spacer(Modifier.height(8.dp))
-            // A field per photo: text typed for one never lands on the next.
-            key(Engine.s("title").string) {
-                for ((field, label) in listOf("title" to "Title", "caption" to "Caption", "creator" to "Creator", "copyright" to "Copyright", "city" to "City", "country" to "Country")) {
-                    MetaField(field, tr(label), m[field].string ?: "", m["${field}Default"].string)
-                }
-                MetaField("keywords", tr("Keywords"), m["keywords"].strings.joinToString(", "), null)
-            }
-            Spacer(Modifier.height(16.dp))
-            Text(tr("Metadata in exported photos"), style = MaterialTheme.typography.labelLarge)
-            val policies = Engine.constants["policies"].array
-            ChoiceRow(policies.map { it["name"].string ?: "" }, Engine.s("prefs")["policy"].int ?: 0, Modifier.padding(top = 4.dp)) {
-                haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                Engine.cmd("metaPolicy", "tag" to policies[it]["tag"].key)
-            }
-            policies.getOrNull(Engine.s("prefs")["policy"].int ?: 0)?.get("hint")?.string?.let { Hint(it) }
         }
+        Spacer(Modifier.height(8.dp))
+        // A field per photo: text typed for one never lands on the next.
+        key(Engine.s("title").string) {
+            for ((field, label) in listOf("title" to "Title", "caption" to "Caption", "creator" to "Creator", "copyright" to "Copyright", "city" to "City", "country" to "Country")) {
+                MetaField(field, tr(label), m[field].string ?: "", m["${field}Default"].string)
+            }
+            MetaField("keywords", tr("Keywords"), m["keywords"].strings.joinToString(", "), null)
+        }
+        Spacer(Modifier.height(16.dp))
+        Text(tr("Metadata in exported photos"), style = MaterialTheme.typography.labelLarge)
+        val policies = Engine.constants["policies"].array
+        ChoiceRow(policies.map { it["name"].string ?: "" }, Engine.s("prefs")["policy"].int ?: 0, Modifier.padding(top = 4.dp)) {
+            Engine.cmd("metaPolicy", "tag" to policies[it]["tag"].key)
+        }
+        policies.getOrNull(Engine.s("prefs")["policy"].int ?: 0)?.get("hint")?.string?.let { Hint(it) }
     }
 }
 

@@ -44,6 +44,9 @@ private fun neutral(ch: Int): Points = Engine.constants["curveNeutral"][ch].arra
 
 private fun points(ch: Int): Points = Engine.s("curves")[ch].array.map { it.doubles }.ifEmpty { neutral(ch) }
 
+/** Whether one of the channels `chs` is bent. */
+fun curved(chs: IntRange): Boolean = chs.any { Engine.s("curves")[it].array.isNotEmpty() && points(it) != neutral(it) }
+
 private fun sendCurve(ch: Int, p: Points) = Engine.cmd("curve", "ch" to ch, "points" to p)
 
 /**
@@ -54,12 +57,11 @@ private fun sendCurve(ch: Int, p: Points) = Engine.cmd("curve", "ch" to ch, "poi
 @Composable
 fun CurveEditor(ch: Int, others: List<Int>, modifier: Modifier = Modifier) {
     val haptics = LocalHapticFeedback.current
-    val curves = Engine.s("curves")
-    val samples = Engine.s("samples")
     // The points while a finger moves one: drawn at once, sent with every move.
     var dragging by remember(ch) { mutableStateOf<Points?>(null) }
     val channel by rememberUpdatedState(ch)
     val periodic = Engine.constants["curvePeriodic"][ch].bool
+    val rest = remember(ch, Engine.constants) { neutral(ch) }
     val strip = remember(Engine.constants) { Engine.constants["hueStrip"].strings.map(::hex) }
     Column(modifier) {
         Canvas(
@@ -119,6 +121,8 @@ fun CurveEditor(ch: Int, others: List<Int>, modifier: Modifier = Modifier) {
                                 x = if (lo < hi) (origin[0] + d.x / iw).coerceIn(lo, hi) else (lo + hi) / 2
                             }
                             val y = (origin[1] - d.y / ih).coerceIn(0.0, 1.0)
+                            // The top and the bottom stop it.
+                            if (y != p[i][1] && (y == 0.0 || y == 1.0)) haptics.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
                             p[i] = listOf(x, y)
                             if (Engine.constants["curvePeriodic"][c].bool && (i == 0 || i == p.lastIndex)) {
                                 p[0] = listOf(p[0][0], y)
@@ -134,6 +138,8 @@ fun CurveEditor(ch: Int, others: List<Int>, modifier: Modifier = Modifier) {
                     }
                 },
         ) {
+            // Read while drawing: a move of the finger redraws the curve, it does not recompose the panel.
+            val samples = Engine.s("samples")
             val pad = 12.dp.toPx()
             val (iw, ih) = size.width - 2 * pad to size.height - 2 * pad
             fun at(x: Double, y: Double) = Offset((pad + x * iw).toFloat(), (pad + (1 - y) * ih).toFloat())
@@ -149,8 +155,7 @@ fun CurveEditor(ch: Int, others: List<Int>, modifier: Modifier = Modifier) {
                 drawLine(Color.White.copy(alpha = 0.1f), at(t, 0.0), at(t, 1.0), 1f)
                 drawLine(Color.White.copy(alpha = 0.1f), at(0.0, t), at(1.0, t), 1f)
             }
-            val n = neutral(ch)
-            drawLine(Color.White.copy(alpha = 0.12f), at(0.0, n[0][1]), at(1.0, n.last()[1]), 1f)
+            drawLine(Color.White.copy(alpha = 0.12f), at(0.0, rest[0][1]), at(1.0, rest.last()[1]), 1f)
             fun line(c: Int): Path = Path().apply {
                 val d = dragging
                 if (c == ch && d != null) {
@@ -161,7 +166,7 @@ fun CurveEditor(ch: Int, others: List<Int>, modifier: Modifier = Modifier) {
                 }
             }
             for (c in others) {
-                if (c != ch && curves[c].array.isNotEmpty() && points(c) != neutral(c)) {
+                if (c != ch && curved(c..c)) {
                     drawPath(line(c), curveColours.getOrElse(c) { curveColours[0] }.copy(alpha = 0.35f), style = Stroke(1.25.dp.toPx()))
                 }
             }
@@ -172,7 +177,7 @@ fun CurveEditor(ch: Int, others: List<Int>, modifier: Modifier = Modifier) {
                 drawCircle(Color.Black.copy(alpha = 0.6f), 6.dp.toPx(), at(q[0], q[1]), style = Stroke(1.5.dp.toPx()))
             }
         }
-        TextButton({ sendCurve(ch, neutral(ch)) }, Modifier.align(Alignment.End)) { Text(tr("Reset curve")) }
+        TextButton(felt(HapticFeedbackType.Reject) { sendCurve(ch, rest) }, Modifier.align(Alignment.End)) { Text(tr("Reset curve")) }
         if (periodic) Hint(tr("The middle line is no change. Pull a hue up or down to shift it, saturate or desaturate it; Lum vs Sat works by brightness."))
     }
 }
@@ -181,9 +186,7 @@ fun CurveEditor(ch: Int, others: List<Int>, modifier: Modifier = Modifier) {
 @Composable
 fun ColorWheel(i: Int, name: String, modifier: Modifier = Modifier) {
     val haptics = LocalHapticFeedback.current
-    val w = Engine.s("wheels")[i]
     var dragging by remember(i) { mutableStateOf<Offset?>(null) }
-    val at = dragging ?: Offset((w["x"].double ?: 0.0).toFloat(), (w["y"].double ?: 0.0).toFloat())
     // Counter-clockwise from +x, as the shader's `wheel()`.
     val hues = remember { (0..24).map { Color.hsv((360f - it * 15f) % 360f, 0.75f, 0.85f) } }
     Canvas(
@@ -211,6 +214,8 @@ fun ColorWheel(i: Int, name: String, modifier: Modifier = Modifier) {
                         if (u.getDistance() > 1) u /= u.getDistance()
                         val p = Offset((u.x * 1000).roundToInt() / 1000f, (u.y * 1000).roundToInt() / 1000f)
                         if (p != dragging) {
+                            // The rim stops it.
+                            if (p.getDistance() > 0.999f && (dragging?.getDistance() ?: 1f) <= 0.999f) haptics.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
                             dragging = p
                             Engine.cmd("wheel", "i" to i, "x" to p.x, "y" to p.y)
                         }
@@ -221,6 +226,7 @@ fun ColorWheel(i: Int, name: String, modifier: Modifier = Modifier) {
                 }
             },
     ) {
+        val at = dragging ?: Engine.s("wheels")[i].let { Offset((it["x"].double ?: 0.0).toFloat(), (it["y"].double ?: 0.0).toFloat()) }
         val r = size.minDimension / 2f - 4.dp.toPx()
         val c = center
         drawCircle(Brush.sweepGradient(hues, c), r, c)

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Up to Android 11: all but the networks and what the APK brings again. -->
+<full-backup-content>
+    <exclude domain="file" path="data/rawvibes/models" />
+    <exclude domain="file" path="share" />
+</full-backup-content>

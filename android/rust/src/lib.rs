@@ -83,6 +83,41 @@ extern "C" fn dialog(_: *mut c_void, kind: *const c_char, options: *const c_char
     strings(jni_str!("dialog"), &jni_sig!("(Ljava/lang/String;Ljava/lang/String;)V"), &[kind, options], &[]);
 }
 
+/// `rawvibes_core::segment::FETCH`, by the sink's `download`, a Java stream; on the download's own thread.
+#[cfg(target_os = "android")]
+fn fetch(url: &str, from: u64, to: &mut dyn FnMut(&[u8]) -> Result<(), String>) -> Result<(), String> {
+    let (Some(vm), Some(sink)) = (VM.get(), SINK.get()) else { return Err("not started".into()) };
+    let read = |env: &mut Env| -> Result<Result<(), String>, Error> {
+        let url = env.new_string(url)?;
+        let args = [JValue::Object(&url), JValue::Long(from as i64)];
+        let sig = jni_sig!("(Ljava/lang/String;J)Ljava/io/InputStream;");
+        let stream = env.call_method(sink.as_obj(), jni_str!("download"), sig, &args)?.l()?;
+        let mut bytes = vec![0i8; 1 << 16];
+        let buffer = env.new_byte_array(bytes.len())?;
+        let mut copy = || -> Result<Result<(), String>, Error> {
+            loop {
+                let n =
+                    env.call_method(&stream, jni_str!("read"), jni_sig!("([B)I"), &[JValue::Object(&buffer)])?.i()?;
+                let Ok(n) = usize::try_from(n) else { return Ok(Ok(())) }; // -1: the end
+                buffer.get_region(env, 0, &mut bytes[..n])?;
+                // SAFETY: an i8 is a byte.
+                if let Err(why) = to(unsafe { std::slice::from_raw_parts(bytes.as_ptr().cast(), n) }) {
+                    return Ok(Err(why));
+                }
+            }
+        };
+        let end = copy();
+        let _ = env.exception_catch();
+        let _ = env.call_method(&stream, jni_str!("close"), jni_sig!("()V"), &[]);
+        end
+    };
+    // What Java says is for programmers, and has a stack trace.
+    vm.attach_current_thread(read).unwrap_or_else(|e| {
+        eprintln!("download: {e}");
+        Err("no connection".into())
+    })
+}
+
 #[cfg(target_os = "android")]
 unsafe extern "C" {
     fn pipe(fds: *mut i32) -> i32;
@@ -132,7 +167,10 @@ pub extern "system" fn Java_com_niconex_rawvibes_Native_start<'local>(
             return Ok(JNI_FALSE);
         }
         #[cfg(target_os = "android")]
-        stderr_to_logcat();
+        {
+            stderr_to_logcat();
+            let _ = rawvibes_core::segment::FETCH.set(fetch);
+        }
         let share = cstring(&share);
         let callbacks =
             RvCallbacks { ctx: std::ptr::null_mut(), wake, publish, image, drop_image, shrink_image, toast, dialog };

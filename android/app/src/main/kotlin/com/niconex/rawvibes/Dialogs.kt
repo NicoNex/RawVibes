@@ -2,6 +2,7 @@ package com.niconex.rawvibes
 
 import android.content.ContentUris
 import android.content.Context
+import android.content.SharedPreferences
 import android.net.Uri
 import android.os.Environment
 import android.provider.DocumentsContract
@@ -18,6 +19,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -33,12 +36,14 @@ import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -77,18 +82,19 @@ object Paths {
         }
     }.getOrNull()?.takeIf { File(it).canRead() }
 
+    private fun column(context: Context, uri: Uri, name: String): String? =
+        context.contentResolver.query(uri, arrayOf(name), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+
     @Suppress("DEPRECATION")
-    private fun data(context: Context, uri: Uri): String? =
-        context.contentResolver.query(uri, arrayOf(MediaStore.MediaColumns.DATA), null, null, null)?.use { c ->
-            if (c.moveToFirst()) c.getString(0) else null
-        }
+    private fun data(context: Context, uri: Uri): String? = column(context, uri, MediaStore.MediaColumns.DATA)
+
+    /** What `uri` is called, without folders; empty when nothing says. */
+    fun name(context: Context, uri: Uri): String =
+        (column(context, uri, OpenableColumns.DISPLAY_NAME) ?: uri.lastPathSegment ?: "").substringAfterLast('/')
 
     /** A copy of `uri` in the cache, under its own name: for a photo shared from an app that keeps it to itself. */
     fun copy(context: Context, uri: Uri): String? = runCatching {
-        val name = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
-            if (c.moveToFirst()) c.getString(0) else null
-        } ?: uri.lastPathSegment ?: "photo"
-        val out = File(context.cacheDir, "opened/" + name.replace('/', '_'))
+        val out = File(context.cacheDir, "opened/" + name(context, uri).ifEmpty { "photo" })
         out.parentFile?.mkdirs()
         context.contentResolver.openInputStream(uri)?.use { i -> out.outputStream().use { i.copyTo(it) } } ?: return null
         out.path
@@ -142,19 +148,23 @@ fun Dialogs() {
             confirmButton = { TextButton({ Engine.answer(req.id) }) { Text(req.options["action"].string ?: "OK") } },
             dismissButton = { TextButton({ cancel() }) { Text(tr("Cancel")) } },
         )
-        "presetName" -> {
-            var name by remember(req.id) { mutableStateOf(req.options["name"].string ?: "") }
-            AlertDialog(
-                onDismissRequest = { cancel() },
-                title = { Text(tr("Save Preset")) },
-                text = { OutlinedTextField(name, { name = it }, label = { Text(tr("Preset name")) }, singleLine = true) },
-                confirmButton = {
-                    TextButton({ if (name.isBlank()) cancel() else Engine.answer(req.id, name = name.trim()) }) { Text(tr("Save")) }
-                },
-                dismissButton = { TextButton({ cancel() }) { Text(tr("Cancel")) } },
-            )
+        "presetName" -> key(req.id) {
+            NameDialog(tr("Save Preset"), tr("Preset name"), req.options["name"].string ?: "", ::cancel) { Engine.answer(req.id, name = it) }
         }
     }
+}
+
+/** A name to give: `save` gets it trimmed, never empty. */
+@Composable
+fun NameDialog(title: String, label: String, initial: String, cancel: () -> Unit, save: (String) -> Unit) {
+    var name by remember { mutableStateOf(initial) }
+    AlertDialog(
+        onDismissRequest = cancel,
+        title = { Text(title) },
+        text = { OutlinedTextField(name, { name = it }, label = { Text(label) }, singleLine = true) },
+        confirmButton = { TextButton({ save(name.trim()) }, enabled = name.isNotBlank()) { Text(tr("Save")) } },
+        dismissButton = { TextButton(cancel) { Text(tr("Cancel")) } },
+    )
 }
 
 /** The export (`Export.swift`): the format, its quality, what comes out, then the progress. */
@@ -192,19 +202,11 @@ fun ExportSheet() {
                 Spacer(Modifier.height(16.dp))
                 Text(e["step"].string ?: tr("Developing…"), style = MaterialTheme.typography.bodyMedium)
                 LinearWavyProgressIndicator(progress = { (e["progress"].double ?: 0.0).toFloat() }, modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp))
-            }
-            if (!busy) {
+            } else {
                 // The grade as a LUT, for the camera (a Lumix's VLT) or another editor: into Pictures/RawVibes too.
                 Spacer(Modifier.height(16.dp))
                 Text(tr("Or the grade as a LUT"), style = MaterialTheme.typography.labelLarge)
-                val luts = listOf(
-                    Triple(tr("33³ .cube · cameras and monitors"), "cube", 33), Triple(tr("65³ .cube · grading and editing"), "cube", 65),
-                    Triple(tr("Panasonic VLT · 17³ .vlt"), "vlt", 17), Triple(tr("HALD CLUT · 64³ .png"), "png", 64),
-                )
-                ChoiceRow(luts.map { it.first.substringBefore(" · ") }, -1, Modifier.padding(top = 4.dp)) { i ->
-                    Engine.cmd("exportClosed")
-                    Engine.cmd("exportLut", "format" to luts[i].second, "size" to luts[i].third, "what" to "grade")
-                }
+                LutExports("grade") { Engine.cmd("exportClosed") }
             }
             Spacer(Modifier.height(20.dp))
             Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
@@ -236,7 +238,7 @@ object Prefs {
         private set
 
     /** Where the scope was dragged to, in pixels from its corner (top right). */
-    var scopeAt by mutableStateOf(androidx.compose.ui.geometry.Offset.Zero)
+    var scopeAt by mutableStateOf(Offset.Zero)
         private set
 
     private fun store(context: Context) = context.getSharedPreferences("rawvibes", Context.MODE_PRIVATE)
@@ -246,27 +248,29 @@ object Prefs {
         full = s.getBoolean("full", false)
         scopes = s.getBoolean("scopes", false)
         scope = s.getInt("scope", 0)
-        scopeAt = androidx.compose.ui.geometry.Offset(s.getFloat("scopeX", 0f), s.getFloat("scopeY", 0f))
+        scopeAt = Offset(s.getFloat("scopeX", 0f), s.getFloat("scopeY", 0f))
     }
+
+    private fun save(context: Context, write: SharedPreferences.Editor.() -> Unit) = store(context).edit().apply(write).apply()
 
     fun setFull(context: Context, on: Boolean) {
         full = on
-        store(context).edit().putBoolean("full", on).apply()
+        save(context) { putBoolean("full", on) }
     }
 
     fun setScopes(context: Context, on: Boolean) {
         scopes = on
-        store(context).edit().putBoolean("scopes", on).apply()
+        save(context) { putBoolean("scopes", on) }
     }
 
-    fun setScopeAt(context: Context, at: androidx.compose.ui.geometry.Offset) {
+    fun setScopeAt(context: Context, at: Offset) {
         scopeAt = at
-        store(context).edit().putFloat("scopeX", at.x).putFloat("scopeY", at.y).apply()
+        save(context) { putFloat("scopeX", at.x).putFloat("scopeY", at.y) }
     }
 
     fun setScope(context: Context, i: Int) {
         scope = i
-        store(context).edit().putInt("scope", i).apply()
+        save(context) { putInt("scope", i) }
     }
 
     /** Engine pixels per screen pixel: about 1.5 per dp by default, which is sharp at arm's length and far lighter. */
@@ -274,13 +278,13 @@ object Prefs {
 }
 
 @Composable
-fun PreviewSettings(close: () -> Unit) {
+fun Preferences(close: () -> Unit) {
     val context = LocalContext.current
     AlertDialog(
         onDismissRequest = close,
-        title = { Text(tr("Preview")) },
+        title = { Text(tr("Preferences")) },
         text = {
-            Column {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
                 SwitchRow(tr("Full screen resolution"), Prefs.full) { Prefs.setFull(context, it) }
                 Hint(tr("Off, the photo is drawn lighter than the screen: faster, and the export is always full size."))
                 Spacer(Modifier.height(12.dp))
@@ -288,6 +292,8 @@ fun PreviewSettings(close: () -> Unit) {
                 Spacer(Modifier.height(4.dp))
                 ChoiceRow(Engine.constants["qualities"].strings, Engine.s("quality").int ?: 0) { Engine.cmd("quality", "i" to it) }
                 SwitchRow(tr("Full quality when you let go"), Engine.s("refine").bool) { Engine.cmd("refine", "on" to it) }
+                Spacer(Modifier.height(12.dp))
+                AiModels()
             }
         },
         confirmButton = { TextButton(close) { Text(tr("Done")) } },

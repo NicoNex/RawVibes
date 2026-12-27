@@ -56,9 +56,37 @@ jobs:
           path: packaging/arch/*.pkg.tar.zst
           if-no-files-found: error
 
-  # Both interfaces in one job: GitHub is short of Mac runners, and of two jobs one was often never given any.
+  # Two Mac jobs in parallel. GitHub is short of Mac runners: a job none picks up is run again by retry.yml.
   macos:
-    name: macOS disk images (Qt, Swift)
+    name: macOS disk image (Qt)
+    needs: [models]
+    runs-on: macos-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: qt
+      - name: Install build dependencies
+        run: |
+          brew install librsvg gettext jpeg-xl cmake nasm lensfun qtdeclarative qtsvg
+          echo "GETTEXT_DIR=$(brew --prefix gettext)" >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@v8
+        with:
+          name: models
+          path: models/rawnind
+      - name: Build the .dmg
+        # The models came converted: -o keeps make from fetching the archive to convert them again.
+        run: bash tools/ci-make.sh -o target/models/rawdenoise-nind.dtmodel dmg-qt
+      - uses: actions/upload-artifact@v7
+        with:
+          name: rawvibes-macos
+          path: target/rawvibes-qt-*.dmg
+          if-no-files-found: error
+
+  macos-swift:
+    name: macOS disk image (Swift)
     needs: [models]
     runs-on: macos-latest
     timeout-minutes: 90
@@ -69,23 +97,22 @@ jobs:
           xcode-version: latest-stable
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+        with:
+          key: swift
       - name: Install build dependencies
         run: |
-          brew install librsvg gettext jpeg-xl cmake nasm lensfun qtdeclarative qtsvg xcodegen dylibbundler
+          brew install xcodegen dylibbundler gettext jpeg-xl cmake nasm lensfun
           echo "GETTEXT_DIR=$(brew --prefix gettext)" >> "$GITHUB_ENV"
       - uses: actions/download-artifact@v8
         with:
           name: models
           path: models/rawnind
-      # The models came converted: -o keeps make from fetching the archive to convert them again.
-      - name: Build the SwiftUI .dmg
+      - name: Build the .dmg
         run: bash tools/ci-make.sh -o target/models/rawdenoise-nind.dtmodel dmg-swift
-      - name: Build the Qt .dmg
-        run: bash tools/ci-make.sh -o target/models/rawdenoise-nind.dtmodel dmg-qt
       - uses: actions/upload-artifact@v7
         with:
-          name: rawvibes-macos
-          path: target/rawvibes-*.dmg
+          name: rawvibes-macos-swift
+          path: target/rawvibes-swift-*.dmg
           if-no-files-found: error
 
   # The AI models, converted once for macOS and Windows (MSYS2 does not package onnx).
@@ -164,7 +191,7 @@ jobs:
   release:
     name: Publish the latest build
     if: github.ref == 'refs/heads/master'
-    needs: [arch, macos, windows]
+    needs: [arch, macos, macos-swift, windows]
     runs-on: ubuntu-latest
     permissions:
       contents: write

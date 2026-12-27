@@ -1,0 +1,28 @@
+name: Retry
+
+# GitHub is short of Mac runners: a job that no runner picked up ends with no step run.
+# Run such jobs again, and the jobs that need them, up to three attempts in all.
+on:
+  workflow_run:
+    workflows: [Packages]
+    types: [completed]
+
+jobs:
+  rerun:
+    name: Run again the jobs no runner picked up
+    if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt < 3
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RUN: ${{ github.event.workflow_run.id }}
+    steps:
+      - run: |
+          stranded=$(gh run view "$RUN" --json jobs \
+            -q '[.jobs[] | select((.conclusion == "failure" or .conclusion == "cancelled") and (.steps | length) == 0)] | length')
+          failed=$(gh run view "$RUN" --json jobs -q '[.jobs[] | select(.conclusion == "failure" and (.steps | length) > 0)] | length')
+          echo "Jobs no runner picked up: $stranded; jobs that failed while running: $failed"
+          # A real build failure is not retried: running it again would fail again.
+          if [ "$stranded" -gt 0 ] && [ "$failed" -eq 0 ]; then gh run rerun "$RUN" --failed; fi

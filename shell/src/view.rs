@@ -8,7 +8,7 @@ use rawvibes_core::grade::{BAND_HUE_RANGE, BAND_HUES};
 use rawvibes_core::grain::Film;
 use rawvibes_core::lab::{Blend, oklch_to_srgb};
 use rawvibes_core::library;
-use rawvibes_core::masks::{Concept, Grip, Kind, Mask, Mode, PartField, TINTS, Target};
+use rawvibes_core::masks::{Concept, Grip, Kind, Mask, Mode, PartField, TINTS, Target, concepts};
 use rawvibes_core::meta::{self, Policy, RawMetadata};
 use rawvibes_core::profiles::Profile;
 use rawvibes_core::segment::Model;
@@ -242,6 +242,7 @@ pub fn state(app: &App) -> Value {
             "aiFraction": app.ui.ai_fraction,
             "aiMsg": if app.develop.detail.nr_ai { app.ui.ai_msg.clone() } else { None },
             "deblur": deblur(app),
+            "deblurReady": matches!(app.deblur, Deblur::Ready),
             "lensStatus": app.ui.lens_status.as_ref().map(lens_label).unwrap_or_default(),
             "lensFocal": app.ui.lens_focal,
             "lensAperture": app.ui.lens_aperture,
@@ -298,6 +299,7 @@ pub fn state(app: &App) -> Value {
         },
         // Metadata
         "meta": meta_view(&app.meta, defaults),
+        "metaGen": app.meta_gen,
         "camera": camera_card(camera),
         "policyNote": gettext!(
             "On export: <b>{}</b> — {}. <a href=\"prefs\">{}</a>",
@@ -438,7 +440,7 @@ fn kind(k: Kind) -> Value {
 fn ai(app: &App) -> Option<Value> {
     let s = app.ai_masks.as_ref()?;
     let fraction = if let AiMasks::Downloading(_, f) = s { Some(*f) } else { None };
-    if fraction.is_none() && rawvibes_core::masks::concepts(&app.grade.masks, false).is_empty() {
+    if fraction.is_none() && concepts(&app.grade.masks, false).is_empty() {
         return None;
     }
     let mut status = status(ai_text(s)?, fraction, matches!(s, AiMasks::Missing(_)), fraction.is_some());
@@ -529,6 +531,7 @@ fn masks(app: &App) -> Value {
         "grain": selected.map(|f| f.adjust.grain),
         "canvas": canvas,
         "ai": ai(app),
+        "aiReady": matches!(app.ai_masks, Some(AiMasks::Ready)) && !concepts(&app.grade.masks, false).is_empty(),
         "cursor": app.mask_cursor,
     })
 }

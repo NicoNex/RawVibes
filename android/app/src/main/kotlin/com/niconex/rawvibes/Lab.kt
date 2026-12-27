@@ -30,7 +30,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -40,17 +39,12 @@ import kotlinx.serialization.json.JsonElement
  * LUT Lab (`LutLab.swift`): LUTs, the current grade and profile conversions, chained or mixed into one LUT for another
  * camera or profile (a Fujifilm F-Log LUT for V-Log, say), then exported.
  */
-@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun LabPanel() {
-    val haptics = LocalHapticFeedback.current
     val layers = Engine.s("lab").array
     val profiles = Engine.constants["profiles"].array
     val names = Engine.constants["profileNames"].strings
-    fun add(kind: String) {
-        haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
-        Engine.cmd("layerAdd", "which" to "lab", "kind" to kind)
-    }
+    fun add(kind: String) = Engine.cmd("layerAdd", "which" to "lab", "kind" to kind)
     if (layers.isEmpty()) {
         Hint(tr("To convert a LUT from one profile to another: 1) add the LUT, 2) check which profile it was made for, 3) choose the signal you will use the result on, 4) export."))
     }
@@ -105,7 +99,7 @@ private fun LayerCard(l: JsonElement, i: Int, count: Int, names: List<String>, p
             }
             Column(Modifier.padding(end = 8.dp).alpha(if (on) 1f else 0.5f)) {
                 if (kind != "convert") {
-                    ParamSlider(Param(tr("Intensity"), 0.0, 100.0, unit = "%", neutral = { 100.0 }, value = { Engine.s("lab")[i]["intensity"].double }) {
+                    ParamSlider(Param("lab.$i", tr("Intensity"), 0.0, 100.0, unit = "%", neutral = { 100.0 }, value = { Engine.s("lab")[i]["intensity"].double }) {
                         send("layerIntensity", "v" to it)
                     })
                 }

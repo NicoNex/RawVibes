@@ -9,6 +9,8 @@ use jni::errors::{Error, LogErrorAndDefault};
 use jni::objects::{Global, JClass, JObject, JString};
 use jni::signature::MethodSignature;
 use jni::strings::JNIStr;
+#[cfg(target_os = "android")]
+use jni::sys::jlong;
 use jni::sys::{JNI_FALSE, JNI_TRUE, jboolean, jstring};
 use jni::{Env, EnvUnowned, JValue, JavaVM, jni_sig, jni_str};
 use rawvibes_ffi::{RvCallbacks, c, text};
@@ -178,6 +180,17 @@ pub extern "system" fn Java_com_niconex_rawvibes_Native_start<'local>(
         Ok(jbool(unsafe { rawvibes_ffi::rv_start(callbacks, share.as_ptr()) }))
     })
     .resolve::<LogErrorAndDefault>()
+}
+
+/// `rawvibes_core::forgive`, `since` in milliseconds of the epoch.
+#[cfg(target_os = "android")]
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_niconex_rawvibes_Native_forgive<'local>(
+    _: EnvUnowned<'local>,
+    _: JClass<'local>,
+    since: jlong,
+) {
+    rawvibes_core::forgive(std::time::UNIX_EPOCH + std::time::Duration::from_millis(since.max(0) as u64));
 }
 
 #[unsafe(no_mangle)]

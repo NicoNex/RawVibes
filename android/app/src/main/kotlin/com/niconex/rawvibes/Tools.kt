@@ -35,21 +35,20 @@ import kotlin.math.abs
 
 /** One slider: where its value is read in the state, how it is sent, its range and its resting value. */
 class Param(
+    /** What it moves, by its place in the state: two sliders may share a label. */
+    val id: String,
     val label: String,
     val min: Double = -100.0,
     val max: Double = 100.0,
     val decimals: Int = 0,
     val unit: String = "",
     val neutral: () -> Double? = { null },
-    /** What it acts on, where its label does not tell (a LUT's place, a mixer's coefficient). */
-    val key: Any? = null,
     val value: () -> Double?,
     val send: (Double) -> Unit,
 ) {
     /** The same slider, made again: what shows it need not start over at every tick. */
-    override fun equals(other: Any?): Boolean =
-        other is Param && other.label == label && other.key == key && other.min == min && other.max == max && other.decimals == decimals
-    override fun hashCode(): Int = 31 * label.hashCode() + key.hashCode()
+    override fun equals(other: Any?): Boolean = other is Param && other.id == id && other.label == label
+    override fun hashCode(): Int = id.hashCode()
 
     /** Where a reset goes: the neutral given, else 0 for a range across it, else its start. */
     fun rest(): Double = neutral() ?: if (bipolar()) 0.0 else min
@@ -63,11 +62,11 @@ class Param(
 
 /** A grade parameter (`set`, `params.<key>`). */
 private fun p(label: String, key: String, min: Double = -100.0, max: Double = 100.0, decimals: Int = 0, unit: String = "") =
-    Param(tr(label), min, max, decimals, unit, value = { Engine.s("params")[key].double }) { Engine.cmd("set", "key" to key, "v" to it) }
+    Param("params.$key", tr(label), min, max, decimals, unit, value = { Engine.s("params")[key].double }) { Engine.cmd("set", "key" to key, "v" to it) }
 
 /** A development detail (`detail`, `develop.detail.<key>`), resting at its default. */
 private fun d(label: String, key: String, min: Double = -100.0, max: Double = 100.0, decimals: Int = 0) = Param(
-    tr(label), min, max, decimals,
+    "detail.$key", tr(label), min, max, decimals,
     neutral = { Engine.constants["detailDefaults"][key].double },
     value = { Engine.s("develop")["detail"][key].double },
 ) { Engine.cmd("detail", "key" to key, "v" to it) }
@@ -118,18 +117,18 @@ fun tools(): List<Tool> {
     val dev = { Engine.s("develop") }
     val kelvins = Engine.constants["kelvinRange"].doubles
     val temperature = Param(
-        tr("Temperature"), kelvins.firstOrNull() ?: 2000.0, kelvins.lastOrNull() ?: 12000.0, unit = " K",
+        "kelvin", tr("Temperature"), kelvins.firstOrNull() ?: 2000.0, kelvins.lastOrNull() ?: 12000.0, unit = " K",
         neutral = { dev()["asShot"][0].double }, value = { dev()["kelvin"].double },
     ) { Engine.cmd("kelvin", "v" to it) }
-    val tint = Param(tr("Tint"), neutral = { dev()["asShot"][1].double }, value = { dev()["tint"].double }) { Engine.cmd("tint", "v" to it) }
-    val exposure = Param(tr("Exposure"), -3.0, 3.0, 2, " EV", value = { dev()["exposure"].double }) { Engine.cmd("rawExposure", "v" to it) }
-    val straighten = Param(tr("Straighten"), -45.0, 45.0, 1, "°", value = { Engine.s("crop")["angle"].double }) { Engine.cmd("cropAngle", "v" to it) }
+    val tint = Param("tint", tr("Tint"), neutral = { dev()["asShot"][1].double }, value = { dev()["tint"].double }) { Engine.cmd("tint", "v" to it) }
+    val exposure = Param("exposure", tr("Exposure"), -3.0, 3.0, 2, " EV", value = { dev()["exposure"].double }) { Engine.cmd("rawExposure", "v" to it) }
+    val straighten = Param("angle", tr("Straighten"), -45.0, 45.0, 1, "°", value = { Engine.s("crop")["angle"].double }) { Engine.cmd("cropAngle", "v" to it) }
     val band = { Engine.s("hue") }
-    fun hue(label: String, k: Int) = Param(tr(label), value = { band()[k].double }) { Engine.cmd("hue", "k" to k, "v" to it) }
+    fun hue(label: String, k: Int) = Param("hue.$k", tr(label), value = { band()[k].double }) { Engine.cmd("hue", "k" to k, "v" to it) }
     return listOf(
         Tool("profile", tr("Input profile"), Icons.Outlined.Camera, Phase.Light, "") {
             // How bright the highlights go in the HDR exports; the profile itself is picked above it.
-            listOf(Param(tr("Headroom"), 1.0, 3.0, 1, neutral = { 2.0 }, value = { Engine.s("headroom").double }) { Engine.cmd("headroom", "v" to it) })
+            listOf(Param("headroom", tr("Headroom"), 1.0, 3.0, 1, neutral = { 2.0 }, value = { Engine.s("headroom").double }) { Engine.cmd("headroom", "v" to it) })
         },
         Tool("wb", tr("White balance"), Icons.Outlined.Thermostat, Phase.Light, "d:WhiteBalance", raw = true) { listOf(temperature, tint) },
         Tool("exposure", tr("Exposure"), Icons.Outlined.Exposure, Phase.Light, "d:Exposure", raw = true) { listOf(exposure) },
@@ -167,7 +166,7 @@ fun tools(): List<Tool> {
         Tool("looks", tr("LUTs"), Icons.Outlined.ViewInAr, Phase.Look, "looks", changes = { Engine.s("looks").array.isNotEmpty() }) {
             // The applied LUTs' intensities (a conversion has none).
             Engine.s("looks").array.withIndex().filter { it.value["kind"].string != "convert" }.map { (i, l) ->
-                Param(l["title"].string ?: "LUT", 0.0, 100.0, unit = "%", neutral = { 100.0 }, key = i, value = { Engine.s("looks")[i]["intensity"].double }) {
+                Param("looks.$i", l["title"].string ?: "LUT", 0.0, 100.0, unit = "%", neutral = { 100.0 }, value = { Engine.s("looks")[i]["intensity"].double }) {
                     Engine.cmd("layerIntensity", "which" to "look", "i" to i, "v" to it)
                 }
             }
@@ -175,7 +174,7 @@ fun tools(): List<Tool> {
         Tool("presets", tr("Presets"), Icons.Outlined.Bookmarks, Phase.Look, "") { emptyList() },
         Tool("match", tr("Reference"), Icons.Outlined.ImageSearch, Phase.Look, "g:Match", changes = { Engine.s("matching").string == "set" }) {
             if (Engine.s("matching").string != "set") emptyList()
-            else listOf(Param(tr("Strength"), 0.0, 100.0, neutral = { 100.0 }, value = { Engine.s("matchAmount").double }) { Engine.cmd("matchAmount", "v" to it) })
+            else listOf(Param("matchAmount", tr("Strength"), 0.0, 100.0, neutral = { 100.0 }, value = { Engine.s("matchAmount").double }) { Engine.cmd("matchAmount", "v" to it) })
         },
         Tool("warmth", tr("Warmth"), Icons.Outlined.WbSunny, Phase.Balance, "g:WhiteBalance") { listOf(p("Temperature", "temperature"), p("Tint", "tint")) },
         Tool("tone", tr("Tone"), Icons.Outlined.Brightness6, Phase.Balance, "g:Tone") {
@@ -185,7 +184,7 @@ fun tools(): List<Tool> {
         Tool("wheels", tr("Primary colour wheels"), Icons.Outlined.DonutLarge, Phase.Balance, "g:Wheels") {
             // Each wheel's brightness; the chips pick the wheel shown.
             wheelNames.mapIndexed { i, name ->
-                Param(tr(name), value = { Engine.s("wheels")[i]["luma"].double }) { Engine.cmd("wheelLuma", "i" to i, "v" to it) }
+                Param("wheels.$i", tr(name), value = { Engine.s("wheels")[i]["luma"].double }) { Engine.cmd("wheelLuma", "i" to i, "v" to it) }
             }
         },
         Tool("color", tr("Colour"), Icons.Outlined.Palette, Phase.Colour, "g:Color") {
@@ -209,7 +208,7 @@ fun tools(): List<Tool> {
             listOf("Red", "Green", "Blue").mapIndexed { i, name ->
                 val coeff = if (mono) 9 + i else row * 3 + i
                 val base = if (mono) Math.round(luma.getOrElse(i) { 0.0 } * 1000) / 10.0 else if (row == i) 100.0 else 0.0
-                Param(tr(name), -200.0, 200.0, neutral = { base }, key = coeff, value = { base + (Engine.s("mixer")[coeff].double ?: 0.0) }) {
+                Param("mixer.$coeff", tr(name), -200.0, 200.0, neutral = { base }, value = { base + (Engine.s("mixer")[coeff].double ?: 0.0) }) {
                     Engine.cmd("mixer", "i" to coeff, "v" to it - base)
                 }
             }

@@ -220,8 +220,7 @@ impl Model {
     /// What it keeps in the models' folder: its files, half downloaded or not, and their Core ML programs
     /// (`sam3-coreml`, `coreml-nafnet`…), all named after it.
     fn kept(self) -> Vec<PathBuf> {
-        let dir = data_dir("XDG_DATA_HOME", ".local/share").map(|d| d.join("models"));
-        dir.map(|d| self.kept_in(&d)).unwrap_or_default()
+        models_dir().map(|d| self.kept_in(&d)).unwrap_or_default()
     }
 
     fn kept_in(self, dir: &Path) -> Vec<PathBuf> {
@@ -246,7 +245,7 @@ impl Model {
 
 impl File {
     fn path(&self) -> Option<PathBuf> {
-        Some(data_dir("XDG_DATA_HOME", ".local/share")?.join("models").join(self.name))
+        Some(models_dir()?.join(self.name))
     }
 
     fn local(&self) -> Result<PathBuf, String> {
@@ -273,12 +272,17 @@ pub(crate) fn graph(ours: &str, at: &Path) -> Result<PathBuf, String> {
     let file = shipped(ours).ok_or_else(|| format!("models/{ours} is missing"))?;
     let bytes = std::fs::read(file).map_err(|e| e.to_string())?;
     if std::fs::read(at).ok().as_ref() != Some(&bytes) {
-        std::fs::write(at, bytes).map_err(|e| e.to_string())?;
+        crate::write_whole(at, &bytes, false)?;
     }
     Ok(at.to_owned())
 }
 
 /// RawVibes' folder in the one `var` names, `home` in the user's without it.
+/// Where the downloaded networks are.
+pub(crate) fn models_dir() -> Option<PathBuf> {
+    Some(data_dir("XDG_DATA_HOME", ".local/share")?.join("models"))
+}
+
 pub(crate) fn data_dir(var: &str, home: &str) -> Option<PathBuf> {
     // iPadOS backs up all of an app's folder but its caches: the networks would fill iCloud.
     let home = if cfg!(target_os = "ios") { "Library/Caches" } else { home };
@@ -575,7 +579,8 @@ pub type Found = Result<Vec<(Concept, Segment)>, String>;
 
 /// The size of a photo to look for concepts in.
 pub(crate) fn look_size(photo: (u32, u32)) -> (u32, u32) {
-    with_long_side(photo, LOOK)
+    // On a phone no network looks closer than at the whole photo: what the masks' rasters show, less than half the memory.
+    with_long_side(photo, if phone() { BRUSH_RES as u32 } else { LOOK })
 }
 
 /// What each of `concepts` covers of `photo` (whole, [`look_size`]); nothing for what is not there.
@@ -595,7 +600,8 @@ fn segment_each(photo: &Photo, concepts: &[Concept], each: impl Fn(Concept, &Seg
         out.push((c, s));
     };
     if !subject.is_empty() {
-        let matte = Segment::new(alone(Model::of(subject[0]), || matte(&pyramid))?, size);
+        let model = Model::of(subject[0]);
+        let matte = Segment::new(alone(model, || matte(&pyramid, model))?, size);
         for c in subject {
             let mut px = matte.px.clone();
             // With no subject, no background either.
@@ -655,7 +661,7 @@ fn sample(img: &[f32], (w, h): (usize, usize), u: f32, v: f32) -> f32 {
 
 /// The subject's matte, by Vision.
 #[cfg(target_os = "ios")]
-fn matte(photo: &Pyramid) -> Result<Vec<u8>, String> {
+fn matte(photo: &Pyramid, _: Model) -> Result<Vec<u8>, String> {
     let (w, h) = (photo.full().width, photo.full().height);
     let (sw, sh) = with_long_side((w, h), 2048);
     let small = photo.resample(&Region::whole(w, h), sw, sh);
@@ -672,30 +678,26 @@ fn matte(photo: &Pyramid) -> Result<Vec<u8>, String> {
     Ok(raster(photo, |u, v| sample(&alpha, (sw, sh), u, v).clamp(0.0, 1.0)))
 }
 
-/// The subject's matte.
+/// The subject's matte, by `model`: RMBG-1.4 or BiRefNet.
 #[cfg(not(target_os = "ios"))]
-fn matte(photo: &Pyramid) -> Result<Vec<u8>, String> {
-    const MEAN: [f32; 3] = [0.485, 0.456, 0.406];
-    const STD: [f32; 3] = [0.229, 0.224, 0.225];
-    let whole = Region::whole(photo.full().width, photo.full().height);
-    let run = |file: &File, side: usize, image: Vec<f32>, [input, output]: [&str; 2]| -> Result<Vec<f32>, String> {
-        let image = tensor([1, 3, side, side], image)?;
-        let out = Net::load(file.local()?, !phone())?.run(&[(input, &image)], &[output])?;
-        Ok(floats(out.first().ok_or("the network gave no matte")?)?.to_vec())
+fn matte(photo: &Pyramid, model: Model) -> Result<Vec<u8>, String> {
+    let rmbg = model == Model::Rmbg;
+    let (side, mean, std, [input, output]) = if rmbg {
+        (1024, [0.5; 3], [1.0; 3], ["input", "output"])
+    } else {
+        (2048, [0.485, 0.456, 0.406], [0.229, 0.224, 0.225], ["image", "alpha"])
     };
-    let (side, alpha) = if phone() {
-        let image = planes(photo, &whole, 1024, |_, v| v - 0.5);
-        let mut alpha = run(&RMBG[0], 1024, image, ["input", "output"])?;
+    let whole = Region::whole(photo.full().width, photo.full().height);
+    let image = tensor([1, 3, side, side], planes(photo, &whole, side, |c, v| (v - mean[c]) / std[c]))?;
+    let out = Net::load(model.path()?, !rmbg)?.run(&[(input, &image)], &[output])?;
+    let mut alpha = floats(out.first().ok_or("the network gave no matte")?)?.to_vec();
+    if rmbg {
         // Stretched, as its authors do; but not what it takes for no subject at all.
         let (low, high) = alpha.iter().fold((1.0f32, 0.0f32), |(l, h), v| (l.min(*v), h.max(*v)));
         if high > low.max(0.5) {
             alpha.iter_mut().for_each(|v| *v = (*v - low) / (high - low));
         }
-        (1024, alpha)
-    } else {
-        let image = planes(photo, &whole, 2048, |c, v| (v - MEAN[c]) / STD[c]);
-        (2048, run(&BIREFNET[0], 2048, image, ["image", "alpha"])?)
-    };
+    }
     Ok(raster(photo, |u, v| sample(&alpha, (side, side), u, v).clamp(0.0, 1.0)))
 }
 

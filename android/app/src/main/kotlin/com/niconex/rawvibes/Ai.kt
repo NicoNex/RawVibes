@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
@@ -20,7 +19,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -40,19 +38,24 @@ import kotlinx.serialization.json.JsonElement
 
 /**
  * What a network is up to (`AiStatus` in `MasksPage.swift`): one to download, its progress, what it looks for; nothing
- * when there is nothing to say. `command` starts and stops its download.
+ * when there is nothing to say. `command` starts and stops its download; `ready`: its work is done, not given up.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun AiStatus(ai: JsonElement?, command: String) {
+fun AiStatus(ai: JsonElement?, ready: Boolean, command: String) {
     val text = ai["text"].string
     val fraction = ai["fraction"].double
     // It takes a while: its end is felt, done or not.
     val running = fraction != null || ai["busy"].bool
     val haptics = LocalHapticFeedback.current
     var ran by remember { mutableStateOf(false) }
+    var cancelled by remember { mutableStateOf(false) }
     LaunchedEffect(running) {
-        if (ran && !running) haptics.performHapticFeedback(if (text == null) HapticFeedbackType.Confirm else HapticFeedbackType.Reject)
+        if (ran && !running) when {
+            ready -> haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+            text != null && !cancelled -> haptics.performHapticFeedback(HapticFeedbackType.Reject)
+        }
+        cancelled = false
         ran = running
     }
     if (text == null) return
@@ -65,7 +68,7 @@ fun AiStatus(ai: JsonElement?, command: String) {
                 Text(remember(text) { AnnotatedString.fromHtml(text) }, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
             }
             if (fraction != null) LinearWavyProgressIndicator({ fraction.toFloat() }, Modifier.fillMaxWidth())
-            if (downloading) OutlinedButton(felt(HapticFeedbackType.Reject) { Engine.cmd(command, "get" to false) }, Modifier.fillMaxWidth()) { Text(tr("Cancel")) }
+            if (downloading) OutlinedButton(felt(HapticFeedbackType.Reject) { cancelled = true; Engine.cmd(command, "get" to false) }, Modifier.fillMaxWidth()) { Text(tr("Cancel")) }
             if (ai["missing"].bool) Button(felt(HapticFeedbackType.Confirm) { Engine.cmd(command, "get" to true) }, Modifier.fillMaxWidth()) { Text(tr("Download")) }
         }
     }
@@ -79,13 +82,10 @@ fun AiModels() {
     fun size(m: JsonElement?) = Formatter.formatShortFileSize(context, m["bytes"].double?.toLong() ?: 0)
     LaunchedEffect(Unit) { Engine.cmd("models") }
     deleting?.let { m ->
-        AlertDialog(
-            { deleting = null },
-            title = { Text(tr("Delete {}?", m["name"].string ?: "")) },
-            text = { Text(size(m)) },
-            confirmButton = { TextButton(felt(HapticFeedbackType.Reject) { Engine.cmd("removeModel", "i" to m["i"]); deleting = null }) { Text(tr("Delete")) } },
-            dismissButton = { TextButton({ deleting = null }) { Text(tr("Cancel")) } },
-        )
+        ConfirmDialog(tr("Delete {}?", m["name"].string ?: ""), size(m), tr("Delete"), { deleting = null }) {
+            Engine.cmd("removeModel", "i" to m["i"])
+            deleting = null
+        }
     }
     val models = Engine.s("models").array
     Text(tr("AI models"), style = MaterialTheme.typography.labelLarge)

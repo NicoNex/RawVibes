@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -58,7 +59,6 @@ import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledIconButton
@@ -107,7 +107,6 @@ import androidx.compose.material3.ShortNavigationBar
 import androidx.compose.material3.ShortNavigationBarDefaults
 import androidx.compose.material3.ShortNavigationBarItem
 import androidx.compose.runtime.key
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -185,6 +184,10 @@ fun EditorScreen(scale: Float, openSettings: () -> Unit) {
     }
 }
 
+@Composable
+private fun Scrolled(most: Dp, content: @Composable ColumnScope.() -> Unit) =
+    Column(Modifier.fillMaxWidth().heightIn(max = most).verticalScroll(rememberScrollState()).padding(top = 12.dp), content = content)
+
 /** The bottom of a phone's screen: what the open tab offers, and the tabs. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -193,18 +196,12 @@ private fun SectionTray(all: List<Tool>, section: Section, trays: Map<Section, L
         Column(Modifier.imePadding()) {
             AnimatedContent(section, label = "tab") { s ->
                 val tray = @Composable { ToolTray(all.filter { it.on(s) }, trays.getValue(s), open) }
+                val inset = Modifier.padding(horizontal = 16.dp)
                 when (s) {
                     Section.Photo, Section.Grade -> tray()
-                    else -> Column(
-                        Modifier.fillMaxWidth().heightIn(max = most).verticalScroll(rememberScrollState()).padding(top = 12.dp),
-                    ) {
-                        val inset = Modifier.padding(horizontal = 16.dp)
-                        when (s) {
-                            Section.Masks -> MasksTray(inset, tray)
-                            Section.Meta -> Column(inset) { InfoContent() }
-                            else -> Column(inset.padding(bottom = 12.dp)) { LabPanel() }
-                        }
-                    }
+                    Section.Masks -> Scrolled(most) { MasksTray(inset, tray) }
+                    Section.Meta -> Scrolled(most) { Column(inset) { InfoContent() } }
+                    Section.Lab -> Scrolled(most) { Column(inset.padding(bottom = 12.dp)) { LabPanel() } }
                 }
             }
             // Not over a keyboard: there is little room left, and it is for the field.
@@ -216,18 +213,11 @@ private fun SectionTray(all: List<Tool>, section: Section, trays: Map<Section, L
 /** The editor's tabs, an icon over each name. */
 @Composable
 private fun SectionBar(section: Section, insets: WindowInsets) {
-    val haptics = LocalHapticFeedback.current
     ShortNavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer, windowInsets = insets) {
         for (s in Section.entries) {
             ShortNavigationBarItem(
                 selected = s == section,
-                onClick = {
-                    haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                    if (s != section) {
-                        letGo()
-                        Engine.cmd("tab", "tab" to s.key)
-                    }
-                },
+                onClick = felt(HapticFeedbackType.SegmentTick) { Engine.cmd("tab", "tab" to s.key) },
                 icon = { Icon(s.icon, null) },
                 label = { Text(tr(s.label), maxLines = 1) },
             )
@@ -250,10 +240,10 @@ private fun EditorBar(openSettings: () -> Unit, showTitle: Boolean) {
             IconButton(::leave) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, tr("Back to the photos")) }
         },
         actions = {
-            IconButton({ haptics.performHapticFeedback(HapticFeedbackType.Confirm); Engine.cmd("undo") }, enabled = Engine.s("undo").bool) {
+            IconButton(felt(HapticFeedbackType.Confirm) { Engine.cmd("undo") }, enabled = Engine.s("undo").bool) {
                 Icon(Icons.AutoMirrored.Outlined.Undo, tr("Undo"))
             }
-            IconButton({ haptics.performHapticFeedback(HapticFeedbackType.Confirm); Engine.cmd("redo") }, enabled = Engine.s("redo").bool) {
+            IconButton(felt(HapticFeedbackType.Confirm) { Engine.cmd("redo") }, enabled = Engine.s("redo").bool) {
                 Icon(Icons.AutoMirrored.Outlined.Redo, tr("Redo"))
             }
             // Held, the photo as it was: let go, as it is now.
@@ -279,51 +269,27 @@ private fun EditorBar(openSettings: () -> Unit, showTitle: Boolean) {
             FilledTonalButton(felt { Engine.cmd("exportPhoto") }, enabled = hasPhoto) { IconText(Icons.Outlined.IosShare, tr("Export")) }
             IconButton({ menu = true }) { Icon(Icons.Outlined.MoreVert, tr("More")) }
             DropdownMenu(menu, { menu = false }) {
-                // `on` makes it a switch: its tick, and the menu stays open.
-                @Composable
-                fun item(label: String, icon: ImageVector, enabled: Boolean = true, on: Boolean? = null, run: () -> Unit) = DropdownMenuItem(
-                    { Text(label) },
-                    {
-                        if (on == null) menu = false
-                        else haptics.performHapticFeedback(if (on) HapticFeedbackType.ToggleOff else HapticFeedbackType.ToggleOn)
-                        run()
-                    },
-                    leadingIcon = { Icon(icon, null) },
-                    trailingIcon = { if (on == true) Icon(Icons.Outlined.Check, tr("On")) },
-                    enabled = enabled,
-                )
-                item(tr("As in camera"), Icons.Outlined.CameraAlt, Engine.s("raw").bool) { Engine.cmd("asInCamera") }
-                item(tr("Copy Edits"), Icons.Outlined.ContentCopy, hasPhoto) { Engine.cmd("copyEdits") }
-                item(tr("Paste Edits"), Icons.Outlined.ContentPaste, Engine.s("clipboard").bool) { Engine.cmd("pasteEdits") }
-                item(tr("Reset All Edits"), Icons.Outlined.RestartAlt, hasPhoto) {
-                    haptics.performHapticFeedback(HapticFeedbackType.Reject)
-                    Engine.cmd("resetAll")
-                }
+                val close = { menu = false }
+                MenuItem(tr("As in camera"), Icons.Outlined.CameraAlt, close, Engine.s("raw").bool) { Engine.cmd("asInCamera") }
+                MenuItem(tr("Copy Edits"), Icons.Outlined.ContentCopy, close, hasPhoto) { Engine.cmd("copyEdits") }
+                MenuItem(tr("Paste Edits"), Icons.Outlined.ContentPaste, close, Engine.s("clipboard").bool) { Engine.cmd("pasteEdits") }
+                MenuItem(tr("Reset All Edits"), Icons.Outlined.RestartAlt, close, hasPhoto, type = HapticFeedbackType.Reject) { Engine.cmd("resetAll") }
                 HorizontalDivider()
                 // What to watch the exposure by: a scope in the photo's corner, and the clipped areas painted on it.
                 val context = LocalContext.current
                 val clipping = Engine.s("overlay").bool
-                item(tr("Scopes"), Icons.Outlined.BarChart, on = Prefs.scopes) { Prefs.setScopes(context, !Prefs.scopes) }
-                item(tr("Clipping warning"), Icons.Outlined.Flare, on = clipping) { Engine.cmd("overlay", "on" to !clipping) }
+                MenuItem(tr("Scopes"), Icons.Outlined.BarChart, close, on = Prefs.scopes) { Prefs.setScopes(context, !Prefs.scopes) }
+                MenuItem(tr("Clipping warning"), Icons.Outlined.Flare, close, on = clipping) { Engine.cmd("overlay", "on" to !clipping) }
                 HorizontalDivider()
-                item(tr("Preferences"), Icons.Outlined.Settings, run = openSettings)
+                MenuItem(tr("Preferences"), Icons.Outlined.Settings, close, run = openSettings)
             }
         },
         colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
     )
 }
 
-/** Ends what takes the touches on the photo, the crop's editing and the grey's picker: their buttons go out of sight. */
-private fun letGo() {
-    if (Engine.s("crop")["editing"].bool) Engine.cmd("cropEdit", "on" to false)
-    if (Engine.s("picker").bool) Engine.cmd("pick", "on" to false)
-}
-
-/** Back to the photos; what was being edited on this one is not still on when the next opens. */
-private fun leave() {
-    letGo()
-    Engine.cmd("libraryShow")
-}
+/** Back to the photos. */
+private fun leave() = Engine.cmd("libraryShow")
 
 /** Whether the tool works on the photo open: development tools need a RAW. */
 private fun Tool.usable(): Boolean = Engine.s("hasPhoto").bool && (!raw || Engine.s("raw").bool) && !(id == "crop" && Engine.s("chart").bool)
@@ -417,12 +383,8 @@ private fun ToolTile(t: Tool, open: (Tool) -> Unit) {
 @Composable
 private fun EyeButton(t: Tool) {
     if (t.eye.isEmpty()) return
-    val haptics = LocalHapticFeedback.current
     val off = t.off()
-    IconToggleButton(!off, {
-        haptics.performHapticFeedback(if (it) HapticFeedbackType.ToggleOn else HapticFeedbackType.ToggleOff)
-        Engine.cmd("off", "key" to t.eye, "off" to !it)
-    }) {
+    IconToggleButton(!off, feltSwitch { Engine.cmd("off", "key" to t.eye, "off" to !it) }) {
         Icon(if (off) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility, if (off) tr("Enable section") else tr("Disable section"))
     }
 }
@@ -432,7 +394,6 @@ private fun resetTool(params: List<Param>) = params.filter(Param::moved).forEach
 /** A tool open on a phone: its name and actions, what it offers over its sliders, the sliders as chips, one slider large. */
 @Composable
 private fun ToolPanel(t: Tool, index: Int, most: Dp, select: (Int) -> Unit, done: () -> Unit) {
-    val haptics = LocalHapticFeedback.current
     val params = rememberParams(t.params)
     Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)) {
         Column(
@@ -444,7 +405,7 @@ private fun ToolPanel(t: Tool, index: Int, most: Dp, select: (Int) -> Unit, done
                 Spacer(Modifier.width(12.dp))
                 Text(t.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 EyeButton(t)
-                if (params.isNotEmpty()) IconButton({ haptics.performHapticFeedback(HapticFeedbackType.Reject); resetTool(params) }) { Icon(Icons.Outlined.RestartAlt, tr("Reset")) }
+                if (params.isNotEmpty()) IconButton(felt(HapticFeedbackType.Reject) { resetTool(params) }) { Icon(Icons.Outlined.RestartAlt, tr("Reset")) }
                 FilledIconButton(felt(HapticFeedbackType.Confirm, done), shapes = IconButtonDefaults.shapes()) { Icon(Icons.Outlined.Check, tr("Done")) }
             }
             ToolExtras(t, index)

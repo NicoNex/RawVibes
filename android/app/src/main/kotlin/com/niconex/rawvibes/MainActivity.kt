@@ -1,6 +1,7 @@
 package com.niconex.rawvibes
 
 import android.app.ActivityManager
+import android.app.ActivityManager.RunningAppProcessInfo
 import android.app.ApplicationExitInfo
 import android.content.Intent
 import android.net.Uri
@@ -16,21 +17,17 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.SdStorage
 import androidx.compose.material3.Button
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.Icon
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.MaterialShapes
@@ -57,7 +54,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.lifecycleScope
@@ -123,32 +119,30 @@ class MainActivity : ComponentActivity() {
         val languages = (0 until locales.size()).map(locales::get).flatMap { listOf("${it.language}_${it.country}", it.language) }
         Os.setenv("LANGUAGE", languages.distinct().joinToString(":"), true)
         val share = File(filesDir, "share")
-        withContext(Dispatchers.IO) { unpack(share) }
-        withContext(Dispatchers.IO) { forgive(File(filesDir, "data/rawvibes/models")) }
+        withContext(Dispatchers.IO) {
+            unpack(share)
+            forgive()
+        }
         Engine.start(share.path)
         // Back to the folder or the photos of last time; the first time, the welcome rather than a picker out of nowhere.
         Engine.cmd("libraryResume", "pick" to false)
     }
 
     /**
-     * A network that was running when the app ended is not run a third time (`core/src/guard.rs`): unless it was the user
-     * who closed the app, as Android remembers. Only the run of that time is forgiven, not those that ended the app before.
+     * A network that was running when the app ended is not run a third time (`core/src/guard.rs`): unless the user closed
+     * the app, or the system took its memory back out of sight, as Android remembers. Only that time's run is forgiven.
      */
-    private fun forgive(models: File) {
+    private fun forgive() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
         val exits = getSystemService(ActivityManager::class.java).getHistoricalProcessExitReasons(null, 0, 2)
         val last = exits.firstOrNull() ?: return
-        val closed = setOf(ApplicationExitInfo.REASON_USER_REQUESTED, ApplicationExitInfo.REASON_USER_STOPPED, ApplicationExitInfo.REASON_EXIT_SELF)
-        if (last.reason !in closed) return
-        val before = exits.getOrNull(1)?.timestamp ?: 0
-        models.listFiles { f -> f.extension == "running" && f.lastModified() > before }?.forEach { mark ->
-            val written = mark.lastModified()
-            val runs = mark.readLines().dropLast(1)
-            if (runs.isEmpty()) mark.delete() else {
-                mark.writeText(runs.joinToString("") { "$it\n" })
-                mark.setLastModified(written)
-            }
+        val forgiven = when (last.reason) {
+            ApplicationExitInfo.REASON_USER_REQUESTED, ApplicationExitInfo.REASON_USER_STOPPED, ApplicationExitInfo.REASON_EXIT_SELF -> true
+            // In sight, it is the network that took too much. A kill for memory is a bare signal on some phones.
+            ApplicationExitInfo.REASON_LOW_MEMORY, ApplicationExitInfo.REASON_SIGNALED -> last.importance > RunningAppProcessInfo.IMPORTANCE_VISIBLE
+            else -> false
         }
+        if (forgiven) Native.forgive(exits.getOrNull(1)?.timestamp ?: 0)
     }
 
     /** `assets/share` into `share`, once per installed version. */

@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -45,7 +44,7 @@ private fun neutral(ch: Int): Points = Engine.constants["curveNeutral"][ch].arra
 private fun points(ch: Int): Points = Engine.s("curves")[ch].array.map { it.doubles }.ifEmpty { neutral(ch) }
 
 /** Whether one of the channels `chs` is bent. */
-fun curved(chs: IntRange): Boolean = chs.any { Engine.s("curves")[it].array.isNotEmpty() && points(it) != neutral(it) }
+fun curved(chs: IntRange): Boolean = chs.any { points(it) != neutral(it) }
 
 private fun sendCurve(ch: Int, p: Points) = Engine.cmd("curve", "ch" to ch, "points" to p)
 

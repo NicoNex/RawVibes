@@ -252,9 +252,9 @@ fun PhotoCanvas(scale: Float, adjuster: Adjuster?, modifier: Modifier = Modifier
             canvas == "image" -> Canvas(Modifier.fillMaxSize()) {
                 clipRect(margin, margin, this.size.width - margin, this.size.height - margin) {
                     place(Engine.s("baseRect").doubles)?.let { r -> base.value?.let { draw(it, r) } }
-                    shown?.let { r -> photo.value?.let { draw(it, r) } }
-                    // The HDR rendition over the SDR photo: only while nothing else is drawn on it.
-                    if (Engine.s("hdrPreview").bool && !cropping && !masking && !Engine.s("compare").bool) shown?.let { r -> hdr.value?.let { draw(it, r) } }
+                    // The HDR rendition for the photo: only while nothing else is drawn on it.
+                    val bright = Engine.s("hdrPreview").bool && !cropping && !masking && !Engine.s("compare").bool
+                    shown?.let { r -> (hdr.value.takeIf { bright } ?: photo.value)?.let { draw(it, r) } }
                 }
                 val crop = Engine.s("crop")
                 if (crop["editing"].bool) shown?.let { drawCrop(crop, it) }

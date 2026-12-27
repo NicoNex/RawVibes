@@ -496,7 +496,8 @@ impl Prefs {
     fn load() -> Self {
         Prefs {
             as_in_camera: settings::flag(settings::AS_IN_CAMERA, false),
-            lut_folder: settings::folder(settings::LUT_FOLDER),
+            // As chosen, there or not: a card taken out is not a choice unmade.
+            lut_folder: settings::value(settings::LUT_FOLDER).filter(|v| !v.is_empty()).map(PathBuf::from),
             policy: export_policy(),
             suffix: export_suffix(),
             author: author_defaults(),
@@ -613,6 +614,8 @@ pub struct App {
     missing_looks: Vec<(usize, LookRef)>,
     pub off: Vec<Off>,
     pub meta: Meta,
+    /// Grows when `meta` becomes another photo's, or is restored: the fields showing it start again.
+    pub meta_gen: u64,
     pub lens_profile: Option<LensChoice>,
     lens_db: Option<Arc<lensdb::Db>>,
     source_meta: Option<(PathBuf, Arc<RawMetadata>)>,
@@ -818,6 +821,7 @@ impl App {
             missing_looks: Vec::new(),
             off: Vec::new(),
             meta: Meta::default(),
+            meta_gen: 0,
             lens_profile: None,
             lens_db: None,
             source_meta: None,
@@ -1313,6 +1317,7 @@ impl App {
                     self.opening = false;
                     (self.history, self.undo_at) = (Vec::new(), 0);
                     (self.meta, self.source_meta) = (Meta::default(), None);
+                    self.meta_gen += 1;
                     self.show_source();
                 } else if was_active {
                     self.load_active(i.min(self.roll.len() - 1));
@@ -2196,6 +2201,9 @@ impl App {
                 self.render_lab();
             }
             Msg::Tab(tab) => {
+                if self.ui.tab != tab {
+                    self.let_go();
+                }
                 let was_lab = self.in_lab();
                 let was_masks = self.in_masks();
                 // Its switch stays behind.

@@ -17,6 +17,8 @@ pub mod gpu;
 pub mod grade;
 pub mod grain;
 mod guard;
+#[cfg(target_os = "android")]
+pub use guard::forgive;
 pub mod histmatch;
 #[cfg(target_os = "ios")]
 mod ios;

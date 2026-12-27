@@ -20,9 +20,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.systemGestureExclusion
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CameraAlt
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Colorize
 import androidx.compose.material.icons.outlined.RestartAlt
@@ -31,6 +33,7 @@ import androidx.compose.material.icons.outlined.Straighten
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ButtonGroupDefaults
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.InputChip
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -47,6 +50,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.ToggleButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -64,7 +68,6 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -95,7 +98,7 @@ fun ParamSlider(param: Param, modifier: Modifier = Modifier, enabled: Boolean = 
     // Derived: a tick of another slider in the same state slot does not redraw this one.
     val value by remember(param) { derivedStateOf { param.current() } }
     val moved by remember(param) { derivedStateOf { param.moved() } }
-    var dragging by remember(param.label) { mutableStateOf<Double?>(null) }
+    var dragging by remember(param) { mutableStateOf<Double?>(null) }
     val shown = dragging ?: value
     val haptics = LocalHapticFeedback.current
     Column(modifier) {
@@ -115,15 +118,12 @@ fun ParamSlider(param: Param, modifier: Modifier = Modifier, enabled: Boolean = 
                 fontWeight = FontWeight.SemiBold,
                 color = if (moved || dragging != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier
-                    .clickable(enabled = enabled && moved, onClickLabel = tr("Reset")) {
-                        haptics.performHapticFeedback(HapticFeedbackType.Confirm)
-                        param.send(param.rest())
-                    }
+                    .clickable(enabled = enabled && moved, onClickLabel = tr("Reset"), onClick = felt(HapticFeedbackType.Confirm) { param.send(param.rest()) })
                     .padding(horizontal = 8.dp, vertical = 6.dp),
             )
         }
         val range = param.min.toFloat()..param.max.toFloat()
-        val state = remember(param.label, range) { SliderState(shown.toFloat(), 0, range) }
+        val state = remember(param) { SliderState(shown.toFloat(), 0, range) }
         // The editor's value, but where the finger has it while dragging.
         if (dragging == null && state.value != shown.toFloat()) state.value = shown.toFloat()
         Slider(
@@ -153,10 +153,9 @@ fun ToolExtras(tool: Tool, index: Int? = null) {
     val c = Engine.constants
     when (tool.id) {
         "wb" -> {
-            val dev = Engine.s("develop")
             val picking = Engine.s("picker").bool
             Row(verticalAlignment = Alignment.CenterVertically) {
-                ChoiceRow(c["wbPresets"].strings, dev["wbRow"].int ?: 0, Modifier.weight(1f)) { Engine.cmd("wbPreset", "i" to it) }
+                ChoiceRow(remember(c) { c["wbPresets"].strings }, part("develop", "wbRow").int ?: 0, Modifier.weight(1f)) { Engine.cmd("wbPreset", "i" to it) }
                 IconToggleButton(picking, feltSwitch { Engine.cmd("pick", "on" to it) }) {
                     Icon(Icons.Outlined.Colorize, tr("Pick a neutral grey on the photo"))
                 }
@@ -180,31 +179,34 @@ fun ToolExtras(tool: Tool, index: Int? = null) {
         }
         "lens" -> {
             LensProfile()
-            if (Engine.s("develop")["lensProfile"].bool) {
-                SwitchRow(tr("The profile's lateral CA correction"), Engine.s("develop")["lensTca"].bool) { Engine.cmd("lensTca", "on" to it) }
+            if (part("develop", "lensProfile").bool) {
+                SwitchRow(tr("The profile's lateral CA correction"), part("develop", "lensTca").bool) { Engine.cmd("lensTca", "on" to it) }
             }
-            SwitchRow(tr("Automatic chromatic aberration"), Engine.s("develop")["caCorrect"].bool) { Engine.cmd("caCorrect", "on" to it) }
+            SwitchRow(tr("Automatic chromatic aberration"), part("develop", "caCorrect").bool) { Engine.cmd("caCorrect", "on" to it) }
         }
         "noise" -> {
-            val dev = Engine.s("develop")
-            val ai = dev["nrAi"].bool
+            val ai = part("develop", "nrAi").bool
             ChoiceRow(listOf(tr("Classic"), tr("AI")), if (ai) 1 else 0) { Engine.cmd("nrAi", "on" to (it == 1)) }
-            if (ai && dev["aiBusy"].bool) {
+            if (ai && part("develop", "aiBusy").bool) {
                 androidx.compose.material3.LinearWavyProgressIndicator(
-                    progress = { (dev["aiFraction"].double ?: 0.0).toFloat() },
+                    progress = { (Engine.s("develop")["aiFraction"].double ?: 0.0).toFloat() },
                     modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
                 )
             }
-            dev["aiMsg"].string?.let { Hint(it) }
+            part("develop", "aiMsg").string?.let { Hint(it) }
         }
         "deblur", "maskdetail" -> {
-            AiStatus(Engine.s("develop")["deblur"], "deblurModel")
+            AiStatus(part("develop", "deblur"), part("develop", "deblurReady").bool, "deblurModel")
             if (tool.id == "deblur") Hint(tr("For photos taken with a shaking camera, subjects that moved or focus that missed. To sharpen only a part, use the same sliders in a mask."))
         }
         "selective" -> Bands()
         "looks" -> Looks()
         "match" -> MatchPanel()
-        "skin" -> SwitchRow(tr("Show the skin found"), Engine.s("skinShow").bool) { Engine.cmd("skinShow", "on" to it) }
+        "skin" -> {
+            SwitchRow(tr("Show the skin found"), Engine.s("skinShow").bool) { Engine.cmd("skinShow", "on" to it) }
+            // On a phone it goes with its switch; the tablet's card is only scrolled past.
+            if (index != null) DisposableEffect(Unit) { onDispose { if (Engine.s("skinShow").bool) Engine.cmd("skinShow", "on" to false) } }
+        }
         "profile" -> {
             ChoiceRow(c["profileNames"].strings, Engine.s("profileIndex").int ?: 0) { Engine.cmd("profile", "profile" to c["profiles"][it]["key"]) }
             Engine.s("profileHint").string?.takeIf { it.isNotEmpty() }?.let { Hint(it) }
@@ -250,46 +252,52 @@ fun ToolExtras(tool: Tool, index: Int? = null) {
     }
 }
 
-/** The eight hue bands as swatches; the one picked ringed, its name under them. */
+/** The eight hue bands as swatches. */
 @Composable
 private fun Bands() {
     val band = Engine.s("band").int ?: 0
-    val bands = Engine.constants["bands"]
-    val haptics = LocalHapticFeedback.current
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-        for (i in 0 until 8) {
-            val name = Engine.constants["bandNames"][i].string ?: ""
-            Box(
-                Modifier
-                    .size(48.dp)
-                    .clickable(onClickLabel = name) {
-                        haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                        Engine.cmd("band", "i" to i)
-                    }
-                    .semantics { contentDescription = name; selected = i == band },
-                contentAlignment = Alignment.Center,
-            ) {
-                Box(
-                    Modifier
-                        .size(if (i == band) 34.dp else 28.dp)
-                        .border(if (i == band) 2.5.dp else 0.dp, MaterialTheme.colorScheme.onSurface, CircleShape)
-                        .padding(4.dp)
-                        .background(hex(bands[i]["swatch"].string), CircleShape),
-                )
-            }
+        Engine.constants["bands"].array.forEachIndexed { i, b ->
+            Swatch(hex(b["swatch"].string), Engine.constants["bandNames"][i].string ?: "", i == band) { Engine.cmd("band", "i" to i) }
         }
     }
 }
 
+/** One colour among others to pick; the one picked is larger and ringed. */
+@Composable
+fun Swatch(colour: Color, name: String, on: Boolean, pick: () -> Unit) {
+    Box(
+        Modifier.size(48.dp).selectable(on, role = Role.RadioButton, onClick = felt(HapticFeedbackType.SegmentTick, pick)).semantics { contentDescription = name },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(Modifier.size(if (on) 34.dp else 28.dp).border(if (on) 2.5.dp else 0.dp, MaterialTheme.colorScheme.onSurface, CircleShape).padding(4.dp).background(colour, CircleShape))
+    }
+}
+
+/** An entry of a menu, which it closes (`close`); with `on` it is a switch: its tick, and the menu stays open. */
+@Composable
+fun MenuItem(
+    label: String, icon: ImageVector, close: () -> Unit, enabled: Boolean = true, on: Boolean? = null,
+    type: HapticFeedbackType = HapticFeedbackType.ContextClick, run: () -> Unit,
+) = DropdownMenuItem(
+    { Text(label) },
+    felt(if (on == null) type else if (on) HapticFeedbackType.ToggleOff else HapticFeedbackType.ToggleOn) {
+        if (on == null) close()
+        run()
+    },
+    leadingIcon = { Icon(icon, null) },
+    trailingIcon = { if (on == true) Icon(Icons.Outlined.Check, tr("On")) },
+    enabled = enabled,
+)
+
 /** Choices as a scrolling row of chips: few enough to see, too many for a segmented button. */
 @Composable
 fun ChoiceRow(names: List<String>, index: Int, modifier: Modifier = Modifier, pick: (Int) -> Unit) {
-    val haptics = LocalHapticFeedback.current
     LazyRow(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         itemsIndexed(names) { i, n ->
             FilterChip(
                 selected = i == index,
-                onClick = { haptics.performHapticFeedback(HapticFeedbackType.SegmentTick); pick(i) },
+                onClick = felt(HapticFeedbackType.SegmentTick) { pick(i) },
                 label = { Text(n, maxLines = 1) },
             )
         }
@@ -300,12 +308,12 @@ fun ChoiceRow(names: List<String>, index: Int, modifier: Modifier = Modifier, pi
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun Segments(names: List<String>, index: Int, modifier: Modifier = Modifier, pick: (Int) -> Unit) {
-    val haptics = LocalHapticFeedback.current
     Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
         names.forEachIndexed { i, name ->
+            val tick = felt(HapticFeedbackType.SegmentTick) { pick(i) }
             ToggleButton(
                 checked = i == index,
-                onCheckedChange = { haptics.performHapticFeedback(HapticFeedbackType.SegmentTick); pick(i) },
+                onCheckedChange = { tick() },
                 shapes = when (i) {
                     0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
                     names.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
@@ -327,15 +335,17 @@ fun rememberParams(params: (() -> List<Param>)?): List<Param> {
 /** Sliders on a phone: each a chip with its value, the one picked large under them. */
 @Composable
 fun ParamPicker(params: List<Param>, index: Int, select: (Int) -> Unit) {
-    val haptics = LocalHapticFeedback.current
     val at = index.coerceIn(0, maxOf(0, params.lastIndex))
     if (params.size > 1) LazyRow(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         itemsIndexed(params) { i, p ->
             FilterChip(
                 selected = i == at,
-                onClick = { haptics.performHapticFeedback(HapticFeedbackType.SegmentTick); select(i) },
-                // Read here: a tick redraws the one chip.
-                label = { Text("${p.label}  ${p.text(p.current())}", maxLines = 1) },
+                onClick = felt(HapticFeedbackType.SegmentTick) { select(i) },
+                // Derived: a tick of the slider redraws the one chip.
+                label = {
+                    val text by remember(p) { derivedStateOf { "${p.label}  ${p.text(p.current())}" } }
+                    Text(text, maxLines = 1)
+                },
             )
         }
     }
@@ -344,37 +354,26 @@ fun ParamPicker(params: List<Param>, index: Int, select: (Int) -> Unit) {
 
 /** A chip for something of the photo's (a LUT, a mask, a shape, a preset), with what takes it away. */
 @Composable
-fun RemovableChip(label: String, selected: Boolean, removes: String, remove: (() -> Unit)?, modifier: Modifier = Modifier, leading: (@Composable () -> Unit)? = null, pick: () -> Unit) {
-    val haptics = LocalHapticFeedback.current
+fun RemovableChip(label: String, selected: Boolean, removes: String, remove: () -> Unit, leading: (@Composable () -> Unit)? = null, pick: () -> Unit) {
     InputChip(
         selected = selected,
-        onClick = { haptics.performHapticFeedback(HapticFeedbackType.SegmentTick); pick() },
+        onClick = felt(HapticFeedbackType.SegmentTick, pick),
         label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 140.dp)) },
         leadingIcon = leading,
-        trailingIcon = remove?.let {
-            {
-                Icon(Icons.Outlined.Close, removes, Modifier.size(18.dp).clickable(role = Role.Button) {
-                    haptics.performHapticFeedback(HapticFeedbackType.Reject)
-                    it()
-                })
-            }
-        },
-        modifier = modifier,
+        trailingIcon = { Icon(Icons.Outlined.Close, removes, Modifier.size(18.dp).clickable(role = Role.Button, onClick = felt(HapticFeedbackType.Reject, remove))) },
     )
 }
 
 /** What a LUT is exported as (`what`: the grade or LUT Lab's): the camera's formats and the editors'. */
 @Composable
 fun LutExports(what: String, before: () -> Unit = {}) {
-    val haptics = LocalHapticFeedback.current
     val luts = listOf(
         Triple(tr("33³ .cube · cameras and monitors"), "cube", 33), Triple(tr("65³ .cube · grading and editing"), "cube", 65),
         Triple(tr("Panasonic VLT · 17³ .vlt"), "vlt", 17), Triple(tr("HALD CLUT · 64³ .png"), "png", 64),
     )
     LazyRow(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         itemsIndexed(luts) { _, (name, format, size) ->
-            AssistChip({
-                haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+            AssistChip(felt(HapticFeedbackType.Confirm) {
                 before()
                 Engine.cmd("exportLut", "format" to format, "size" to size, "what" to what)
             }, { Text(name.substringBefore(" · ")) })

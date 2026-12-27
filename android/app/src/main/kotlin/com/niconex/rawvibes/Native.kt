@@ -33,6 +33,12 @@ object Native {
         fun dialog(kind: String, options: String)
     }
 
+    /**
+     * Networks whose last run began after `since` (milliseconds of the epoch) and did not come back may run again
+     * (`core/src/guard.rs`). Before [start].
+     */
+    external fun forgive(since: Long)
+
     /** Once, on the main thread; `share` is the installed data (models, lens database, translations). */
     external fun start(sink: Sink, share: String): Boolean
 

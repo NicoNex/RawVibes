@@ -32,7 +32,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
@@ -61,7 +60,7 @@ fun InfoContent() {
         }
         Spacer(Modifier.height(8.dp))
         // A field per photo: text typed for one never lands on the next.
-        key(Engine.s("title").string) {
+        key(Engine.s("metaGen").int) {
             for ((field, label) in listOf("title" to "Title", "caption" to "Caption", "creator" to "Creator", "copyright" to "Copyright", "city" to "City", "country" to "Country")) {
                 MetaField(field, tr(label), m[field].string ?: "", m["${field}Default"].string)
             }
@@ -105,15 +104,11 @@ private fun MetaField(field: String, label: String, value: String, default: Stri
 /** The stars (a tap on the current one clears them) and the colour label (a tap on the current one removes it). */
 @Composable
 fun Rating() {
-    val haptics = LocalHapticFeedback.current
     val rating = Engine.s("rating").int ?: 0
     val label = Engine.s("label").string
     Row(verticalAlignment = Alignment.CenterVertically) {
         for (n in 1..5) {
-            IconButton({
-                haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                Engine.cmd("rate", "n" to n, "toggle" to true)
-            }, Modifier.semantics { contentDescription = tr("{} stars", n) }) {
+            IconButton(felt(HapticFeedbackType.SegmentTick) { Engine.cmd("rate", "n" to n, "toggle" to true) }, Modifier.semantics { contentDescription = tr("{} stars", n) }) {
                 Icon(if (n <= rating) Icons.Rounded.Star else Icons.Rounded.StarOutline, null, tint = if (n <= rating) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
@@ -126,10 +121,7 @@ fun Rating() {
             Box(
                 Modifier
                     .size(40.dp)
-                    .clickable(role = Role.Button, onClickLabel = l["name"].string) {
-                        haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                        Engine.cmd("mark", "label" to if (on) "None" else key)
-                    }
+                    .clickable(role = Role.Button, onClickLabel = l["name"].string, onClick = felt(HapticFeedbackType.SegmentTick) { Engine.cmd("mark", "label" to if (on) "None" else key) })
                     .semantics { selected = on; contentDescription = l["name"].string ?: "" },
                 contentAlignment = Alignment.Center,
             ) {

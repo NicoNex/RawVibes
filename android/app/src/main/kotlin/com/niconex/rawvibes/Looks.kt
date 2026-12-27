@@ -7,9 +7,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -41,8 +39,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.TextButton
 import kotlinx.serialization.json.JsonElement
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -149,26 +145,16 @@ private fun LutCard(i: Int, title: String, badge: String, previewed: Boolean, ta
 }
 
 /** The saved grades: a tap applies one; save the current grade, or import one. */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun Presets() {
-    val haptics = LocalHapticFeedback.current
     val presets = Engine.s("presets").array
     // A preset's file goes for good: asked first.
     var deleting by remember { mutableStateOf<JsonElement?>(null) }
     deleting?.let { p ->
-        AlertDialog(
-            onDismissRequest = { deleting = null },
-            title = { Text(tr("Remove “{}”?", p["name"].string ?: "")) },
-            confirmButton = {
-                TextButton({
-                    haptics.performHapticFeedback(HapticFeedbackType.Reject)
-                    Engine.cmd("presetDelete", "path" to p["path"].key)
-                    deleting = null
-                }) { Text(tr("Remove")) }
-            },
-            dismissButton = { TextButton({ deleting = null }) { Text(tr("Cancel")) } },
-        )
+        ConfirmDialog(tr("Remove “{}”?", p["name"].string ?: ""), null, tr("Remove"), { deleting = null }) {
+            Engine.cmd("presetDelete", "path" to p["path"].key)
+            deleting = null
+        }
     }
     if (presets.isEmpty()) Hint(tr("The grade is saved with all its settings and can be applied to any photo."))
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

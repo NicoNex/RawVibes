@@ -22,6 +22,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -43,19 +44,18 @@ import java.util.Locale
  */
 @Composable
 fun LensProfile() {
-    val dev = Engine.s("develop")
     var choosing by remember { mutableStateOf(false) }
     if (choosing) LensPicker { choosing = false }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(
-            dev["lensStatus"].string?.takeIf { it.isNotEmpty() } ?: tr("No lens profile"),
+            part("develop", "lensStatus").string?.takeIf { it.isNotEmpty() } ?: tr("No lens profile"),
             style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f),
         )
         TextButton({ choosing = true }) { Text(tr("Change…")) }
     }
-    if (dev["lensAsked"].bool) {
-        val focal = dev["lensFocal"].double ?: 0.0
-        val aperture = dev["lensAperture"].double ?: 0.0
+    if (part("develop", "lensAsked").bool) {
+        val focal = part("develop", "lensFocal").double ?: 0.0
+        val aperture = part("develop", "lensAperture").double ?: 0.0
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             NumberField(tr("Focal length (mm)"), focal, Modifier.weight(1f)) { Engine.cmd("lensManual", "focal" to it, "aperture" to aperture) }
             NumberField(tr("Aperture (f/)"), aperture, Modifier.weight(1f)) { Engine.cmd("lensManual", "focal" to focal, "aperture" to it) }
@@ -83,6 +83,8 @@ private fun NumberField(label: String, value: Double, modifier: Modifier, send: 
 private fun LensPicker(close: () -> Unit) {
     var search by remember { mutableStateOf("") }
     LaunchedEffect(search) { Engine.cmd("lensSearch", "text" to search) }
+    // What it found goes with it, or it would come along with every change of the state.
+    DisposableEffect(Unit) { onDispose { Engine.cmd("lensSearch", "text" to "") } }
     fun pick(name: String, vararg args: Pair<String, Any?>) {
         Engine.cmd(name, *args)
         close()

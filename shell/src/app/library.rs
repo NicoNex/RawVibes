@@ -61,6 +61,7 @@ impl App {
                 return self.thumbs.want(self.library.needs(from, to));
             }
             LibraryMsg::Show => {
+                self.let_go();
                 self.save_now(); // the stars it shows
                 self.library.selected = self.roll.iter().map(|it| it.path.clone()).collect();
                 self.library.preview = None;

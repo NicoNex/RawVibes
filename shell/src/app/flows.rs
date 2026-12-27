@@ -510,6 +510,7 @@ impl App {
     /// The photo's sidecar into the editor, onto a neutral grade without looks.
     pub(super) fn restore_sidecar(&mut self, sc: Sidecar) {
         (self.rating, self.label, self.meta) = (sc.rating, sc.label, sc.meta);
+        self.meta_gen += 1;
         self.lens_profile = sc.lens_profile;
         self.set_offs(&sc.off);
         // Another profile re-encodes what is shown in it (GTK's dropdown echo did this).
@@ -796,6 +797,7 @@ impl App {
         self.path = Some(path.clone());
         self.develop = Develop::default();
         (self.rating, self.label, self.meta) = (0, Label::None, Default::default());
+        self.meta_gen += 1;
         self.lens_profile = None;
         self.drafting = false;
         self.ui.ai_msg = None;
@@ -877,11 +879,20 @@ impl App {
         in_group && found
     }
 
-    /// A selected LUT the filters now hide is no longer previewed.
+    /// A LUT the filters now hide is no longer previewed, selected or not.
     pub(super) fn hide_filtered_selection(&mut self) {
-        if self.selected.and_then(|i| self.luts.get(i)).is_some_and(|l| !self.gallery_shows(l)) {
+        let hidden = |i: Option<usize>| i.and_then(|i| self.luts.get(i)).is_some_and(|l| !self.gallery_shows(l));
+        if hidden(self.selected) {
             self.clear_selection();
+        } else if hidden(self.candidate.as_ref().map(|c| c.0)) {
+            self.drop_candidate();
         }
+    }
+
+    /// Ends what takes the clicks on the photo, the crop's editing and the grey's picker: their buttons go out of sight.
+    pub(super) fn let_go(&mut self) {
+        self.ui.picker = false;
+        self.input(Msg::CropEdit(false));
     }
 
     pub(super) fn clear_selection(&mut self) {

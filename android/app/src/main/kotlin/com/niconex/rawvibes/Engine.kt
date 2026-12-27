@@ -4,7 +4,10 @@ import android.graphics.Bitmap
 import android.graphics.ColorSpace
 import android.os.Handler
 import android.os.Looper
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -173,6 +176,10 @@ object Engine : Native.Sink {
         dialog = DialogRequest(o["id"].int ?: 0, kind, o)
     }
 }
+
+/** The field `field` of the state's `key`: whoever reads it is redrawn when that field changes, not at every change beside it. */
+@Composable
+fun part(key: String, field: String): JsonElement? = remember(key, field) { derivedStateOf { Engine.s(key)[field] } }.value
 
 /** `text` in the interface's language; each `{}` filled in order with `args`, as Rust's `gettext!`. */
 fun tr(text: String, vararg args: Any): String {

@@ -41,13 +41,10 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import java.io.File
 
@@ -141,18 +138,22 @@ fun Dialogs() {
         }
     }
     when (req?.kind) {
-        "confirm" -> AlertDialog(
-            onDismissRequest = { cancel() },
-            title = { Text(req.options["title"].string ?: "") },
-            text = { Text(req.options["body"].string ?: "") },
-            confirmButton = { TextButton({ Engine.answer(req.id) }) { Text(req.options["action"].string ?: "OK") } },
-            dismissButton = { TextButton({ cancel() }) { Text(tr("Cancel")) } },
-        )
+        "confirm" -> ConfirmDialog(req.options["title"].string ?: "", req.options["body"].string, req.options["action"].string ?: "OK", ::cancel) { Engine.answer(req.id) }
         "presetName" -> key(req.id) {
             NameDialog(tr("Save Preset"), tr("Preset name"), req.options["name"].string ?: "", ::cancel) { Engine.answer(req.id, name = it) }
         }
     }
 }
+
+/** Something that cannot be undone, asked first. */
+@Composable
+fun ConfirmDialog(title: String, body: String?, action: String, cancel: () -> Unit, confirm: () -> Unit) = AlertDialog(
+    onDismissRequest = cancel,
+    title = { Text(title) },
+    text = body?.takeIf { it.isNotEmpty() }?.let { { Text(it) } },
+    confirmButton = { TextButton(felt(HapticFeedbackType.Reject, confirm)) { Text(action) } },
+    dismissButton = { TextButton(cancel) { Text(tr("Cancel")) } },
+)
 
 /** A name to give: `save` gets it trimmed, never empty. */
 @Composable
@@ -173,7 +174,6 @@ fun NameDialog(title: String, label: String, initial: String, cancel: () -> Unit
 fun ExportSheet() {
     val e = Engine.s("export")
     if (!e["open"].bool) return
-    val haptics = LocalHapticFeedback.current
     val formats = Engine.constants["formats"].array
     val fi = formats.indexOfFirst { it["tag"].string == e["format"].string }.coerceAtLeast(0)
     val fmt = formats.getOrNull(fi)
@@ -190,7 +190,7 @@ fun ExportSheet() {
             names.getOrNull(fi)?.substringAfter(" · ", "")?.takeIf { it.isNotEmpty() }?.let { Hint(it) }
             if (fmt["lossy"].bool) {
                 Spacer(Modifier.height(12.dp))
-                ParamSlider(Param(tr("Quality"), 1.0, 100.0, neutral = { 90.0 }, value = { Engine.s("export")["quality"].double }) {
+                ParamSlider(Param("quality", tr("Quality"), 1.0, 100.0, neutral = { 90.0 }, value = { Engine.s("export")["quality"].double }) {
                     settings(Engine.s("export")["format"].key, it.toInt())
                 }, enabled = !busy)
             }
@@ -212,7 +212,7 @@ fun ExportSheet() {
             Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
                 if (!busy) TextButton({ Engine.cmd("exportClosed") }) { Text(tr("Cancel")) }
                 Spacer(Modifier.width(8.dp))
-                Button({ haptics.performHapticFeedback(HapticFeedbackType.Confirm); Engine.cmd("exportGo") }) { Text(if (busy) tr("Stop") else tr("Export")) }
+                Button(felt(HapticFeedbackType.Confirm) { Engine.cmd("exportGo") }) { Text(if (busy) tr("Stop") else tr("Export")) }
             }
         }
     }

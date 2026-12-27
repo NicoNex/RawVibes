@@ -22,8 +22,9 @@ pub enum LibraryMsg {
     /// To the editor: with the photos picked, or the last session's.
     Edit,
     Session,
-    /// Where RawVibes was closed: the editor's photos or the library's folder; asks for one if neither is left.
-    Resume,
+    /// Where RawVibes was closed: the editor's photos or the library's folder; asks for one if neither is left and
+    /// the flag is `true`.
+    Resume(bool),
 }
 
 /// The photos being edited when RawVibes was closed (files since moved are skipped).
@@ -105,7 +106,7 @@ impl App {
                 let last = settings::value(settings::LAST_PHOTO).map(PathBuf::from);
                 return self.input(Msg::RollAddPaths(last_session(), last));
             }
-            LibraryMsg::Resume => {
+            LibraryMsg::Resume(pick) => {
                 let session = last_session();
                 let library = session.is_empty() || settings::flag(settings::IN_LIBRARY, false);
                 match settings::folder(settings::LIBRARY_FOLDER).filter(|_| library) {
@@ -113,7 +114,11 @@ impl App {
                         self.library.selected = session;
                         self.library_act(Act::Open(dir));
                     }
-                    None if session.is_empty() => return self.on_library(LibraryMsg::Choose),
+                    None if session.is_empty() => {
+                        return if pick {
+                            self.on_library(LibraryMsg::Choose)
+                        };
+                    }
                     None => return self.on_library(LibraryMsg::Session),
                 }
             }

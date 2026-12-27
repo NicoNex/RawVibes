@@ -174,46 +174,21 @@ private fun PhotoTile(id: String, name: String, rating: Int, open: () -> Unit) {
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun Welcome() {
-    val lib = Engine.library
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Column(Modifier.widthIn(max = 420.dp).padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Surface(shape = MaterialShapes.Cookie9Sided.toShape(), color = MaterialTheme.colorScheme.primaryContainer, modifier = Modifier.size(132.dp)) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(Icons.Outlined.PhotoLibrary, null, Modifier.size(56.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
-                }
-            }
-            Spacer(Modifier.height(28.dp))
-            Text("RawVibes", style = MaterialTheme.typography.displaySmall)
-            Spacer(Modifier.height(8.dp))
-            Text(
-                tr("Develop RAW photos and grade them, then export a JPEG, an HDR photo or a LUT."),
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-            )
-            Spacer(Modifier.height(32.dp))
-            // On a phone the photos are almost always the camera's: one tap there, any other folder a tap away.
-            val dcim = android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DCIM)
-            Button({ Engine.cmd("library", "act" to mapOf("Open" to dcim.path)) }, Modifier.fillMaxWidth().height(56.dp)) {
-                Icon(Icons.Outlined.PhotoCamera, null)
-                Spacer(Modifier.width(12.dp))
-                Text(tr("Camera photos"), style = MaterialTheme.typography.titleMedium)
-            }
-            Spacer(Modifier.height(12.dp))
-            OutlinedButton({ Engine.cmd("libraryChoose") }, Modifier.fillMaxWidth().height(48.dp)) {
-                Icon(Icons.Outlined.FolderOpen, null)
-                Spacer(Modifier.width(12.dp))
-                Text(tr("Open Folder…"))
-            }
-            lib["last"]?.let { last ->
-                if (!last.isNull) {
-                    Spacer(Modifier.height(12.dp))
-                    OutlinedButton({ Engine.cmd("library", "act" to mapOf("Open" to last["path"].key)) }, Modifier.fillMaxWidth().height(48.dp)) {
-                        Icon(Icons.Outlined.History, null)
-                        Spacer(Modifier.width(12.dp))
-                        Text(last["label"].string ?: "", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                }
+    val last = Engine.library["last"].takeUnless { it.isNull }
+    Hero(
+        MaterialShapes.Cookie9Sided.toShape(), MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer,
+        Icons.Outlined.PhotoLibrary, "RawVibes",
+        tr("Develop RAW photos and grade them, then export a JPEG, an HDR photo or a LUT."),
+    ) {
+        // On a phone the photos are almost always the camera's: one tap there, any other folder a tap away.
+        val dcim = android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DCIM)
+        Button({ Engine.cmd("library", "act" to mapOf("Open" to dcim.path)) }, Modifier.fillMaxWidth().height(56.dp)) {
+            IconText(Icons.Outlined.PhotoCamera, tr("Camera photos"))
+        }
+        OutlinedButton({ Engine.cmd("libraryChoose") }, Modifier.fillMaxWidth().height(48.dp)) { IconText(Icons.Outlined.FolderOpen, tr("Open Folder…")) }
+        if (last != null) {
+            OutlinedButton({ Engine.cmd("library", "act" to mapOf("Open" to last["path"].key)) }, Modifier.fillMaxWidth().height(48.dp)) {
+                IconText(Icons.Outlined.History, last["label"].string ?: "")
             }
         }
     }

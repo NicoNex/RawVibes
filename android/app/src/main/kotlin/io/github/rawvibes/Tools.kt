@@ -18,6 +18,7 @@ import androidx.compose.material.icons.outlined.WbSunny
 import androidx.compose.material.icons.outlined.Exposure
 import androidx.compose.material.icons.outlined.Details
 import androidx.compose.ui.graphics.vector.ImageVector
+import kotlin.math.abs
 
 /** One slider: where its value is read in the state, how it is sent, its range and its resting value. */
 class Param(
@@ -31,9 +32,13 @@ class Param(
     val send: (Double) -> Unit,
 ) {
     /** Where a reset goes: the neutral given, else 0 for a range across it, else its start. */
-    fun rest(): Double = neutral() ?: if (min < 0 && max > 0) 0.0 else min
+    fun rest(): Double = neutral() ?: if (bipolar()) 0.0 else min
     fun current(): Double = value() ?: rest()
     fun bipolar(): Boolean = min < 0 && max > 0
+    fun moved(): Boolean = abs(current() - rest()) > 1e-9
+
+    /** A move from `was` to `v` crosses (or lands on) the resting value: a tick, so it is found again without looking. */
+    fun crossesRest(was: Double, v: Double): Boolean = v != was && (was - rest()) * (v - rest()) <= 0
 }
 
 /** A grade parameter (`set`, `params.<key>`). */
@@ -93,8 +98,8 @@ fun tools(): List<Tool> {
         Tool("lens", tr("Lens"), Icons.Outlined.Lens, Phase.Geometry, "d:Lens", raw = true) {
             val profile = dev()["lensProfile"].bool
             (if (profile) listOf(d0("Distortion", "lens_dist_amount"), d0("Vignetting", "lens_vig_amount")) else emptyList()) + listOf(
-                d("Distortion", "lens_distortion").relabel(tr("Manual distortion")),
-                d("Vignetting", "lens_vignette").relabel(tr("Manual vignetting")),
+                d("Manual distortion", "lens_distortion"),
+                d("Manual vignetting", "lens_vignette"),
                 d0("Purple fringe", "defringe"),
                 d0("Green fringe", "defringe_green"),
             )
@@ -131,5 +136,3 @@ fun tools(): List<Tool> {
         },
     )
 }
-
-private fun Param.relabel(label: String) = Param(label, min, max, decimals, unit, neutral, value, send)

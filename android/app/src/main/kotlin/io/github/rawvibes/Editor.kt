@@ -57,7 +57,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -69,6 +68,8 @@ import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -89,7 +90,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import kotlin.math.abs
 
 /**
  * The editor. A phone holds it upright, as Snapseed: the photo, then the tool tray under the thumb; a tool replaces the tray
@@ -111,13 +111,19 @@ fun EditorScreen(scale: Float, openSettings: () -> Unit) {
     }
 
     BackHandler {
-        if (tool != null) open(null) else Engine.cmd("libraryShow")
+        if (tool != null) open(null) else leave()
     }
 
     BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainerLowest)) {
         val wide = maxWidth >= 840.dp || (maxWidth > maxHeight && maxWidth >= 600.dp)
         val panel = if (maxWidth >= 1000.dp) 400.dp else 340.dp
         val titled = maxWidth >= 600.dp
+        // Upright, the crop tool is open exactly while the crop is edited, however that began (the tablet's card,
+        // before a rotation).
+        val editing by remember { derivedStateOf { Engine.s("crop")["editing"].bool } }
+        LaunchedEffect(editing, wide) {
+            if (!wide && editing != (active == "crop")) active = if (editing) "crop" else null
+        }
         val slide = MaterialTheme.motionScheme.fastSpatialSpec<androidx.compose.ui.unit.IntOffset>()
         val fade = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
         Column(Modifier.fillMaxSize()) {
@@ -129,7 +135,7 @@ fun EditorScreen(scale: Float, openSettings: () -> Unit) {
                 }
             } else {
                 var index by remember(active) { mutableIntStateOf(0) }
-                val params = tool?.params?.invoke().orEmpty()
+                val params = rememberParams(tool)
                 val adjuster = tool?.let { Adjuster(params, index.coerceIn(0, maxOf(0, params.lastIndex))) { index = it } }
                 PhotoCanvas(scale, adjuster, Modifier.weight(1f).fillMaxWidth())
                 AnimatedContent(
@@ -143,7 +149,8 @@ fun EditorScreen(scale: Float, openSettings: () -> Unit) {
                     if (t == null) {
                         ToolTray(all, ::open)
                     } else {
-                        ToolPanel(t, params, adjuster?.index ?: 0, { index = it }) { open(null) }
+                        // Its own tool's sliders: while it slides away, the next tool's are not its.
+                        ToolPanel(t, index, { index = it }) { open(null) }
                     }
                 }
             }
@@ -163,7 +170,7 @@ private fun EditorBar(openSettings: () -> Unit, showTitle: Boolean) {
             if (showTitle) Text(Engine.s("title").string ?: "", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
         },
         navigationIcon = {
-            IconButton({ Engine.cmd("libraryShow") }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, tr("Back to the photos")) }
+            IconButton(::leave) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, tr("Back to the photos")) }
         },
         actions = {
             IconButton({ haptics.performHapticFeedback(HapticFeedbackType.Confirm); Engine.cmd("undo") }, enabled = Engine.s("undo").bool) {
@@ -192,34 +199,44 @@ private fun EditorBar(openSettings: () -> Unit, showTitle: Boolean) {
             ) {
                 Icon(Icons.Outlined.Compare, null, Modifier.alpha(if (hasPhoto) 1f else 0.38f))
             }
-            FilledTonalButton({ Engine.cmd("exportPhoto") }, enabled = hasPhoto) {
-                Icon(Icons.Outlined.IosShare, null, Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text(tr("Export"))
-            }
+            FilledTonalButton({ Engine.cmd("exportPhoto") }, enabled = hasPhoto) { IconText(Icons.Outlined.IosShare, tr("Export")) }
             IconButton({ menu = true }) { Icon(Icons.Outlined.MoreVert, tr("More")) }
             DropdownMenu(menu, { menu = false }) {
+                @Composable
                 fun item(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, enabled: Boolean = true, run: () -> Unit) =
-                    @Composable { DropdownMenuItem({ Text(label) }, { menu = false; run() }, leadingIcon = { Icon(icon, null) }, enabled = enabled) }
-                item(tr("As in camera"), Icons.Outlined.CameraAlt, Engine.s("raw").bool) { Engine.cmd("asInCamera") }()
-                item(tr("Copy Edits"), Icons.Outlined.ContentCopy, hasPhoto) { Engine.cmd("copyEdits") }()
-                item(tr("Paste Edits"), Icons.Outlined.ContentPaste, Engine.s("clipboard").bool) { Engine.cmd("pasteEdits") }()
+                    DropdownMenuItem({ Text(label) }, { menu = false; run() }, leadingIcon = { Icon(icon, null) }, enabled = enabled)
+                item(tr("As in camera"), Icons.Outlined.CameraAlt, Engine.s("raw").bool) { Engine.cmd("asInCamera") }
+                item(tr("Copy Edits"), Icons.Outlined.ContentCopy, hasPhoto) { Engine.cmd("copyEdits") }
+                item(tr("Paste Edits"), Icons.Outlined.ContentPaste, Engine.s("clipboard").bool) { Engine.cmd("pasteEdits") }
                 item(tr("Reset All Edits"), Icons.Outlined.RestartAlt, hasPhoto) {
                     haptics.performHapticFeedback(HapticFeedbackType.Reject)
                     Engine.cmd("resetAll")
-                }()
+                }
                 HorizontalDivider()
-                item(tr("Preview"), Icons.Outlined.Speed, run = openSettings)()
+                item(tr("Preview"), Icons.Outlined.Speed, run = openSettings)
             }
         },
         colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
     )
 }
 
+/** Back to the photos, the crop's editing ended first: it would be on still when the next photo opens. */
+private fun leave() {
+    if (Engine.s("crop")["editing"].bool) Engine.cmd("cropEdit", "on" to false)
+    Engine.cmd("libraryShow")
+}
+
 /** Whether `tool` works on the photo open: development tools need a RAW. */
 private fun Tool.usable(): Boolean = Engine.s("hasPhoto").bool && (!raw || Engine.s("raw").bool) && !(id == "crop" && Engine.s("chart").bool)
 
 private fun Tool.off(): Boolean = eye in Engine.s("off").strings
+
+/** `t`'s sliders, made again only when what they depend on changes (the lens profile, the noise reduction's mode). */
+@Composable
+private fun rememberParams(t: Tool?): List<Param> {
+    val params by remember(t) { derivedStateOf { t?.params?.invoke().orEmpty() } }
+    return params
+}
 
 /** The tools in a row under the thumb, in their phases' order, each phase named over its first. */
 @Composable
@@ -270,7 +287,9 @@ private fun ToolTile(t: Tool, open: (Tool) -> Unit) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(t.icon, null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
                 // A dot on the tools that change the photo: where the edits are, at a glance.
-                if (usable && t.params().any { abs(it.current() - it.rest()) > 1e-6 }) {
+                val params = rememberParams(t)
+                val moved by remember(params) { derivedStateOf { params.any(Param::moved) } }
+                if (usable && moved) {
                     Box(Modifier.align(Alignment.TopEnd).padding(7.dp).size(8.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
                 }
             }
@@ -293,13 +312,14 @@ private fun EyeButton(t: Tool) {
     }
 }
 
-private fun resetTool(params: List<Param>) = params.forEach { p -> if (p.current() != p.rest()) p.send(p.rest()) }
+private fun resetTool(params: List<Param>) = params.filter(Param::moved).forEach { it.send(it.rest()) }
 
 /** A tool open on a phone: its name and actions, what it offers over its sliders, the sliders as chips, one slider large. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun ToolPanel(t: Tool, params: List<Param>, index: Int, select: (Int) -> Unit, done: () -> Unit) {
+private fun ToolPanel(t: Tool, index: Int, select: (Int) -> Unit, done: () -> Unit) {
     val haptics = LocalHapticFeedback.current
+    val params = rememberParams(t)
     Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp).padding(top = 8.dp, bottom = 12.dp).animateContentSize()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -311,19 +331,12 @@ private fun ToolPanel(t: Tool, params: List<Param>, index: Int, select: (Int) ->
                 FilledIconButton(done, shapes = androidx.compose.material3.IconButtonDefaults.shapes()) { Icon(Icons.Outlined.Check, tr("Done")) }
             }
             ToolExtras(t)
-            if (params.size > 1) {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
-                    itemsIndexed(params) { i, p ->
-                        FilterChip(
-                            selected = i == index,
-                            onClick = { haptics.performHapticFeedback(HapticFeedbackType.SegmentTick); select(i) },
-                            label = { Text("${p.label}  ${p.text(p.current())}", maxLines = 1) },
-                        )
-                    }
-                }
-            }
+            if (params.size > 1) ChoiceRow(params.map { "${it.label}  ${it.text(it.current())}" }, index, Modifier.padding(top = 4.dp), select)
             params.getOrNull(index)?.let { ParamSlider(it, Modifier.padding(top = 4.dp), header = params.size == 1) }
-            if (params.isNotEmpty() && t.id != "crop") Hint(tr("Or drag across the photo; up or down picks another slider."))
+            if (t.id != "crop") when {
+                params.size > 1 -> Hint(tr("Or drag across the photo; up or down picks another slider."))
+                params.size == 1 -> Hint(tr("Or drag across the photo."))
+            }
         }
     }
 }
@@ -382,7 +395,7 @@ private fun ToolCard(t: Tool) {
                         ToggleButton(editing, { Engine.cmd("cropEdit", "on" to it) }, modifier = Modifier.padding(bottom = 4.dp)) { Text(tr("Edit crop")) }
                     }
                     ToolExtras(t)
-                    t.params().forEach { ParamSlider(it) }
+                    rememberParams(t).forEach { ParamSlider(it) }
                 }
             }
         }

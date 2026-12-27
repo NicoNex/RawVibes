@@ -39,6 +39,10 @@ object Engine : Native.Sink {
     private val frames = HashMap<String, MutableState<ImageBitmap?>>()
     private val translations = HashMap<String, String>()
 
+    /** The frames that change many times a second, each with the bitmap it showed before, to draw the next one into. */
+    private val reused = setOf("photo", "base")
+    private val spare = HashMap<String, Bitmap>()
+
     var constants by mutableStateOf<JsonElement>(JsonNull)
         private set
     var library by mutableStateOf<JsonElement>(JsonNull)
@@ -104,17 +108,23 @@ object Engine : Native.Sink {
 
     override fun image(key: String, pixels: ByteBuffer, width: Int, height: Int, half: Boolean) {
         if (width <= 0 || height <= 0) return
-        val bitmap = if (half) {
-            Bitmap.createBitmap(width, height, Bitmap.Config.RGBA_F16, true, ColorSpace.get(ColorSpace.Named.LINEAR_EXTENDED_SRGB))
-        } else {
-            Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-        }
+        val config = if (half) Bitmap.Config.RGBA_F16 else Bitmap.Config.ARGB_8888
+        val f = frame(key)
+        // The photo comes at every slider tick: drawn into the bitmap shown the frame before last, not a new one.
+        val bitmap = spare.remove(key)?.takeIf { it.width == width && it.height == height && it.config == config }
+            ?: if (half) {
+                Bitmap.createBitmap(width, height, config, true, ColorSpace.get(ColorSpace.Named.LINEAR_EXTENDED_SRGB))
+            } else {
+                Bitmap.createBitmap(width, height, config)
+            }
         // ARGB_8888 is laid out R, G, B, A in memory: the editor's RGBA8 as it is.
         bitmap.copyPixelsFromBuffer(pixels.rewind())
-        frame(key).value = bitmap.asImageBitmap()
+        if (key in reused) f.value?.let { spare[key] = it.asAndroidBitmap() }
+        f.value = bitmap.asImageBitmap()
     }
 
     override fun dropImage(key: String) {
+        spare.remove(key)
         frames[key]?.value = null
     }
 
@@ -151,8 +161,6 @@ fun json(v: Any?): JsonElement = when (v) {
     is String -> JsonPrimitive(v)
     is Map<*, *> -> JsonObject(v.entries.associate { (k, x) -> k.toString() to json(x) })
     is Iterable<*> -> JsonArray(v.map(::json))
-    is Array<*> -> JsonArray(v.map(::json))
-    is DoubleArray -> JsonArray(v.map(::JsonPrimitive))
     else -> JsonPrimitive(v.toString())
 }
 

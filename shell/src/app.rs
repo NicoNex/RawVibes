@@ -215,7 +215,9 @@ impl PreviewQuality {
 
     fn stored() -> Self {
         let v = settings::value(settings::PREVIEW_QUALITY);
-        Self::ALL.into_iter().find(|q| v.as_deref() == Some(q.key())).unwrap_or(PreviewQuality::Auto)
+        // A phone's preview need not be its screen's: drafts at half size while a slider moves, the full frame at rest.
+        let default = if cfg!(target_os = "android") { PreviewQuality::Fast } else { PreviewQuality::Auto };
+        Self::ALL.into_iter().find(|q| v.as_deref() == Some(q.key())).unwrap_or(default)
     }
 }
 

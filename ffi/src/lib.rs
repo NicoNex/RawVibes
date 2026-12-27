@@ -39,13 +39,14 @@ thread_local! {
     static APP: RefCell<Option<App>> = const { RefCell::new(None) };
 }
 
-fn c(s: &str) -> CString {
+/// `s` as a C string, NULs dropped. Also for the Android bridge (android/rust).
+pub fn c(s: &str) -> CString {
     CString::new(s.replace('\0', "")).unwrap_or_default()
 }
 
 /// # Safety
 /// `p` is null or a NUL-terminated string.
-unsafe fn text(p: *const c_char) -> String {
+pub unsafe fn text(p: *const c_char) -> String {
     if p.is_null() { String::new() } else { unsafe { CStr::from_ptr(p) }.to_string_lossy().into_owned() }
 }
 

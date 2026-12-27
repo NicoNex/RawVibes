@@ -288,7 +288,8 @@ pub fn command(name: &str, a: &Value) -> Option<Msg> {
         "libraryShow" => Msg::Library(LibraryMsg::Show),
         "libraryChoose" => Msg::Library(LibraryMsg::Choose),
         "libraryEdit" => Msg::Library(LibraryMsg::Edit),
-        "libraryResume" => Msg::Library(LibraryMsg::Resume),
+        // `pick: false`: nothing to resume leaves the welcome rather than asking for a folder (Android).
+        "libraryResume" => Msg::Library(LibraryMsg::Resume(a.get("pick").and_then(|v| v.as_bool()).unwrap_or(true))),
         "librarySession" => Msg::Library(LibraryMsg::Session),
         "rollAdd" => Msg::RollAddPaths(paths(a), None),
         "dialogAnswer" => {

@@ -10,7 +10,6 @@ import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.systemGestureExclusion
@@ -22,6 +21,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -68,17 +68,17 @@ fun PhotoCanvas(scale: Float, adjuster: Adjuster?, modifier: Modifier = Modifier
     val density = LocalDensity.current
     val margin = with(density) { 12.dp.toPx() }
     val canvas = Engine.s("canvas").string
-    val crop = Engine.s("crop")
-    val photo by Engine.frame("photo")
-    val base by Engine.frame("base")
+    // The frames, the crop and the zoom are read where they are drawn or used: a new frame redraws, it does not recompose.
+    val photo = Engine.frame("photo")
+    val base = Engine.frame("base")
+    val cropping by remember { derivedStateOf { Engine.s("crop")["editing"].bool } }
     var size by remember { mutableStateOf(IntSize.Zero) }
     // The value a drag on the photo is moving, shown large over it while the finger is down.
-    var hud by remember { mutableStateOf<String?>(null) }
+    val hud = remember { mutableStateOf<String?>(null) }
     var level by remember { mutableStateOf<Pair<Offset, Offset>?>(null) }
     val haptics = LocalHapticFeedback.current
     val slop = LocalViewConfiguration.current.touchSlop
     val adjust by rememberUpdatedState(adjuster)
-    val zoomed = Engine.s("zoomed").bool
 
     LaunchedEffect(size, scale) {
         if (size.width > 0 && size.height > 0) {
@@ -91,16 +91,15 @@ fun PhotoCanvas(scale: Float, adjuster: Adjuster?, modifier: Modifier = Modifier
         Rect(Offset(margin + r[0].toFloat() / scale, margin + r[1].toFloat() / scale), Size(r[2].toFloat() / scale, r[3].toFloat() / scale))
     } else null
 
-    val shown = place(Engine.s("photoRect").doubles) ?: photo?.let { fit(it, size, margin) }
-    val shownState by rememberUpdatedState(shown)
-    val zoomedState by rememberUpdatedState(zoomed)
-    val cropState by rememberUpdatedState(crop)
+    val shown by remember(scale, margin) {
+        derivedStateOf { place(Engine.s("photoRect").doubles) ?: photo.value?.let { fit(it, size, margin) } }
+    }
 
     Box(
         modifier
             .onSizeChanged { size = it }
             // The crop's handles lie at the screen's edges: there a drag is the crop's, not the system's Back.
-            .then(if (crop["editing"].bool) Modifier.systemGestureExclusion() else Modifier)
+            .then(if (cropping) Modifier.systemGestureExclusion() else Modifier)
             .pointerInput(scale) {
                 var lastTap = 0L
                 var lastTapAt = Offset.Zero
@@ -113,10 +112,10 @@ fun PhotoCanvas(scale: Float, adjuster: Adjuster?, modifier: Modifier = Modifier
                     var pinched = false
                     // What one finger does, decided once it has moved past the slop.
                     var mode: String? = null
-                    val box = shownState
-                    val cropping = cropState["editing"].bool
-                    val levelling = cropping && cropState["levelling"].bool
-                    if (cropping && !levelling && box != null) {
+                    val box = shown
+                    val crop = Engine.s("crop")
+                    val levelling = crop["editing"].bool && crop["levelling"].bool
+                    if (crop["editing"].bool && !levelling && box != null) {
                         Engine.cmd("cropPress", "x" to (start.x - box.left) / box.width, "y" to (start.y - box.top) / box.height,
                             "tx" to 24.dp.toPx() / box.width, "ty" to 24.dp.toPx() / box.height)
                         mode = "crop"
@@ -129,7 +128,7 @@ fun PhotoCanvas(scale: Float, adjuster: Adjuster?, modifier: Modifier = Modifier
                         val ev = awaitPointerEvent()
                         val pressed = ev.changes.filter { it.pressed }
                         if (pressed.size >= 2) {
-                            if (!pinched) { hud = null; pinched = true }
+                            if (!pinched) { hud.value = null; pinched = true }
                             val z = ev.calculateZoom()
                             val c = ev.calculateCentroid()
                             val pan = ev.calculatePan()
@@ -144,7 +143,7 @@ fun PhotoCanvas(scale: Float, adjuster: Adjuster?, modifier: Modifier = Modifier
                                 val all = p - start
                                 mode = when {
                                     levelling -> "level"
-                                    a != null && a.params.isNotEmpty() && !zoomedState -> if (abs(all.x) >= abs(all.y)) "adjust" else "select"
+                                    a != null && a.params.isNotEmpty() && !Engine.s("zoomed").bool -> if (abs(all.x) >= abs(all.y)) "adjust" else "select"
                                     else -> "pan"
                                 }
                             }
@@ -158,12 +157,11 @@ fun PhotoCanvas(scale: Float, adjuster: Adjuster?, modifier: Modifier = Modifier
                                     val was = prm.current()
                                     if (v != was) {
                                         // A tick crossing the resting value, as on the slider; a stronger one at either end.
-                                        val rest = prm.rest()
-                                        if ((was - rest) * (v - rest) <= 0) haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                                        if (prm.crossesRest(was, v)) haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
                                         if (v == prm.min || v == prm.max) haptics.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
                                         prm.send(v)
                                     }
-                                    hud = "${prm.label}  ${prm.text(v)}"
+                                    hud.value = "${prm.label}  ${prm.text(v)}"
                                 }
                                 "select" -> if (a != null) {
                                     val step = ((p.y - start.y) / 48.dp.toPx()).roundToInt()
@@ -174,28 +172,26 @@ fun PhotoCanvas(scale: Float, adjuster: Adjuster?, modifier: Modifier = Modifier
                                         from = a.params[index].current()
                                         haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
                                     }
-                                    hud = a.params.mapIndexed { i, q -> if (i == index) "▸ ${q.label}" else q.label }.joinToString("\n")
+                                    hud.value = a.params.mapIndexed { i, q -> if (i == index) "▸ ${q.label}" else q.label }.joinToString("\n")
                                 }
                             }
                             last = p
                             pressed[0].consume()
                         }
                     } while (ev.changes.any { it.pressed })
-                    hud = null
+                    hud.value = null
                     level?.let { (s, e) -> Engine.cmd("cropLevel", "dx" to e.x - s.x, "dy" to e.y - s.y) }
                     level = null
-                    if (!pinched && mode == null || mode == "crop" && travelled <= slop) {
-                        if (mode != "crop") {
-                            val now = System.currentTimeMillis()
-                            if (now - lastTap < 300 && (start - lastTapAt).getDistance() < 48.dp.toPx()) {
-                                haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
-                                Engine.cmd("zoom", "cmd" to "toggle", *px(start))
-                                lastTap = 0
-                            } else {
-                                Engine.cmd("canvasClick", *px(start))
-                                lastTap = now
-                                lastTapAt = start
-                            }
+                    if (!pinched && mode == null) {
+                        val now = System.currentTimeMillis()
+                        if (now - lastTap < 300 && (start - lastTapAt).getDistance() < 48.dp.toPx()) {
+                            haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
+                            Engine.cmd("zoom", "cmd" to "toggle", *px(start))
+                            lastTap = 0
+                        } else {
+                            Engine.cmd("canvasClick", *px(start))
+                            lastTap = now
+                            lastTapAt = start
                         }
                     }
                 }
@@ -204,20 +200,31 @@ fun PhotoCanvas(scale: Float, adjuster: Adjuster?, modifier: Modifier = Modifier
         when (canvas) {
             "image" -> Canvas(Modifier.fillMaxSize()) {
                 clipRect(margin, margin, this.size.width - margin, this.size.height - margin) {
-                    place(Engine.s("baseRect").doubles)?.let { r -> base?.let { draw(it, r) } }
-                    if (shown != null) photo?.let { draw(it, shown) }
+                    place(Engine.s("baseRect").doubles)?.let { r -> base.value?.let { draw(it, r) } }
+                    shown?.let { r -> photo.value?.let { draw(it, r) } }
                 }
-                if (crop["editing"].bool && shown != null) drawCrop(crop, shown)
+                val crop = Engine.s("crop")
+                if (crop["editing"].bool) shown?.let { drawCrop(crop, it) }
                 level?.let { (s, e) -> drawLine(Color.White, s, e, 2.dp.toPx()) }
             }
             "loading" -> LoadingIndicator(Modifier.align(Alignment.Center))
         }
-        AnimatedVisibility(hud != null, Modifier.align(Alignment.TopCenter).padding(top = 20.dp), enter = fadeIn(), exit = fadeOut()) {
-            Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.inverseSurface.copy(alpha = 0.88f)) {
-                Column(Modifier.padding(horizontal = 18.dp, vertical = 10.dp)) {
-                    Text(hud ?: "", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.inverseOnSurface)
-                }
-            }
+        Hud(hud, Modifier.align(Alignment.TopCenter).padding(top = 20.dp))
+    }
+}
+
+/** The value a drag on the photo moves, over it: its own scope, as it changes with every move of the finger. */
+@Composable
+private fun Hud(text: androidx.compose.runtime.State<String?>, modifier: Modifier) {
+    AnimatedVisibility(text.value != null, modifier, enter = fadeIn(), exit = fadeOut()) {
+        Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.inverseSurface.copy(alpha = 0.88f)) {
+            Text(
+                text.value ?: "",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.inverseOnSurface,
+                modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
+            )
         }
     }
 }

@@ -52,7 +52,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
@@ -114,15 +116,15 @@ class MainActivity : ComponentActivity() {
         Os.setenv("XDG_CONFIG_HOME", File(filesDir, "config").path, true)
         Os.setenv("XDG_DATA_HOME", File(filesDir, "data").path, true)
         Os.setenv("XDG_CACHE_HOME", cacheDir.path, true)
+        // The interface's languages, as gettext reads them (shell/src/i18n.rs): "it_IT:it:en_GB:en".
+        val locales = resources.configuration.locales
+        val languages = (0 until locales.size()).map(locales::get).flatMap { listOf("${it.language}_${it.country}", it.language) }
+        Os.setenv("LANGUAGE", languages.distinct().joinToString(":"), true)
         val share = File(filesDir, "share")
-        val firstRun = !File(filesDir, "config/rawvibes/preview-quality").exists()
         withContext(Dispatchers.IO) { unpack(share) }
         Engine.start(share.path)
-        // A phone's preview need not be the screen's: drafts at half size while a slider moves, the full frame at rest.
-        if (firstRun) Engine.cmd("quality", "i" to 1)
         // Back to the folder or the photos of last time; the first time, the welcome rather than a picker out of nowhere.
-        val config = File(filesDir, "config/rawvibes")
-        if (File(config, "library-folder").exists() || File(config, "roll").exists()) Engine.cmd("libraryResume")
+        Engine.cmd("libraryResume", "pick" to false)
     }
 
     /** `assets/share` into `share`, once per installed version. */
@@ -172,7 +174,7 @@ class MainActivity : ComponentActivity() {
         } ?: return
         setIntent(Intent())
         lifecycleScope.launch {
-            val path = withContext(Dispatchers.IO) { Paths.of(this@MainActivity, uri) ?: Paths.copy(this@MainActivity, uri) } ?: return@launch
+            val path = withContext(Dispatchers.IO) { Paths.open(this@MainActivity, uri) } ?: return@launch
             Engine.cmd("rollAdd", "paths" to listOf(path))
         }
     }
@@ -210,7 +212,7 @@ private fun Root() {
     Surface(color = MaterialTheme.colorScheme.surfaceContainerLowest) {
         Box(Modifier.fillMaxSize()) {
             Crossfade(Engine.s("library").bool, label = "screen") { library ->
-                if (library) LibraryScreen() else EditorScreen(Prefs.scale(LocalContext.current)) { settings = true }
+                if (library) LibraryScreen() else EditorScreen(Prefs.scale(context)) { settings = true }
             }
             SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 120.dp))
         }
@@ -229,10 +231,11 @@ private fun Root() {
     }
     // An export written: into the gallery, and offered to share.
     val written = Engine.written
+    val haptics = LocalHapticFeedback.current
     LaunchedEffect(written) {
         written ?: return@LaunchedEffect
+        haptics.performHapticFeedback(HapticFeedbackType.Confirm)
         android.media.MediaScannerConnection.scanFile(context, arrayOf(written), null, null)
-        Engine.written = null
         val r = snackbar.showSnackbar(tr("Saved in Pictures/RawVibes"), tr("Share"), duration = SnackbarDuration.Long)
         if (r == SnackbarResult.ActionPerformed) {
             val file = File(written)
@@ -241,6 +244,8 @@ private fun Root() {
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             context.startActivity(Intent.createChooser(send, file.name))
         }
+        // Last: clearing the key cancels this effect, and the snackbar with it.
+        Engine.written = null
     }
 }
 
@@ -248,22 +253,11 @@ private fun Root() {
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun StorageGate(ask: () -> Unit) {
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Column(Modifier.widthIn(max = 420.dp).padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Surface(shape = MaterialShapes.Sunny.toShape(), color = MaterialTheme.colorScheme.tertiaryContainer, modifier = Modifier.size(120.dp)) {
-                Box(contentAlignment = Alignment.Center) { Icon(Icons.Outlined.SdStorage, null, Modifier.size(52.dp), tint = MaterialTheme.colorScheme.onTertiaryContainer) }
-            }
-            Spacer(Modifier.height(28.dp))
-            Text(tr("Your photos, where they are"), style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
-            Spacer(Modifier.height(12.dp))
-            Text(
-                tr("RawVibes opens RAW photos in their folders and saves your edits in a small file beside each, so nothing is copied or lost. Android asks you to allow access to all files for that."),
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-            )
-            Spacer(Modifier.height(32.dp))
-            Button(ask, Modifier.fillMaxWidth().height(56.dp)) { Text(tr("Allow access"), style = MaterialTheme.typography.titleMedium) }
-        }
+    Hero(
+        MaterialShapes.Sunny.toShape(), MaterialTheme.colorScheme.tertiaryContainer, MaterialTheme.colorScheme.onTertiaryContainer,
+        Icons.Outlined.SdStorage, tr("Your photos, where they are"),
+        tr("RawVibes opens RAW photos in their folders and saves your edits in a small file beside each, so nothing is copied or lost. Android asks you to allow access to all files for that."),
+    ) {
+        Button(ask, Modifier.fillMaxWidth().height(56.dp)) { Text(tr("Allow access"), style = MaterialTheme.typography.titleMedium) }
     }
 }

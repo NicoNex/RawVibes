@@ -199,17 +199,20 @@ jobs:
         with:
           distribution: temurin
           java-version: "21"
+          cache: gradle
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-linux-android
       - uses: Swatinem/rust-cache@v2
         with:
           key: android
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-ndk
       - name: Install build dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y gettext ninja-build nasm liblensfun-data-v1
-          cargo install cargo-ndk --locked
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "ndk;29.0.14206865" > /dev/null
       - uses: actions/download-artifact@v8

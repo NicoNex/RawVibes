@@ -39,7 +39,4 @@ object Native {
     external fun cmd(name: String, args: String): Boolean
 
     external fun tr(text: String): String
-
-    /** Writes pending edits and stops the GPU worker. */
-    external fun shutdown()
 }

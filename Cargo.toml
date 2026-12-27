@@ -1,6 +1,8 @@
 [workspace]
 resolver = "3"
 members = ["core", "gtk", "qt", "shell", "ffi", "android/rust"]
+# The Android library is built by cargo ndk (android/app/build.gradle.kts), not with the desktop interfaces.
+default-members = ["core", "gtk", "qt", "shell", "ffi"]
 
 [workspace.package]
 version = "0.1.0"

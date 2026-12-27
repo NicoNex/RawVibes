@@ -35,7 +35,8 @@ android {
         }
     }
     buildFeatures { compose = true }
-    packaging { jniLibs { useLegacyPackaging = false } }
+    // Compressed in the APK: a download a third smaller, unpacked once at install.
+    packaging { jniLibs { useLegacyPackaging = true } }
     // The models and the lens database are read as files: stored, not compressed, they unpack faster.
     androidResources { noCompress += listOf("bin", "json", "onnx", "mo") }
 }
@@ -53,25 +54,29 @@ dependencies {
 // into the assets: `make share-android`. Debug builds use cargo's quick `fast` profile.
 val repo = rootDir.parentFile
 val ndk = androidComponents.sdkComponents.sdkDirectory.get().asFile.resolve("ndk").listFiles()?.filter { it.isDirectory }?.maxByOrNull { it.name }
-fun rust(release: Boolean) = tasks.registering(Exec::class) {
+fun rustLibs(variant: String) = layout.buildDirectory.dir("rust/$variant").get().asFile
+fun rust(variant: String) = tasks.registering(Exec::class) {
     val abis = providers.gradleProperty("rawvibes.abis").get().split(',')
+    val out = rustLibs(variant)
     workingDir = repo
+    // Only the ABIs asked for this time: one left from another build would ship too.
+    doFirst { delete(out) }
     environment("ANDROID_NDK_HOME", ndk?.path ?: "")
     environment("CMAKE_GENERATOR", "Ninja")
-    for ((abi, triple) in mapOf("x86_64" to "x86_64_linux_android", "arm64-v8a" to "aarch64_linux_android")) {
-        environment("CMAKE_TOOLCHAIN_FILE_$triple", "$rootDir/cmake/$abi.cmake")
-    }
+    environment("CMAKE_TOOLCHAIN_FILE", "$rootDir/cmake/ndk.cmake")
     commandLine(
-        listOf("cargo", "ndk", "-P", "28", "--link-libcxx-shared", "-o", "$projectDir/src/main/jniLibs") +
+        listOf("cargo", "ndk", "-P", "28", "--link-libcxx-shared", "-o", out.path) +
             abis.flatMap { listOf("-t", it) } +
-            listOf("build", "-p", "rawvibes-android", "--profile", if (release) "release" else "fast"),
+            listOf("build", "-p", "rawvibes-android", "--profile", if (variant == "release") "release" else "fast"),
     )
 }
-val rustDebug by rust(false)
-val rustRelease by rust(true)
+val rustDebug by rust("debug")
+val rustRelease by rust("release")
+android.sourceSets.getByName("debug").jniLibs.directories.add(rustLibs("debug").path)
+android.sourceSets.getByName("release").jniLibs.directories.add(rustLibs("release").path)
 val shareData by tasks.registering(Exec::class) {
     workingDir = repo
-    commandLine("make", "--no-print-directory", "share-android", "RES=$projectDir/src/main/assets")
+    commandLine("make", "--no-print-directory", "share-into", "RES=$projectDir/src/main/assets", "COREML=")
 }
 tasks.configureEach {
     when (name) {

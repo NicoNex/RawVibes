@@ -55,7 +55,10 @@ object Paths {
         return if (rel.isEmpty()) root else "$root/$rel"
     }
 
-    fun tree(uri: Uri): String? = runCatching { volume(DocumentsContract.getTreeDocumentId(uri)) }.getOrNull()
+    /** A folder picked in the system's picker, when it is one on the device's storage (not Downloads' or a cloud's view). */
+    fun tree(uri: Uri): String? = runCatching {
+        volume(DocumentsContract.getTreeDocumentId(uri)).takeIf { uri.authority == "com.android.externalstorage.documents" }
+    }.getOrNull()?.takeIf { File(it).isDirectory }
 
     /** The file behind `uri`, when there is one this app can read. */
     fun of(context: Context, uri: Uri): String? = runCatching {
@@ -90,6 +93,9 @@ object Paths {
         out.path
     }.getOrNull()
 
+    /** `uri` as a path the editor can open: the file itself, else a copy of it. */
+    fun open(context: Context, uri: Uri): String? = of(context, uri) ?: copy(context, uri)
+
     /** A path for an export named `name` in Pictures/RawVibes, never over an earlier one. */
     fun free(name: String): String {
         val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "RawVibes").apply { mkdirs() }
@@ -107,10 +113,12 @@ fun Dialogs() {
     val cancel = { req?.let { Engine.answer(it.id, cancelled = true) } }
     val answer = { paths: List<String> -> req?.let { if (paths.isEmpty()) Engine.answer(it.id, cancelled = true) else Engine.answer(it.id, paths) } }
     val folder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
-        answer(listOfNotNull(uri?.let(Paths::tree)))
+        val path = uri?.let(Paths::tree)
+        if (uri != null && path == null) Engine.toasts += Toast(tr("Choose a folder on the phone's storage or its SD card."), "", 0)
+        answer(listOfNotNull(path))
     }
     val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-        answer(uris.mapNotNull { Paths.of(context, it) ?: Paths.copy(context, it) })
+        answer(uris.mapNotNull { Paths.open(context, it) })
     }
     LaunchedEffect(req?.id) {
         val r = req ?: return@LaunchedEffect
@@ -157,8 +165,6 @@ fun ExportSheet() {
     val busy = e["busy"].bool
     val quality = e["quality"].int ?: 90
     fun settings(format: String, q: Int) = Engine.cmd("exportSettings", "format" to format, "quality" to q, "all" to false)
-    // Done: the sheet closes itself (`open` goes false); a tick to say so.
-    LaunchedEffect(busy) { if (!busy && (e["progress"].double ?: 0.0) > 0) haptics.performHapticFeedback(HapticFeedbackType.Confirm) }
     ModalBottomSheet({ if (!busy) Engine.cmd("exportClosed") }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 24.dp).padding(bottom = 16.dp)) {
             Text(tr("Export Photo"), style = MaterialTheme.typography.headlineSmall)

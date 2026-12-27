@@ -6,6 +6,10 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -21,6 +25,7 @@ import androidx.compose.material.icons.outlined.Colorize
 import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.outlined.ScreenRotationAlt
 import androidx.compose.material.icons.outlined.Straighten
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilterChip
@@ -36,6 +41,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.ToggleButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -43,6 +49,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.material3.Surface
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.contentDescription
@@ -52,7 +62,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import java.util.Locale
-import kotlin.math.abs
 import kotlin.math.pow
 import kotlin.math.roundToLong
 
@@ -75,11 +84,12 @@ fun Param.snap(v: Double): Double {
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun ParamSlider(param: Param, modifier: Modifier = Modifier, enabled: Boolean = true, header: Boolean = true) {
-    val value = param.current()
+    // Derived: a tick of another slider in the same state slot does not redraw this one.
+    val value by remember(param) { derivedStateOf { param.current() } }
+    val moved by remember(param) { derivedStateOf { param.moved() } }
     var dragging by remember(param.label) { mutableStateOf<Double?>(null) }
     val shown = dragging ?: value
     val haptics = LocalHapticFeedback.current
-    val moved = abs(value - param.rest()) > 1e-9
     Column(modifier) {
         // Without its header where chips above name the slider and show its value.
         if (header) Row(verticalAlignment = Alignment.CenterVertically) {
@@ -114,10 +124,7 @@ fun ParamSlider(param: Param, modifier: Modifier = Modifier, enabled: Boolean = 
                 state.value = f
                 val v = param.snap(f.toDouble())
                 if (v != dragging) {
-                    // A tick as the slider crosses its resting value: it is easy to find again without looking.
-                    val rest = param.rest()
-                    val was = dragging ?: value
-                    if ((was - rest) * (v - rest) <= 0 && v != was) haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                    if (param.crossesRest(dragging ?: value, v)) haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
                     dragging = v
                     if (v != value) param.send(v)
                 }
@@ -147,11 +154,7 @@ fun ToolExtras(tool: Tool) {
             }
             if (picking) Hint(tr("Tap something that should be neutral grey."))
         }
-        "exposure" -> OutlinedButton({ Engine.cmd("cameraExposure") }) {
-            Icon(Icons.Outlined.CameraAlt, null, Modifier.size(18.dp))
-            Spacer(Modifier.width(8.dp))
-            Text(tr("As in camera"))
-        }
+        "exposure" -> OutlinedButton({ Engine.cmd("cameraExposure") }) { IconText(Icons.Outlined.CameraAlt, tr("As in camera")) }
         "crop" -> {
             val crop = Engine.s("crop")
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -161,16 +164,8 @@ fun ToolExtras(tool: Tool) {
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                ToggleButton(crop["levelling"].bool, { Engine.cmd("level", "on" to it) }) {
-                    Icon(Icons.Outlined.Straighten, null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text(tr("Level a line"))
-                }
-                OutlinedButton({ Engine.cmd("cropReset") }) {
-                    Icon(Icons.Outlined.RestartAlt, null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text(tr("Reset"))
-                }
+                ToggleButton(crop["levelling"].bool, { Engine.cmd("level", "on" to it) }) { IconText(Icons.Outlined.Straighten, tr("Level a line")) }
+                OutlinedButton({ Engine.cmd("cropReset") }) { IconText(Icons.Outlined.RestartAlt, tr("Reset")) }
             }
             if (crop["levelling"].bool) Hint(tr("Drag along a horizon or an edge."))
         }
@@ -230,11 +225,24 @@ private fun Bands() {
 /** Choices as a scrolling row of chips: few enough to see, too many for a segmented button. */
 @Composable
 fun ChoiceRow(names: List<String>, index: Int, modifier: Modifier = Modifier, pick: (Int) -> Unit) {
+    val haptics = LocalHapticFeedback.current
     LazyRow(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         itemsIndexed(names) { i, n ->
-            FilterChip(selected = i == index, onClick = { pick(i) }, label = { Text(n, maxLines = 1) })
+            FilterChip(
+                selected = i == index,
+                onClick = { haptics.performHapticFeedback(HapticFeedbackType.SegmentTick); pick(i) },
+                label = { Text(n, maxLines = 1) },
+            )
         }
     }
+}
+
+/** A button's icon and label, Material's spacing between them. */
+@Composable
+fun IconText(icon: ImageVector, text: String) {
+    Icon(icon, null, Modifier.size(ButtonDefaults.IconSize))
+    Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+    Text(text)
 }
 
 @Composable
@@ -251,6 +259,24 @@ fun SwitchRow(title: String, on: Boolean, set: (Boolean) -> Unit) {
 @Composable
 fun Hint(text: String) {
     Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 4.dp))
+}
+
+/** A screen with one thing to do: an icon in an expressive shape, a title, what it is about, then its buttons. */
+@Composable
+fun Hero(shape: Shape, container: Color, content: Color, icon: ImageVector, title: String, body: String, actions: @Composable ColumnScope.() -> Unit) {
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Column(Modifier.widthIn(max = 420.dp).padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Surface(shape = shape, color = container, modifier = Modifier.size(128.dp)) {
+                Box(contentAlignment = Alignment.Center) { Icon(icon, null, Modifier.size(54.dp), tint = content) }
+            }
+            Spacer(Modifier.height(28.dp))
+            Text(title, style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
+            Spacer(Modifier.height(12.dp))
+            Text(body, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+            Spacer(Modifier.height(32.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp), content = actions)
+        }
+    }
 }
 
 /** `#rrggbb` as a colour; grey when missing. */

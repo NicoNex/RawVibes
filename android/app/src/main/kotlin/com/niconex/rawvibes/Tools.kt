@@ -32,6 +32,7 @@ import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Waves
 import androidx.compose.ui.graphics.vector.ImageVector
 import kotlin.math.abs
+import kotlin.math.hypot
 import kotlin.math.pow
 import kotlin.math.roundToLong
 
@@ -111,8 +112,13 @@ class Tool(
     val stacked: Boolean = false,
     /** Whether it changes the photo by more than its sliders (a LUT, a reference, a curve). */
     val changes: () -> Boolean = { false },
+    /** What it moves that `params` does not show now: the wheels' colours, the other bands, the mixer's other rows. */
+    val hidden: () -> List<Param> = { emptyList() },
     val params: () -> List<Param>,
-)
+) {
+    /** Everything a reset puts back. */
+    val all: () -> List<Param> = { params() + hidden() }
+}
 
 /** The Photo and Grade tabs' tools, and the one only a mask has; the other tabs are a panel of their own. */
 fun tools(): List<Tool> {
@@ -127,6 +133,18 @@ fun tools(): List<Tool> {
     val straighten = Param("angle", tr("Straighten"), -45.0, 45.0, 1, "°", value = { Engine.s("crop")["angle"].double }) { Engine.cmd("cropAngle", "v" to it) }
     val band = { Engine.s("hue") }
     fun hue(label: String, k: Int) = Param("hue.$k", tr(label), value = { band()[k].double }) { Engine.cmd("hue", "k" to k, "v" to it) }
+    // An output row's mix of red, green and blue, from 100 % of its own channel; black & white (row 3) from the luma weights.
+    fun mixer(row: Int): List<Param> {
+        val luma = Engine.constants["luma"].doubles
+        return listOf("Red", "Green", "Blue").mapIndexed { i, name ->
+            val coeff = row * 3 + i
+            val base = if (row == 3) Math.round(luma.getOrElse(i) { 0.0 } * 1000) / 10.0 else if (row == i) 100.0 else 0.0
+            Param("mixer.$coeff", tr(name), -200.0, 200.0, neutral = { base }, value = { base + (Engine.s("mixer")[coeff].double ?: 0.0) }) {
+                Engine.cmd("mixer", "i" to coeff, "v" to it - base)
+            }
+        }
+    }
+    val mono = { Engine.s("mixerMono").bool }
     return listOf(
         Tool("profile", tr("Input profile"), Icons.Outlined.Camera, Phase.Light, "") {
             // How bright the highlights go in the HDR exports; the profile itself is picked above it.
@@ -183,7 +201,14 @@ fun tools(): List<Tool> {
             listOf(p("Exposure", "exposure", -3.0, 3.0, 2, " EV"), p("Contrast", "contrast"), p("Highlights", "highlights"), p("Shadows", "shadows"), p("Whites", "whites"), p("Blacks", "blacks"))
         },
         Tool("curves", tr("Curves"), Icons.AutoMirrored.Outlined.ShowChart, Phase.Balance, "g:Curves", changes = { curved(0..3) }) { emptyList() },
-        Tool("wheels", tr("Primary colour wheels"), Icons.Outlined.DonutLarge, Phase.Balance, "g:Wheels") {
+        Tool("wheels", tr("Primary colour wheels"), Icons.Outlined.DonutLarge, Phase.Balance, "g:Wheels", hidden = {
+            // Only to be put back: how far each is from grey.
+            wheelNames.mapIndexed { i, name ->
+                Param("wheels.$i.colour", tr(name), 0.0, 1.0, value = { Engine.s("wheels")[i].let { hypot(it["x"].double ?: 0.0, it["y"].double ?: 0.0) } }) {
+                    Engine.cmd("wheel", "i" to i, "x" to 0, "y" to 0)
+                }
+            }
+        }) {
             // Each wheel's brightness; the chips pick the wheel shown.
             wheelNames.mapIndexed { i, name ->
                 Param("wheels.$i", tr(name), value = { Engine.s("wheels")[i]["luma"].double }) { Engine.cmd("wheelLuma", "i" to i, "v" to it) }
@@ -192,7 +217,19 @@ fun tools(): List<Tool> {
         Tool("color", tr("Colour"), Icons.Outlined.Palette, Phase.Colour, "g:Color") {
             listOf(p("Saturation", "saturation"), p("Vibrance", "vibrance"), p("Hue", "hue", -180.0, 180.0), p("Shadow saturation", "sat_shadows"), p("Highlight saturation", "sat_highlights"))
         },
-        Tool("selective", tr("Selective colour"), Icons.Outlined.Colorize, Phase.Colour, "g:Selective") {
+        Tool("selective", tr("Selective colour"), Icons.Outlined.Colorize, Phase.Colour, "g:Selective", hidden = {
+            // The editor moves the band picked: each is picked for its turn, then the one shown again.
+            val shown = Engine.s("band").int ?: 0
+            (0..7).filter { it != shown }.flatMap { b ->
+                listOf("hue_shift", "hue_sat", "hue_lum").mapIndexed { k, key ->
+                    Param("hue.$b.$k", key, value = { Engine.s("params")[key][b].double }) {
+                        Engine.cmd("band", "i" to b)
+                        Engine.cmd("hue", "k" to k, "v" to it)
+                        Engine.cmd("band", "i" to shown)
+                    }
+                }
+            }
+        }) {
             listOf(hue("Hue", 0), hue("Saturation", 1), hue("Luminance", 2))
         },
         Tool("huecurves", tr("Hue curves"), Icons.Outlined.Waves, Phase.Colour, "g:HueCurves", changes = { curved(4..6) }) { emptyList() },
@@ -202,18 +239,9 @@ fun tools(): List<Tool> {
         Tool("film", tr("Film colour"), Icons.Outlined.FilterVintage, Phase.Colour, "g:Film") {
             listOf(p("Subtractive saturation", "film_sat"), p("Colour density", "film_density", 0.0), p("Soft light", "soft_light", 0.0))
         },
-        Tool("mixer", tr("Channel mixer"), Icons.Outlined.Tune, Phase.Colour, "g:Mixer", stacked = true) {
-            // An output row's mix of red, green and blue, from 100 % of its own channel; black & white from the luma weights.
-            val mono = Engine.s("mixerMono").bool
-            val luma = Engine.constants["luma"].doubles
-            val row = Picks.mixerRow
-            listOf("Red", "Green", "Blue").mapIndexed { i, name ->
-                val coeff = if (mono) 9 + i else row * 3 + i
-                val base = if (mono) Math.round(luma.getOrElse(i) { 0.0 } * 1000) / 10.0 else if (row == i) 100.0 else 0.0
-                Param("mixer.$coeff", tr(name), -200.0, 200.0, neutral = { base }, value = { base + (Engine.s("mixer")[coeff].double ?: 0.0) }) {
-                    Engine.cmd("mixer", "i" to coeff, "v" to it - base)
-                }
-            }
+        Tool("mixer", tr("Channel mixer"), Icons.Outlined.Tune, Phase.Colour, "g:Mixer", stacked = true,
+            hidden = { if (mono()) emptyList() else (0..2).filter { it != Picks.mixerRow }.flatMap(::mixer) }) {
+            mixer(if (mono()) 3 else Picks.mixerRow)
         },
         Tool("vignette", tr("Vignette"), Icons.Outlined.Vignette, Phase.Effects, "g:Vignette") {
             listOf(p("Amount", "vignette"), p("Midpoint", "vignette_mid"), p("Roundness", "vignette_round"), p("Feather", "vignette_feather"))

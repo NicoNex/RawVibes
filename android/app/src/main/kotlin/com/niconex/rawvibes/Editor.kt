@@ -363,7 +363,7 @@ private fun ToolTile(t: Tool, open: (Tool) -> Unit) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(t.icon, null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
                 // A dot on the tools that change the photo: where the edits are, at a glance.
-                val params = rememberParams(t.params)
+                val params = rememberParams(t.all)
                 val moved by remember(params) { derivedStateOf { params.any(Param::moved) || t.changes() } }
                 if (usable && moved) {
                     Box(Modifier.align(Alignment.TopEnd).padding(7.dp).size(8.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
@@ -410,8 +410,9 @@ private fun ToolPanel(t: Tool, index: Int, most: Dp, select: (Int) -> Unit, done
                 EyeButton(t)
                 // One slider has its own; this is for all of them together.
                 if (params.size > 1) {
-                    val moved by remember(params) { derivedStateOf { params.any(Param::moved) } }
-                    IconButton(felt(HapticFeedbackType.Reject) { resetTool(params) }, enabled = moved) { Icon(Icons.Outlined.RestartAlt, tr("Reset all")) }
+                    val all = rememberParams(t.all)
+                    val moved by remember(all) { derivedStateOf { all.any(Param::moved) } }
+                    IconButton(felt(HapticFeedbackType.Reject) { resetTool(all) }, enabled = moved) { Icon(Icons.Outlined.RestartAlt, tr("Reset all")) }
                 }
                 FilledIconButton(felt(HapticFeedbackType.Confirm, done), shapes = IconButtonDefaults.shapes()) { Icon(Icons.Outlined.Check, tr("Done")) }
             }

@@ -2627,7 +2627,6 @@ mod tests {
         fn shrink_image(&self, _: &str) {}
     }
 
-    /// A look whose LUT cannot be read stays in the sidecar through an edit, undo and paste; a reset clears it.
     #[test]
     fn suffix_is_part_of_a_file_name() {
         for (suffix, name) in [
@@ -2641,6 +2640,7 @@ mod tests {
         }
     }
 
+    /// A look whose LUT cannot be read stays in the sidecar through an edit, undo and paste; a reset clears it.
     #[test]
     fn missing_looks_stay_in_the_sidecar() {
         let dir = std::env::temp_dir().join(format!("rawvibes-missing-{}", std::process::id()));

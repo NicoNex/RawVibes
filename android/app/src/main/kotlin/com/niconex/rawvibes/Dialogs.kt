@@ -41,6 +41,8 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SheetValue
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -299,11 +301,13 @@ object Prefs {
 /** The preferences (`PreferencesView.swift`), over the whole screen: what exports carry, how RAWs open and preview. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun Preferences(close: () -> Unit) {
+fun Preferences(snackbar: SnackbarHostState, close: () -> Unit) {
     val context = LocalContext.current
     // A dialog, not a screen: the editor under it stays as it was left.
     Dialog(close, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         Scaffold(
+            // The editor's messages here too: this covers the ones under it.
+            snackbarHost = { SnackbarHost(snackbar, Modifier.imePadding()) },
             topBar = {
                 TopAppBar(
                     title = { Text(tr("Preferences")) },

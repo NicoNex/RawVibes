@@ -264,14 +264,14 @@ private fun Root() {
             Crossfade(Engine.s("library").bool, label = "screen") { library ->
                 if (library) LibraryScreen { settings = true } else EditorScreen(Prefs.scale(context)) { settings = true }
             }
-            SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 120.dp))
+            if (!settings) SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 120.dp))
         }
     }
     Dialogs()
     ExportSheet()
     // The default LUT folder from the first start: there to be found, and filled, by the file manager too.
     LaunchedEffect(Unit) { LutImport.folder() }
-    if (settings) Preferences { settings = false }
+    if (settings) Preferences(snackbar) { settings = false }
 
     // The editor's messages, one at a time; one with a button answers with its id.
     val toast = Engine.toasts.firstOrNull()

@@ -79,7 +79,6 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import java.util.Locale
 import kotlin.math.pow
-import kotlin.math.roundToLong
 
 /** `v` as the slider shows it: its decimals and unit, a sign on a range across zero. */
 fun Param.text(v: Double): String {
@@ -88,10 +87,7 @@ fun Param.text(v: Double): String {
 }
 
 /** `v` on the parameter's steps and inside its range. */
-fun Param.snap(v: Double): Double {
-    val step = 10.0.pow(-decimals)
-    return ((v.coerceIn(min, max) / step).roundToLong() * step)
-}
+fun Param.snap(v: Double): Double = steps(v.coerceIn(min, max)) / 10.0.pow(decimals)
 
 /**
  * A labelled slider for one parameter: its value, the track drawn from the resting value outwards on a range across zero,

@@ -1,5 +1,8 @@
 package com.niconex.rawvibes
 
+import android.os.Build
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -51,6 +54,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.ToggleButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -72,6 +76,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
 import java.util.Locale
 import kotlin.math.pow
 import kotlin.math.roundToLong
@@ -89,8 +94,8 @@ fun Param.snap(v: Double): Double {
 }
 
 /**
- * A labelled slider for one parameter: its value (tap to reset when moved), and the track drawn from the resting value
- * outwards on a range across zero. Sends while dragging, once per step.
+ * A labelled slider for one parameter: its value, the track drawn from the resting value outwards on a range across zero,
+ * and once moved a button that puts it back. Sends while dragging, once per step.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -117,32 +122,40 @@ fun ParamSlider(param: Param, modifier: Modifier = Modifier, enabled: Boolean = 
                 style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
                 fontWeight = FontWeight.SemiBold,
                 color = if (moved || dragging != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier
-                    .clickable(enabled = enabled && moved, onClickLabel = tr("Reset"), onClick = felt(HapticFeedbackType.Confirm) { param.send(param.rest()) })
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
             )
         }
         val range = param.min.toFloat()..param.max.toFloat()
         val state = remember(param) { SliderState(shown.toFloat(), 0, range) }
         // The editor's value, but where the finger has it while dragging.
         if (dragging == null && state.value != shown.toFloat()) state.value = shown.toFloat()
-        Slider(
-            state = state,
-            onValueChange = { f: Float ->
-                state.value = f
-                val v = param.snap(f.toDouble())
-                if (v != dragging) {
-                    haptics.slide(param, dragging ?: value, v)
-                    dragging = v
-                    if (v != value) param.send(v)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Slider(
+                state = state,
+                onValueChange = { f: Float ->
+                    state.value = f
+                    val v = param.snap(f.toDouble())
+                    if (v != dragging) {
+                        haptics.slide(param, dragging ?: value, v)
+                        dragging = v
+                        if (v != value) param.send(v)
+                    }
+                },
+                onValueChangeFinished = { dragging = null },
+                enabled = enabled,
+                track = { st -> if (param.bipolar()) SliderDefaults.CenteredTrack(st) else SliderDefaults.Track(st) },
+                // At an end its handle is where a swipe goes back.
+                modifier = Modifier.weight(1f).systemGestureExclusion().semantics { contentDescription = param.label },
+            )
+            // Its room is kept: the track must not change length under the finger.
+            Box(Modifier.size(48.dp)) {
+                androidx.compose.animation.AnimatedVisibility(enabled && moved, enter = fadeIn(), exit = fadeOut()) {
+                    IconButton(felt(HapticFeedbackType.Confirm) { param.send(param.rest()) }) {
+                        Icon(Icons.Outlined.RestartAlt, tr("Reset {}", param.label), tint = MaterialTheme.colorScheme.primary)
+                    }
                 }
-            },
-            onValueChangeFinished = { dragging = null },
-            enabled = enabled,
-            track = { st -> if (param.bipolar()) SliderDefaults.CenteredTrack(st) else SliderDefaults.Track(st) },
-            // At an end its handle is where a swipe goes back.
-            modifier = Modifier.systemGestureExclusion().semantics { contentDescription = param.label },
-        )
+            }
+        }
     }
 }
 
@@ -210,7 +223,7 @@ fun ToolExtras(tool: Tool, index: Int? = null) {
         "profile" -> {
             ChoiceRow(c["profileNames"].strings, Engine.s("profileIndex").int ?: 0) { Engine.cmd("profile", "profile" to c["profiles"][it]["key"]) }
             Engine.s("profileHint").string?.takeIf { it.isNotEmpty() }?.let { Hint(it) }
-            if (hdrScreen()) SwitchRow(tr("HDR preview"), Engine.s("hdrPreview").bool) { Engine.cmd("hdrPreview", "on" to it) }
+            HdrPreview()
         }
         "presets" -> Presets()
         "curves" -> {
@@ -250,6 +263,32 @@ fun ToolExtras(tool: Tool, index: Int? = null) {
         }
         "grain" -> ChoiceRow(c["films"].strings, Engine.s("film").int ?: 0) { Engine.cmd("film", "i" to it) }
     }
+}
+
+/** The HDR preview's switch, and under it what the screen makes of it: why nothing gets brighter, when nothing does. */
+@Composable
+private fun HdrPreview() {
+    val can = hdrScreen()
+    val on = can && Engine.s("hdrPreview").bool
+    val ratio = hdrRatio()
+    // The screen takes a moment to brighten: not called out of room before then.
+    var settled by remember { mutableStateOf(false) }
+    LaunchedEffect(on) {
+        settled = false
+        delay(2000)
+        settled = true
+    }
+    SwitchRow(tr("HDR preview"), on, enabled = can) { Engine.cmd("hdrPreview", "on" to it) }
+    Hint(
+        when {
+            Build.VERSION.SDK_INT < 34 -> tr("Needs Android 14 or later. The HDR exports work all the same.")
+            !can -> tr("This screen cannot show HDR in an app. The HDR exports work all the same.")
+            !on || (ratio < 1.05f && !settled) -> tr("On an HDR screen, the brighter highlights the HDR exports carry")
+            !Engine.s("raw").bool && (Engine.s("profileIndex").int ?: 0) == 0 -> tr("Only RAW and log photos have highlights brighter than white.")
+            ratio < 1.05f -> tr("The screen has no room above white now: lower its brightness, or turn the battery saver off.")
+            else -> tr("Highlights up to {}× brighter than white on this screen now.", String.format(Locale.getDefault(), "%.1f", minOf(ratio, Engine.hdrPeak())))
+        },
+    )
 }
 
 /** The eight hue bands as swatches. */
@@ -390,14 +429,14 @@ fun IconText(icon: ImageVector, text: String) {
 }
 
 @Composable
-fun SwitchRow(title: String, on: Boolean, set: (Boolean) -> Unit) {
+fun SwitchRow(title: String, on: Boolean, enabled: Boolean = true, set: (Boolean) -> Unit) {
     val turn = feltSwitch(set)
     Row(
-        Modifier.fillMaxWidth().clickable { turn(!on) }.padding(vertical = 4.dp),
+        Modifier.fillMaxWidth().clickable(enabled) { turn(!on) }.padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(title, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-        Switch(on, turn)
+        Switch(on, turn, enabled = enabled)
     }
 }
 

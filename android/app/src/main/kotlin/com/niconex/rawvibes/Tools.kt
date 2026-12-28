@@ -32,6 +32,8 @@ import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Waves
 import androidx.compose.ui.graphics.vector.ImageVector
 import kotlin.math.abs
+import kotlin.math.pow
+import kotlin.math.roundToLong
 
 /** One slider: where its value is read in the state, how it is sent, its range and its resting value. */
 class Param(
@@ -56,8 +58,8 @@ class Param(
     fun bipolar(): Boolean = min < 0 && max > 0
     fun moved(): Boolean = abs(current() - rest()) > 1e-9
 
-    /** A move from `was` to `v` crosses (or lands on) the resting value: a tick, so it is found again without looking. */
-    fun crossesRest(was: Double, v: Double): Boolean = v != was && (was - rest()) * (v - rest()) <= 0
+    /** `v` in whole steps of the slider (its last decimal). */
+    fun steps(v: Double): Long = (v * 10.0.pow(decimals)).roundToLong()
 }
 
 /** A grade parameter (`set`, `params.<key>`). */

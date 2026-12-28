@@ -4,23 +4,40 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
-import kotlin.math.floor
 
-/** A slider's notches along its range: near enough to feel it run, far enough apart to tell one from the next. */
+/** The most notches along a slider's range: near enough to feel it run, far enough apart to tell one from the next. */
 private const val NOTCHES = 40
 
-/**
- * A slider moved from `was` to `v`: a firm stop at either end, a clear tick at its resting value, so it is found again
- * without looking, and faint ones along the way.
- */
-fun HapticFeedback.slide(param: Param, was: Double, v: Double) {
-    if (v == was) return
-    fun notch(x: Double) = floor((x - param.rest()) / (param.max - param.min) * NOTCHES)
-    when {
-        v == param.min || v == param.max -> performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
-        param.crossesRest(was, v) -> performHapticFeedback(HapticFeedbackType.SegmentTick)
-        notch(was) != notch(v) -> performHapticFeedback(HapticFeedbackType.SegmentFrequentTick)
+/** The steps from one notch to the next: a round number of them (1, 2 or 5, ×10ⁿ), so a notch is a round value: 5, 0.2 EV, 500 K. */
+private fun Param.notch(): Long {
+    val least = (steps(max) - steps(min) + NOTCHES - 1) / NOTCHES
+    var ten = 1L
+    while (true) {
+        for (n in longArrayOf(1, 2, 5)) if (n * ten >= least) return n * ten
+        ten *= 10
     }
+}
+
+/**
+ * What a slider moved from `was` to `v` feels like: a firm stop at either end, a clear tick on reaching (or jumping over)
+ * its resting value, so it is found again without looking, and a faint one for each notch reached. Counted in whole steps:
+ * tenths and hundredths are not exact.
+ */
+fun Param.feel(was: Double, v: Double): HapticFeedbackType? {
+    val (a, b, rest) = listOf(steps(was), steps(v), steps(rest()))
+    // The last notch at or behind the value, on the way it is going: reached, not left.
+    fun passed(x: Long) = if (b > a) Math.floorDiv(x, notch()) else Math.floorDiv(-x, notch())
+    return when {
+        a == b -> null
+        b == steps(min) || b == steps(max) -> HapticFeedbackType.GestureThresholdActivate
+        a != rest && (a < rest) != (b < rest) || b == rest -> HapticFeedbackType.SegmentTick
+        passed(a) != passed(b) -> HapticFeedbackType.SegmentFrequentTick
+        else -> null
+    }
+}
+
+fun HapticFeedback.slide(param: Param, was: Double, v: Double) {
+    param.feel(was, v)?.let(::performHapticFeedback)
 }
 
 /** `run` for a button, felt as `type`: a click, `Confirm` for what is done, `Reject` for what is taken away or put back. */

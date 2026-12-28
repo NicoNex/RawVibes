@@ -795,10 +795,10 @@ impl App {
         let g = tx.clone();
         // The HDR rendition is converted for Qt's HDR surface here, on the GPU worker, not the GUI thread.
         let (jobs, gpu_thread) = gpu::spawn(move |mut d| {
-            if let Done::Graded { hdr, .. } = &mut d {
+            if let Done::Graded { rgba, hdr, .. } = &mut d {
                 // Converted only for a surface that shows it; an SDR one gets the SDR frame.
                 match hdr.as_mut().filter(|_| crate::hdr::surface()) {
-                    Some(h) => crate::hdr::convert(h),
+                    Some(h) => crate::hdr::convert(h, rgba),
                     None => *hdr = None,
                 }
             }

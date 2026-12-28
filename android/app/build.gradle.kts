@@ -54,6 +54,7 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0")
     // The AI networks' runtime, which the Rust editor opens (core/src/segment.rs); its Java half is not used.
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.32.0")
+    testImplementation("junit:junit:4.13.2")
 }
 
 // The Rust editor (android/rust) for each ABI into jniLibs, and the data it reads (models, lens database, translations)

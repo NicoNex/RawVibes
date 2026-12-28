@@ -16,7 +16,7 @@ object Native {
         /** `kind`: state, constants, gallery, libraryPhotos, library, roll, or written (a path, as a JSON string). */
         fun publish(kind: String, json: String)
 
-        /** RGBA8, or RGBA16F when `half`: valid only during the call. */
+        /** RGBA8, or for "hdr" (`half`) a byte of gain for each pixel of the photo that follows: valid only during the call. */
         fun image(key: String, pixels: ByteBuffer, width: Int, height: Int, half: Boolean)
 
         fun dropImage(key: String)

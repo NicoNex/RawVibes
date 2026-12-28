@@ -1,6 +1,8 @@
 //! The HDR preview for a Qt HDR surface: the core renders it in GTK's rec2100-linear
 //! (linear Rec.2020, 1 = SDR white). Qt's HDR swapchain takes HDR10 (Rec.2020 PQ: Linux,
 //! Windows) or extended linear sRGB (scRGB: macOS EDR), as hdrwindow.h asked for.
+//! Android takes the gains over the SDR frame instead: it applies as much of them as the
+//! screen has headroom for at that moment, where a finished rendition would be clipped.
 
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -8,7 +10,8 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use half::f16;
 use half::slice::HalfFloatSliceExt;
 use rawvibes_core::export::pq_encode;
-use rawvibes_core::profiles::rec2020_to_rec709;
+use rawvibes_core::photo::srgb_invert_gamma;
+use rawvibes_core::profiles::{rec709_to_rec2020, rec2020_to_rec709};
 use rayon::prelude::*;
 
 /// SDR white on the HDR swapchain, as it reports it (hdrwindow.h): cd/m² on an HDR10 one,
@@ -36,9 +39,37 @@ pub fn set_surface(hdr: bool, white: f32, pq: bool) {
     SURFACE.store(hdr, Ordering::Release);
 }
 
-/// `rgba16f` (rec2100-linear) converted in place for the surface: HDR10 or scRGB.
-pub fn convert(rgba16f: &mut [u8]) {
-    if PQ.load(Ordering::Relaxed) { to_pq(rgba16f, white()) } else { to_scrgb(rgba16f, white()) }
+/// `rgba16f` (rec2100-linear) converted for the surface: HDR10 or scRGB in place, or on
+/// Android its gains over `sdr`, the same frame in sRGB RGBA8.
+pub fn convert(rgba16f: &mut Vec<u8>, sdr: &[u8]) {
+    if cfg!(target_os = "android") {
+        *rgba16f = gains(rgba16f, sdr);
+    } else if PQ.load(Ordering::Relaxed) {
+        to_pq(rgba16f, white())
+    } else {
+        to_scrgb(rgba16f, white())
+    }
+}
+
+/// Stops a gain of 255 stands for: the most the headroom goes to (`Msg::Headroom`), and what `Engine.kt` reads it as.
+const GAIN_STOPS: f32 = 3.0;
+
+/// Each pixel's gain of `rgba16f` (rec2100-linear) over `sdr` (sRGB RGBA8), a byte each: log2, 0 to `GAIN_STOPS`.
+fn gains(rgba16f: &[u8], sdr: &[u8]) -> Vec<u8> {
+    let linear: Vec<f32> = (0..=255u8).map(|v| srgb_invert_gamma(v as f32 / 255.0)).collect();
+    let m = rec709_to_rec2020();
+    let (hdr, sdr) = (rgba16f.as_chunks::<8>().0, sdr.as_chunks::<4>().0);
+    hdr.par_iter()
+        .zip(sdr)
+        .with_min_len(4096)
+        .map(|(h, s)| {
+            let s = [s[0], s[1], s[2]].map(|v| linear[v as usize]);
+            let max = |v: [f32; 3]| v[0].max(v[1]).max(v[2]);
+            let base = max(m.map(|r| r[0] * s[0] + r[1] * s[1] + r[2] * s[2]));
+            let lit = max([0, 2, 4].map(|i| f16::from_le_bytes([h[i], h[i + 1]]).to_f32()));
+            if base <= 0.0 { 0 } else { ((lit / base).log2() / GAIN_STOPS * 255.0).round() as u8 }
+        })
+        .collect()
 }
 
 /// `rgba16f` (rec2100-linear, half floats) converted in place to Rec.2100 PQ code values,
@@ -106,6 +137,24 @@ mod tests {
                 let v: f32 = row.iter().zip(&SHADER_709_TO_2020).map(|(a, col)| a * col[j]).sum();
                 assert!((v - if i == j { 1.0 } else { 0.0 }).abs() < 1e-3, "{i},{j}: {v}");
             }
+        }
+    }
+
+    #[test]
+    fn the_gains_are_the_rendition_over_the_sdr() {
+        let sdr = [[255u8, 255, 255, 255], [255, 128, 0, 255], [40, 40, 40, 255], [0, 0, 0, 255]];
+        let want = [4.0f32, 2.0, 1.0, 1.0];
+        let m = rec709_to_rec2020();
+        let mut hdr = Vec::new();
+        for (px, gain) in sdr.iter().zip(want) {
+            let s = [px[0], px[1], px[2]].map(|v| srgb_invert_gamma(v as f32 / 255.0));
+            for v in m.map(|r| (r[0] * s[0] + r[1] * s[1] + r[2] * s[2]) * gain).into_iter().chain([1.0]) {
+                hdr.extend(f16::from_f32(v).to_le_bytes());
+            }
+        }
+        let got = gains(&hdr, sdr.as_flattened());
+        for (g, want) in got.iter().zip(want) {
+            assert!((*g as f32 / 255.0 * GAIN_STOPS - want.log2()).abs() < 0.01, "{g} for {want}");
         }
     }
 

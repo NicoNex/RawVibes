@@ -1,7 +1,8 @@
 package com.niconex.rawvibes
 
 import android.graphics.Bitmap
-import android.graphics.ColorSpace
+import android.graphics.Gainmap
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import androidx.compose.runtime.Composable
@@ -31,6 +32,7 @@ import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.nio.ByteBuffer
+import kotlin.math.pow
 
 /** A dialog the editor asked for (`shell/src/app.rs`, `App::ask`), answered with [Engine.answer]. */
 data class DialogRequest(val id: Int, val kind: String, val options: JsonElement)
@@ -49,8 +51,11 @@ object Engine : Native.Sink {
     private val translations = HashMap<String, String>()
 
     /** The frames that change many times a second, each with the bitmap it showed before, to draw the next one into. */
-    private val reused = setOf("photo", "base", "hdr")
+    private val reused = setOf("photo", "base")
     private val spare = HashMap<String, Bitmap>()
+
+    /** The HDR gains of the photo about to come: the editor sends them just before it. */
+    private var gains: Bitmap? = null
 
     var constants by mutableStateOf<JsonElement>(JsonNull)
         private set
@@ -140,22 +145,47 @@ object Engine : Native.Sink {
 
     override fun image(key: String, pixels: ByteBuffer, width: Int, height: Int, half: Boolean) {
         if (width <= 0 || height <= 0) return
-        val config = if (half) Bitmap.Config.RGBA_F16 else Bitmap.Config.ARGB_8888
+        if (key == "hdr") {
+            gains = gainsBitmap(width, height).apply { copyPixelsFromBuffer(pixels.rewind()) }
+            return
+        }
         val f = frame(key)
         // The photo comes at every slider tick: drawn into the bitmap shown the frame before last, not a new one.
-        val bitmap = spare.remove(key)?.takeIf { it.width == width && it.height == height && it.config == config }
-            ?: if (half) {
-                Bitmap.createBitmap(width, height, config, true, ColorSpace.get(ColorSpace.Named.LINEAR_EXTENDED_SRGB))
-            } else {
-                Bitmap.createBitmap(width, height, config)
-            }
+        val bitmap = spare.remove(key)?.takeIf { it.width == width && it.height == height }
+            ?: Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         // ARGB_8888 is laid out R, G, B, A in memory: the editor's RGBA8 as it is.
         bitmap.copyPixelsFromBuffer(pixels.rewind())
+        if (key == "photo") brighten(bitmap)
         if (key in reused) f.value?.let { spare[key] = it.asAndroidBitmap() }
         f.value = bitmap.asImageBitmap()
     }
 
+    /** A byte for each pixel's gain: the ones shown the frame before last, as the photo's own bitmap. */
+    private fun gainsBitmap(width: Int, height: Int): Bitmap {
+        val last = if (Build.VERSION.SDK_INT >= 34) spare["photo"]?.gainmap?.gainmapContents else null
+        return last?.takeIf { it.width == width && it.height == height } ?: Bitmap.createBitmap(width, height, Bitmap.Config.ALPHA_8)
+    }
+
+    /**
+     * Its gains on `photo`, or none: the system applies as much of them as the screen has headroom for at the moment, all
+     * from the headroom they were made for on. 255 stands for 3 stops (`GAIN_STOPS`, `shell/src/hdr.rs`).
+     */
+    private fun brighten(photo: Bitmap) {
+        if (Build.VERSION.SDK_INT < 34) return
+        photo.gainmap = gains?.let {
+            Gainmap(it).apply {
+                setRatioMax(8f, 8f, 8f)
+                displayRatioForFullHdr = hdrPeak()
+            }
+        }
+        gains = null
+    }
+
+    /** How many times brighter than white the HDR rendition goes. */
+    fun hdrPeak(): Float = 2f.pow((s("headroom").double ?: 2.0).toFloat())
+
     override fun dropImage(key: String) {
+        if (key == "hdr") gains = null
         spare.remove(key)
         frames[key]?.value = null
     }

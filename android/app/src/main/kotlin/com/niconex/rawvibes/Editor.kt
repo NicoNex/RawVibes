@@ -52,6 +52,7 @@ import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material.icons.outlined.HdrOn
 import androidx.compose.material.icons.outlined.IosShare
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.RestartAlt
@@ -280,6 +281,8 @@ private fun EditorBar(openSettings: () -> Unit, showTitle: Boolean) {
                 val clipping = Engine.s("overlay").bool
                 MenuItem(tr("Scopes"), Icons.Outlined.BarChart, close, on = Prefs.scopes) { Prefs.setScopes(context, !Prefs.scopes) }
                 MenuItem(tr("Clipping warning"), Icons.Outlined.Flare, close, on = clipping) { Engine.cmd("overlay", "on" to !clipping) }
+                val hdr = Engine.s("hdrPreview").bool
+                if (hdrScreen()) MenuItem(tr("HDR preview"), Icons.Outlined.HdrOn, close, on = hdr) { Engine.cmd("hdrPreview", "on" to !hdr) }
                 HorizontalDivider()
                 MenuItem(tr("Preferences"), Icons.Outlined.Settings, close, run = openSettings)
             }
@@ -405,7 +408,11 @@ private fun ToolPanel(t: Tool, index: Int, most: Dp, select: (Int) -> Unit, done
                 Spacer(Modifier.width(12.dp))
                 Text(t.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 EyeButton(t)
-                if (params.isNotEmpty()) IconButton(felt(HapticFeedbackType.Reject) { resetTool(params) }) { Icon(Icons.Outlined.RestartAlt, tr("Reset")) }
+                // One slider has its own; this is for all of them together.
+                if (params.size > 1) {
+                    val moved by remember(params) { derivedStateOf { params.any(Param::moved) } }
+                    IconButton(felt(HapticFeedbackType.Reject) { resetTool(params) }, enabled = moved) { Icon(Icons.Outlined.RestartAlt, tr("Reset all")) }
+                }
                 FilledIconButton(felt(HapticFeedbackType.Confirm, done), shapes = IconButtonDefaults.shapes()) { Icon(Icons.Outlined.Check, tr("Done")) }
             }
             ToolExtras(t, index)

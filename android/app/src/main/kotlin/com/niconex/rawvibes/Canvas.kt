@@ -2,6 +2,7 @@ package com.niconex.rawvibes
 
 import android.content.pm.ActivityInfo
 import android.os.Build
+import android.view.Display
 import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -27,6 +28,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -47,6 +49,7 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
@@ -56,6 +59,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import kotlinx.serialization.json.JsonElement
+import java.util.function.Consumer
 import kotlin.math.abs
 import kotlin.math.log2
 import kotlin.math.roundToInt
@@ -78,7 +82,6 @@ fun PhotoCanvas(scale: Float, adjuster: Adjuster?, modifier: Modifier = Modifier
     // The frames, the crop and the zoom are read where they are drawn or used: a new frame redraws, it does not recompose.
     val photo = Engine.frame("photo")
     val base = Engine.frame("base")
-    val hdr = Engine.frame("hdr")
     HdrWindow()
     val cropping by remember { derivedStateOf { Engine.s("crop")["editing"].bool } }
     var size by remember { mutableStateOf(IntSize.Zero) }
@@ -252,9 +255,7 @@ fun PhotoCanvas(scale: Float, adjuster: Adjuster?, modifier: Modifier = Modifier
             canvas == "image" -> Canvas(Modifier.fillMaxSize()) {
                 clipRect(margin, margin, this.size.width - margin, this.size.height - margin) {
                     place(Engine.s("baseRect").doubles)?.let { r -> base.value?.let { draw(it, r) } }
-                    // The HDR rendition for the photo: only while nothing else is drawn on it.
-                    val bright = Engine.s("hdrPreview").bool && !cropping && !masking && !Engine.s("compare").bool
-                    shown?.let { r -> (hdr.value.takeIf { bright } ?: photo.value)?.let { draw(it, r) } }
+                    shown?.let { r -> photo.value?.let { draw(it, r) } }
                 }
                 val crop = Engine.s("crop")
                 if (crop["editing"].bool) shown?.let { drawCrop(crop, it) }
@@ -275,11 +276,26 @@ fun PhotoCanvas(scale: Float, adjuster: Adjuster?, modifier: Modifier = Modifier
     }
 }
 
-/** Whether this screen can show highlights brighter than white, beside a photo that is not (Android 14). */
+/** Whether this screen can show highlights brighter than white (Android 14): on another the system keeps the window SDR. */
 @Composable
-fun hdrScreen(): Boolean = Build.VERSION.SDK_INT >= 34 && LocalView.current.display?.isHdrSdrRatioAvailable == true
+fun hdrScreen(): Boolean =
+    Build.VERSION.SDK_INT >= 34 && LocalView.current.display?.isHdrSdrRatioAvailable == true && LocalConfiguration.current.isScreenWideColorGamut
 
-/** The window shows HDR while the HDR preview is on, and the editor renders for it: linear, white at 1. */
+/** How many times brighter than white the screen goes at this moment: less in the sun or with the battery saver on. */
+@Composable
+fun hdrRatio(): Float {
+    val display = LocalView.current.display
+    var ratio by remember(display) { mutableFloatStateOf(1f) }
+    if (Build.VERSION.SDK_INT >= 34 && display?.isHdrSdrRatioAvailable == true) DisposableEffect(display) {
+        val heard = Consumer<Display> { ratio = it.hdrSdrRatio }
+        ratio = display.hdrSdrRatio
+        display.registerHdrSdrRatioChangedListener(Runnable::run, heard)
+        onDispose { display.unregisterHdrSdrRatioChangedListener(heard) }
+    }
+    return ratio
+}
+
+/** The window shows HDR while the HDR preview is on, and the editor sends the photo's gains for it. */
 @Composable
 private fun HdrWindow() {
     val can = hdrScreen()
@@ -290,6 +306,9 @@ private fun HdrWindow() {
         if (on) window?.colorMode = ActivityInfo.COLOR_MODE_HDR
         onDispose { if (on) window?.colorMode = ActivityInfo.COLOR_MODE_DEFAULT }
     }
+    // No more than the photo uses: the more the screen gives, the more it may dim what is around the photo.
+    val peak by remember { derivedStateOf { Engine.hdrPeak() } }
+    LaunchedEffect(on, peak, window) { if (on && Build.VERSION.SDK_INT >= 35) window?.desiredHdrHeadroom = peak }
 }
 
 /** The value a drag on the photo moves, over it: its own scope, as it changes with every move of the finger. */

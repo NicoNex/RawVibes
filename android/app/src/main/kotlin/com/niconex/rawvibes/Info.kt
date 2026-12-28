@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarOutline
@@ -67,13 +68,18 @@ fun InfoContent() {
             MetaField("keywords", tr("Keywords"), m["keywords"].strings.joinToString(", "), null)
         }
         Spacer(Modifier.height(16.dp))
-        Text(tr("Metadata in exported photos"), style = MaterialTheme.typography.labelLarge)
-        val policies = Engine.constants["policies"].array
-        ChoiceRow(policies.map { it["name"].string ?: "" }, Engine.s("prefs")["policy"].int ?: 0, Modifier.padding(top = 4.dp)) {
-            Engine.cmd("metaPolicy", "tag" to policies[it]["tag"].key)
-        }
-        policies.getOrNull(Engine.s("prefs")["policy"].int ?: 0)?.get("hint")?.string?.let { Hint(it) }
+        MetadataPolicy()
     }
+}
+
+/** What exported photos carry of all this: the same choice for every photo. */
+@Composable
+fun MetadataPolicy() {
+    val policies = Engine.constants["policies"].array
+    val at = Engine.s("prefs")["policy"].int ?: 0
+    Text(tr("Metadata in exported photos"), style = MaterialTheme.typography.labelLarge)
+    ChoiceRow(policies.map { it["name"].string ?: "" }, at, Modifier.padding(top = 4.dp)) { Engine.cmd("metaPolicy", "tag" to policies[it]["tag"].key) }
+    policies.getOrNull(at)["hint"].string?.let { Hint(it) }
 }
 
 @Composable
@@ -84,19 +90,25 @@ private fun Fact(label: String, value: String, modifier: Modifier = Modifier) {
     }
 }
 
-/** One field, sent as it is typed; empty, the default the preferences give (the creator, the copyright). */
+/** A field of the photo's; empty, it shows the default the preferences give (the creator, the copyright). */
 @Composable
-private fun MetaField(field: String, label: String, value: String, default: String?) {
+private fun MetaField(field: String, label: String, value: String, default: String?) =
+    SentField(label, value, default, singleLine = field != "caption") { Engine.cmd("meta", "field" to field, "text" to it) }
+
+/** A text field sent as it is typed; `hint` shows while it is empty. */
+@Composable
+fun SentField(label: String, value: String, hint: String?, singleLine: Boolean = true, keyboard: KeyboardOptions = KeyboardOptions.Default, send: (String) -> Unit) {
     var text by remember { mutableStateOf(value) }
     OutlinedTextField(
         text,
         {
             text = it
-            Engine.cmd("meta", "field" to field, "text" to it)
+            send(it)
         },
         label = { Text(label) },
-        placeholder = default?.takeIf { it.isNotEmpty() }?.let { { Text(it) } },
-        singleLine = field != "caption",
+        placeholder = hint?.takeIf { it.isNotEmpty() }?.let { { Text(it) } },
+        singleLine = singleLine,
+        keyboardOptions = keyboard,
         modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
     )
 }

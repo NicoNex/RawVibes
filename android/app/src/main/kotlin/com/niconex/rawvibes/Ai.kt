@@ -88,7 +88,6 @@ fun AiModels() {
         }
     }
     val models = Engine.s("models").array
-    Text(tr("AI models"), style = MaterialTheme.typography.labelLarge)
     for (m in models) Row(verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(m["name"].string ?: "", style = MaterialTheme.typography.bodyMedium)

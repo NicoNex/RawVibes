@@ -2414,9 +2414,12 @@ fn free_path(dir: &std::path::Path, stem: &str, ext: &str, suffix: &str) -> Path
 
 /// Name of an exported photo: never the original's own.
 fn edit_name(stem: &str, ext: &str, suffix: &str) -> String {
-    // A suffix is part of a file name: no folders, never empty (it would overwrite the photo's own JPEG).
-    let suffix: String = suffix.trim().chars().filter(|c| !matches!(c, '/' | '\\')).collect();
-    let suffix = if suffix.is_empty() { "_edit" } else { &suffix };
+    // A suffix is part of a file name: no folders, nothing Windows or a phone's storage refuses, never empty (it would
+    // overwrite the photo's own JPEG).
+    let refused = |c: char| c.is_control() || r#"/\:*?"<>|"#.contains(c);
+    let suffix: String = suffix.chars().filter(|&c| !refused(c)).collect();
+    let suffix = suffix.trim();
+    let suffix = if suffix.is_empty() { "_edit" } else { suffix };
     format!("{stem}{suffix}.{ext}")
 }
 
@@ -2625,6 +2628,19 @@ mod tests {
     }
 
     /// A look whose LUT cannot be read stays in the sidecar through an edit, undo and paste; a reset clears it.
+    #[test]
+    fn suffix_is_part_of_a_file_name() {
+        for (suffix, name) in [
+            ("", "a_edit.jpg"),
+            (" ", "a_edit.jpg"),
+            ("../x", "a..x.jpg"),
+            ("-web", "a-web.jpg"),
+            (" ?:* ", "a_edit.jpg"),
+        ] {
+            assert_eq!(edit_name("a", "jpg", suffix), name);
+        }
+    }
+
     #[test]
     fn missing_looks_stay_in_the_sidecar() {
         let dir = std::env::temp_dir().join(format!("rawvibes-missing-{}", std::process::id()));

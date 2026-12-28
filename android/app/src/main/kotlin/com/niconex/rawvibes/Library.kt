@@ -28,6 +28,7 @@ import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -67,7 +68,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun LibraryScreen() {
+fun LibraryScreen(openSettings: () -> Unit) {
     val lib = Engine.library
     val photos = Engine.libraryPhotos
     val folders = lib["folders"].array
@@ -89,6 +90,7 @@ fun LibraryScreen() {
                 },
                 actions = {
                     IconButton({ Engine.cmd("libraryChoose") }) { Icon(Icons.Outlined.CreateNewFolder, tr("Open Folder…")) }
+                    IconButton(openSettings) { Icon(Icons.Outlined.Settings, tr("Preferences")) }
                 },
                 scrollBehavior = scroll,
             )

@@ -68,6 +68,8 @@ import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -77,6 +79,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconToggleButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -310,7 +313,23 @@ private fun EditorBar(openSettings: () -> Unit, showTitle: Boolean, panelShown: 
             ) {
                 Icon(Icons.Outlined.Compare, null, Modifier.alpha(if (hasPhoto) 1f else 0.38f))
             }
-            FilledTonalButton(felt { Engine.cmd("exportPhoto") }, enabled = hasPhoto) { IconText(Icons.Outlined.IosShare, tr("Export")) }
+            val export = Engine.s("export")
+            val exporting = export["busy"].bool
+            // While one runs, how far it is; a tap shows its sheet again.
+            FilledTonalButton(felt { Engine.cmd("exportPhoto") }, enabled = hasPhoto || exporting) {
+                if (exporting) {
+                    val ink = LocalContentColor.current
+                    CircularProgressIndicator(
+                        { (export["progress"].double ?: 0.0).toFloat() },
+                        Modifier.size(ButtonDefaults.IconSize),
+                        color = ink, strokeWidth = 2.dp, trackColor = ink.copy(alpha = 0.3f),
+                    )
+                    Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+                    Text(tr("Export"))
+                } else {
+                    IconText(Icons.Outlined.IosShare, tr("Export"))
+                }
+            }
             if (panelShown != null) IconToggleButton(panelShown, feltSwitch(showPanel)) {
                 Icon(Icons.AutoMirrored.Outlined.ViewSidebar, if (panelShown) tr("Hide panel") else tr("Show panel"))
             }

@@ -207,7 +207,8 @@ fun ExportSheet() {
     val busy = e["busy"].bool
     val quality = e["quality"].int ?: 90
     fun settings(format: String, q: Int) = Engine.cmd("exportSettings", "format" to format, "quality" to q, "all" to false)
-    ModalBottomSheet({ if (!busy) Engine.cmd("exportClosed") }, sheetState = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded))) {
+    // Swiped away while exporting, it goes on: the Export button brings the sheet back.
+    ModalBottomSheet({ Engine.cmd("exportHidden") }, sheetState = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded))) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 24.dp).padding(bottom = 16.dp)) {
             Text(tr("Export Photo"), style = MaterialTheme.typography.headlineSmall)
             Spacer(Modifier.height(16.dp))

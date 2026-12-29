@@ -354,6 +354,8 @@ pub enum Msg {
     ExportGo,
     ExportPhotoTo(PathBuf),
     ExportClosed,
+    /// Its sheet put away while it runs, which goes on: `ExportPhoto` brings it back.
+    ExportHidden,
     /// A toast's undo, for the photo it was about: another may be open by the time it is pressed.
     RestoreGrade(Option<PathBuf>, Box<Grade>),
     RestoreEdits(Option<PathBuf>, Box<Edits>),
@@ -1963,6 +1965,7 @@ impl App {
             Msg::ExportPhotoTo(path) => {
                 self.export_to(path);
             }
+            Msg::ExportHidden => self.ui.export.open = false,
             Msg::ExportClosed => {
                 self.ui.export.open = false;
                 if let Some(cancel) = &self.exporting {

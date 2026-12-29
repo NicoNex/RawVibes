@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -56,6 +58,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -103,12 +106,15 @@ fun LibraryScreen(openSettings: () -> Unit) {
                 .distinctUntilChanged()
                 .collect { (a, b) -> Engine.cmd("librarySeen", "from" to maxOf(0, a - folders.size - 12), "to" to maxOf(0, b - folders.size + 12)) }
         }
-        Box(Modifier.fillMaxSize().padding(pad)) {
+        // The grid scrolls on under the system's bar: its last row ends above it.
+        val dir = LocalLayoutDirection.current
+        val bar = pad.calculateBottomPadding()
+        Box(Modifier.fillMaxSize().padding(pad.calculateStartPadding(dir), pad.calculateTopPadding(), pad.calculateEndPadding(dir))) {
             LazyVerticalGrid(
                 // Larger on a tablet: a photo is judged by its thumbnail.
                 GridCells.Adaptive(if (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 600) 200.dp else 112.dp),
                 state = grid,
-                contentPadding = PaddingValues(12.dp),
+                contentPadding = PaddingValues(12.dp, 12.dp, 12.dp, 12.dp + bar),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {

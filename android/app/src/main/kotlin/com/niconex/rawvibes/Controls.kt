@@ -291,18 +291,18 @@ private fun HdrPreview() {
 @Composable
 private fun Bands() {
     val band = Engine.s("band").int ?: 0
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+    Row(Modifier.fillMaxWidth()) {
         Engine.constants["bands"].array.forEachIndexed { i, b ->
-            Swatch(hex(b["swatch"].string), Engine.constants["bandNames"][i].string ?: "", i == band) { Engine.cmd("band", "i" to i) }
+            Swatch(hex(b["swatch"].string), Engine.constants["bandNames"][i].string ?: "", i == band, Modifier.weight(1f)) { Engine.cmd("band", "i" to i) }
         }
     }
 }
 
-/** One colour among others to pick; the one picked is larger and ringed. */
+/** One colour among others to pick; the one picked is larger and ringed. `modifier` may narrow it: eight share a row. */
 @Composable
-fun Swatch(colour: Color, name: String, on: Boolean, pick: () -> Unit) {
+fun Swatch(colour: Color, name: String, on: Boolean, modifier: Modifier = Modifier, pick: () -> Unit) {
     Box(
-        Modifier.size(48.dp).selectable(on, role = Role.RadioButton, onClick = felt(HapticFeedbackType.SegmentTick, pick)).semantics { contentDescription = name },
+        modifier.size(48.dp).selectable(on, role = Role.RadioButton, onClick = felt(HapticFeedbackType.SegmentTick, pick)).semantics { contentDescription = name },
         contentAlignment = Alignment.Center,
     ) {
         Box(Modifier.size(if (on) 34.dp else 28.dp).border(if (on) 2.5.dp else 0.dp, MaterialTheme.colorScheme.onSurface, CircleShape).padding(4.dp).background(colour, CircleShape))

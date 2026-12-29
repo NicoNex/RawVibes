@@ -359,6 +359,12 @@ fun Preferences(snackbar: SnackbarHostState, close: () -> Unit) {
                     ChoiceRow(listOf(tr("System"), tr("Light"), tr("Dark")), Prefs.theme) { Prefs.setTheme(context, it) }
 
                     val prefs = Engine.s("prefs")
+                    Group(tr("Preview background"))
+                    val backgrounds = listOf("default", "black", "white")
+                    ChoiceRow(listOf(tr("Default"), tr("Black"), tr("White")), backgrounds.indexOf(prefs["background"].string).coerceAtLeast(0)) {
+                        Engine.cmd("background", "name" to backgrounds[it])
+                    }
+
                     Group(tr("Export"))
                     SentField(tr("File name suffix"), prefs["suffix"].string ?: "", "_edit", keyboard = plain) { Engine.cmd("exportSuffix", "text" to it) }
                     Hint(tr("Exported photos are named after the original plus this suffix (_edit when empty)."))

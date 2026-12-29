@@ -14,8 +14,10 @@ import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.systemGestures
 import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -43,6 +45,7 @@ import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathFillType
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
@@ -57,6 +60,7 @@ import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import kotlinx.serialization.json.JsonElement
 import java.util.function.Consumer
@@ -76,7 +80,6 @@ class Adjuster(val params: List<Param>, val index: Int, val select: (Int) -> Uni
 @Composable
 fun PhotoCanvas(scale: Float, adjuster: Adjuster?, modifier: Modifier = Modifier, masking: Boolean = false) {
     val density = LocalDensity.current
-    val margin = with(density) { 12.dp.toPx() }
     val canvas = Engine.s("canvas").string
     val lab by remember { derivedStateOf { Section.current() == Section.Lab } }
     // The frames, the crop and the zoom are read where they are drawn or used: a new frame redraws, it does not recompose.
@@ -84,6 +87,9 @@ fun PhotoCanvas(scale: Float, adjuster: Adjuster?, modifier: Modifier = Modifier
     val base = Engine.frame("base")
     HdrWindow()
     val cropping by remember { derivedStateOf { Engine.s("crop")["editing"].bool } }
+    // The crop's handles keep off the screen's edges, where a drag is the system's Back: it leaves an app only 200 dp of each.
+    val edge = WindowInsets.systemGestures.run { maxOf(getLeft(density, LayoutDirection.Ltr), getRight(density, LayoutDirection.Ltr)) }
+    val margin = with(density) { if (cropping) maxOf(12.dp.toPx(), edge + 4.dp.toPx()) else 12.dp.toPx() }
     var size by remember { mutableStateOf(IntSize.Zero) }
     // The value a drag on the photo is moving, shown large over it while the finger is down.
     val hud = remember { mutableStateOf<String?>(null) }
@@ -95,7 +101,7 @@ fun PhotoCanvas(scale: Float, adjuster: Adjuster?, modifier: Modifier = Modifier
     // Where the finger draws a mask: the brush's ring follows it.
     var pointer by remember { mutableStateOf<Offset?>(null) }
 
-    LaunchedEffect(size, scale) {
+    LaunchedEffect(size, scale, margin) {
         if (size.width > 2 * margin && size.height > 2 * margin) {
             Engine.cmd("canvasSize", "w" to (size.width - 2 * margin) * scale, "h" to (size.height - 2 * margin) * scale, "past" to 0)
         }
@@ -113,14 +119,18 @@ fun PhotoCanvas(scale: Float, adjuster: Adjuster?, modifier: Modifier = Modifier
     Box(
         modifier
             .onSizeChanged { size = it }
-            // The crop's handles lie at the screen's edges: there a drag is the crop's, not the system's Back.
+            // And a finger a little outside a handle is still the crop's.
             .then(if (cropping) Modifier.systemGestureExclusion() else Modifier),
     ) {
     // The photo and its gestures under the overlays, their sibling: a tap on the scope is the scope's, not the photo's.
     Box(
         Modifier
             .fillMaxSize()
-            .pointerInput(scale) {
+            .pointerInput(scale, margin) {
+                // What a gesture cut short by a new margin (the crop closed under the finger) left behind.
+                level = null
+                hud.value = null
+                pointer = null
                 var lastTap = 0L
                 var lastTapAt = Offset.Zero
                 fun px(p: Offset) = arrayOf("x" to (p.x - margin) * scale, "y" to (p.y - margin) * scale)
@@ -270,7 +280,8 @@ fun PhotoCanvas(scale: Float, adjuster: Adjuster?, modifier: Modifier = Modifier
     }
         Hud(hud, Modifier.align(Alignment.TopCenter).padding(top = 20.dp))
         if (canvas == "image" && !lab) {
-            ScopeOverlay(Modifier.align(Alignment.TopEnd).padding(16.dp), size)
+            // Not over the crop: it would cover its corner and take the finger.
+            if (!cropping) ScopeOverlay(Modifier.align(Alignment.TopEnd).padding(16.dp), size)
             ClippingLegend(Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp))
         }
     }
@@ -344,6 +355,9 @@ private fun DrawScope.draw(image: ImageBitmap, r: Rect) {
     )
 }
 
+/** Under the white lines of the crop and the masks: they are seen on any photo and any background. */
+private val underLine = Color.Black.copy(alpha = 0.45f)
+
 /** The crop: the photo outside it dimmed, its thirds, and handles a finger can find. */
 private fun DrawScope.drawCrop(crop: JsonElement?, shown: Rect) {
     val r = crop["rect"]
@@ -361,28 +375,30 @@ private fun DrawScope.drawCrop(crop: JsonElement?, shown: Rect) {
         drawLine(Color.White.copy(alpha = 0.4f), Offset(box.left + box.width * t, box.top), Offset(box.left + box.width * t, box.bottom), 1.dp.toPx())
         drawLine(Color.White.copy(alpha = 0.4f), Offset(box.left, box.top + box.height * t), Offset(box.right, box.top + box.height * t), 1.dp.toPx())
     }
+    drawRect(underLine, box.topLeft, box.size, style = Stroke(3.5.dp.toPx()))
     drawRect(Color.White, box.topLeft, box.size, style = Stroke(1.5.dp.toPx()))
     // L-shaped corners, as the camera apps draw them.
     val l = 18.dp.toPx()
     val w = 4.dp.toPx()
+    val corners = Path()
     for ((x, y) in listOf(box.left to box.top, box.right to box.top, box.left to box.bottom, box.right to box.bottom)) {
         val sx = if (x == box.left) 1 else -1
         val sy = if (y == box.top) 1 else -1
-        drawLine(Color.White, Offset(x, y), Offset(x + sx * l, y), w)
-        drawLine(Color.White, Offset(x, y), Offset(x, y + sy * l), w)
+        corners.apply { moveTo(x + sx * l, y); lineTo(x, y); lineTo(x, y + sy * l) }
     }
+    drawPath(corners, underLine, style = Stroke(w + 2.dp.toPx(), cap = StrokeCap.Square))
+    drawPath(corners, Color.White, style = Stroke(w))
 }
 
 /** The selected mask's outline and grips, the other masks' pins, and the brush under the finger (`MaskOverlay`). */
 private fun DrawScope.drawMasks(f: JsonElement?, pointer: Offset?, unit: Float, at: (JsonElement?) -> Offset) {
     val t = f["canvas"]
     if (t.isNull) return
-    // A light line over a dark one: seen on any photo.
     for (line in t["lines"].array) {
         val pts = line["points"].array.map(at)
         if (pts.size < 2) continue
         val path = Path().apply { moveTo(pts[0].x, pts[0].y); pts.drop(1).forEach { lineTo(it.x, it.y) } }
-        drawPath(path, Color.Black.copy(alpha = 0.45f), style = Stroke(3.5.dp.toPx()))
+        drawPath(path, underLine, style = Stroke(3.5.dp.toPx()))
         val dash = if (line["dashed"].bool) androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(7f, 5f)) else null
         drawPath(path, Color.White.copy(alpha = 0.95f), style = Stroke(1.5.dp.toPx(), pathEffect = dash))
     }
@@ -415,7 +431,11 @@ private fun LabPreview() {
             Text(
                 tr("Combine LUTs, grades and profile conversions: chained or mixed, each with its own intensity.\nE.g. a Fujifilm LUT for F-Log becomes a LUT for V-Log or for the Standard profile."),
                 style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = when (backdrop()) {
+                    Color.Black -> Color.White
+                    Color.White -> Color.Black
+                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                },
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             )
         }

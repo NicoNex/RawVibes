@@ -2,10 +2,13 @@ package com.niconex.rawvibes
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
@@ -19,14 +22,19 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
@@ -43,6 +51,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Redo
 import androidx.compose.material.icons.automirrored.outlined.Undo
+import androidx.compose.material.icons.automirrored.outlined.ViewSidebar
 import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.CameraAlt
 import androidx.compose.material.icons.outlined.Flare
@@ -75,6 +84,7 @@ import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -82,11 +92,13 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -111,17 +123,19 @@ import androidx.compose.runtime.key
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 
 /**
  * The editor. A phone holds it upright, as Snapseed: the photo, the open tab's tools under the thumb and the tabs at the
- * bottom; a tool replaces both with its sliders. A tablet (or a phone on its side) gets the photo beside a panel with the
- * tab's tools open at once.
+ * bottom; a tool replaces both with its sliders. A tablet (or a phone on its side) gets the photo beside a floating panel
+ * with the tab's tools open at once, which can be put away.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EditorScreen(scale: Float, openSettings: () -> Unit) {
     val all = remember(Engine.constants) { tools() }
     var active by rememberSaveable { mutableStateOf<String?>(null) }
+    var beside by rememberSaveable { mutableStateOf(true) }
     val tool = all.firstOrNull { it.id == active }
     val haptics = LocalHapticFeedback.current
     val section by remember { derivedStateOf(Section::current) }
@@ -138,12 +152,14 @@ fun EditorScreen(scale: Float, openSettings: () -> Unit) {
     BackHandler {
         when {
             tool != null -> open(null)
+            // Beside a panel no tool is open: Back ends the crop, not the edit.
+            Engine.s("crop")["editing"].bool -> Engine.cmd("cropEdit", "on" to false)
             section != Section.Photo -> Engine.cmd("tab", "tab" to Section.Photo.key)
             else -> leave()
         }
     }
 
-    BoxWithConstraints(Modifier.fillMaxSize().background(surround())) {
+    BoxWithConstraints(Modifier.fillMaxSize().background(backdrop() ?: surround())) {
         val wide = maxWidth >= 840.dp || (maxWidth > maxHeight && maxWidth >= 600.dp)
         val panel = if (maxWidth >= 1000.dp) 400.dp else 340.dp
         val titled = maxWidth >= 600.dp
@@ -158,12 +174,9 @@ fun EditorScreen(scale: Float, openSettings: () -> Unit) {
         val slide = MaterialTheme.motionScheme.fastSpatialSpec<IntOffset>()
         val fade = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
         Column(Modifier.fillMaxSize()) {
-            EditorBar(openSettings, showTitle = titled)
+            EditorBar(openSettings, showTitle = titled, panelShown = beside.takeIf { wide }) { beside = it }
             if (wide) {
-                Row(Modifier.weight(1f)) {
-                    PhotoCanvas(scale, null, Modifier.weight(1f).fillMaxHeight(), masking = section == Section.Masks)
-                    SidePanel(all, section, Modifier.width(panel).fillMaxHeight())
-                }
+                WideEditor(scale, all, section, panel, beside, Modifier.weight(1f))
             } else {
                 var index by remember(active) { mutableIntStateOf(0) }
                 val params = rememberParams(tool?.params)
@@ -180,6 +193,36 @@ fun EditorScreen(scale: Float, openSettings: () -> Unit) {
                 ) { t ->
                     if (t == null) SectionTray(all, section, trays, most, ::open) else ToolPanel(t, index, most, { index = it }) { open(null) }
                 }
+            }
+        }
+    }
+}
+
+/** The photo with the tools' panel floating beside it, while `shown`. */
+@Composable
+private fun WideEditor(scale: Float, all: List<Tool>, section: Section, panel: Dp, shown: Boolean, modifier: Modifier) {
+    val gap = 12.dp
+    val slide = MaterialTheme.motionScheme.defaultSpatialSpec<IntOffset>()
+    // Hidden, the panel keeps where it was scrolled to and which cards were open.
+    val kept = rememberSaveableStateHolder()
+    val backdrop = backdrop()
+    DisposableEffect(backdrop) {
+        navigationOnLight = backdrop?.let { it == Color.White }
+        onDispose { navigationOnLight = null }
+    }
+    Box(modifier.windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Horizontal))) {
+        // The photo moves aside at once and the panel slides: resized on the way, the photo would be rendered at every step.
+        PhotoCanvas(
+            scale, null, Modifier.fillMaxSize().navigationBarsPadding().padding(end = if (shown) panel + gap else 0.dp),
+            masking = section == Section.Masks,
+        )
+        AnimatedVisibility(shown, Modifier.align(Alignment.CenterEnd), enter = slideInHorizontally(slide) { it }, exit = slideOutHorizontally(slide) { it }) {
+            kept.SaveableStateProvider("panel") {
+                SidePanel(
+                    all, section,
+                    Modifier.padding(top = gap, end = gap).windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets(bottom = gap)))
+                        .width(panel).fillMaxHeight(),
+                )
             }
         }
     }
@@ -226,10 +269,10 @@ private fun SectionBar(section: Section, insets: WindowInsets) {
     }
 }
 
-/** The photo's name, back to the photos, undo and redo, the before (held), the export, and the rest in a menu. */
+/** The photo's name, back to the photos, undo and redo, the before (held), the export, the panel's switch and a menu. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun EditorBar(openSettings: () -> Unit, showTitle: Boolean) {
+private fun EditorBar(openSettings: () -> Unit, showTitle: Boolean, panelShown: Boolean?, showPanel: (Boolean) -> Unit) {
     val haptics = LocalHapticFeedback.current
     var menu by remember { mutableStateOf(false) }
     val hasPhoto = Engine.s("hasPhoto").bool
@@ -268,6 +311,9 @@ private fun EditorBar(openSettings: () -> Unit, showTitle: Boolean) {
                 Icon(Icons.Outlined.Compare, null, Modifier.alpha(if (hasPhoto) 1f else 0.38f))
             }
             FilledTonalButton(felt { Engine.cmd("exportPhoto") }, enabled = hasPhoto) { IconText(Icons.Outlined.IosShare, tr("Export")) }
+            if (panelShown != null) IconToggleButton(panelShown, feltSwitch(showPanel)) {
+                Icon(Icons.AutoMirrored.Outlined.ViewSidebar, if (panelShown) tr("Hide panel") else tr("Show panel"))
+            }
             IconButton({ menu = true }) { Icon(Icons.Outlined.MoreVert, tr("More")) }
             DropdownMenu(menu, { menu = false }) {
                 val close = { menu = false }
@@ -294,6 +340,18 @@ private fun EditorBar(openSettings: () -> Unit, showTitle: Boolean) {
 /** Behind the photo: near black, or grey in the light theme, where white would make every photo look dark. */
 @Composable
 private fun surround() = MaterialTheme.colorScheme.run { if (darkTheme()) surfaceContainerLowest else surfaceDim }
+
+/** The plain colour chosen for behind the photo (the desktop's "Preview background"), or null for the theme's own. */
+@Composable
+fun backdrop(): Color? = when (part("prefs", "background").string) {
+    "black" -> Color.Black
+    "white" -> Color.White
+    else -> null
+}
+
+/** Whether the system's navigation icons lie on something light, where that may not go with the theme: the activity sets them. */
+var navigationOnLight by mutableStateOf<Boolean?>(null)
+    private set
 
 /** Back to the photos. */
 private fun leave() = Engine.cmd("libraryShow")
@@ -430,19 +488,19 @@ private fun ToolPanel(t: Tool, index: Int, most: Dp, select: (Int) -> Unit, done
     }
 }
 
-/** The tablet's panel: the tabs, and the open one's tools, each a card with all its sliders. */
+/** The tablet's floating panel: the tabs, and the open one's tools, each a card with all its sliders. */
 @Composable
 private fun SidePanel(all: List<Tool>, section: Section, modifier: Modifier) {
-    Surface(modifier, color = MaterialTheme.colorScheme.surfaceContainer, shape = RoundedCornerShape(topStart = 28.dp)) {
+    Surface(modifier, color = MaterialTheme.colorScheme.surfaceContainer, shape = RoundedCornerShape(28.dp), shadowElevation = 6.dp) {
         Column(Modifier.imePadding()) {
-            SectionBar(section, WindowInsets(0))
+            // Over the list: what has scrolled up behind the tabs would hide them from a screen reader.
+            Box(Modifier.zIndex(1f).padding(top = 4.dp)) { SectionBar(section, WindowInsets(0)) }
             val adjusts = section != Section.Masks || !Engine.s("masks")["selected"].isNull
             val shown = if (adjusts) all.filter { it.on(section) } else emptyList()
             key(section) {
                 LazyColumn(
-                    contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 24.dp),
+                    contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.navigationBarsPadding(),
                 ) {
                     item {
                         when (section) {

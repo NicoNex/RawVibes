@@ -83,8 +83,10 @@ class MainActivity : ComponentActivity() {
             // activity puts back the first style it was given: read here, so that this runs again after it.
             LocalConfiguration.current
             val clear = android.graphics.Color.TRANSPARENT
-            val bars = if (darkTheme()) SystemBarStyle.dark(clear) else SystemBarStyle.light(clear, clear)
-            SideEffect { enableEdgeToEdge(bars, bars) }
+            fun style(light: Boolean) = if (light) SystemBarStyle.light(clear, clear) else SystemBarStyle.dark(clear)
+            val light = !darkTheme()
+            val under = navigationOnLight ?: light
+            SideEffect { enableEdgeToEdge(style(light), style(under)) }
             Theme {
                 when {
                     // First: before the editor starts there are no translations.

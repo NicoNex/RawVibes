@@ -82,6 +82,9 @@ fun LibraryScreen(openSettings: () -> Unit) {
 
     if (lib["dir"].isNull) return Welcome()
 
+    // The photo just edited is still the editor's selection, which the count would name: here nothing is ever selected.
+    LaunchedEffect(lib["dir"].string) { act("Clear") }
+
     Scaffold(
         modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
         topBar = {

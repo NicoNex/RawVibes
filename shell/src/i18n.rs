@@ -71,9 +71,14 @@ fn system_languages() -> String {
     String::new()
 }
 
+/// Those of `languages` preferred to English, which has no catalogue: it is the source strings, not a language to skip.
+fn before_english(languages: Vec<String>) -> impl Iterator<Item = String> {
+    languages.into_iter().take_while(|l| l != "en" && !l.starts_with("en_"))
+}
+
 /// Loads the first catalogue in `dir` for the environment's languages; none leaves the English source strings.
 pub fn bind(dir: &Path) {
-    let found = languages().into_iter().find_map(|l| std::fs::read(dir.join(l).join("LC_MESSAGES/rawvibes.mo")).ok());
+    let found = before_english(languages()).find_map(|l| std::fs::read(dir.join(l).join("LC_MESSAGES/rawvibes.mo")).ok());
     if let Some(map) = found.as_deref().and_then(parse_mo) {
         let _ = CATALOGUE.set(map);
     }
@@ -149,6 +154,13 @@ mod tests {
         assert!(!m.contains_key(""), "header");
         assert!(!m.contains_key("Skip"), "untranslated");
         assert!(parse_mo(b"not a catalogue").is_none());
+    }
+
+    #[test]
+    fn english_first_is_english() {
+        let kept = |l: &[&str]| before_english(l.iter().map(|s| s.to_string()).collect()).collect::<Vec<_>>();
+        assert!(kept(&["en_US", "en", "it_IT", "it"]).is_empty());
+        assert_eq!(kept(&["de_DE", "de", "it_IT", "it", "en"]), ["de_DE", "de", "it_IT", "it"]);
     }
 
     #[test]

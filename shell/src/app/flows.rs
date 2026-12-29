@@ -394,7 +394,7 @@ impl App {
         let cancel = Arc::new(AtomicBool::new(false));
         self.exporting = Some(cancel.clone());
         if self.batch.is_none() {
-            self.ui.export.busy = true;
+            (self.ui.export.busy, self.ui.export.progress) = (true, 0.0);
         }
         let format = self.ui.export.format.unwrap_or(PhotoFormat::Jpeg);
         let (quality, headroom) = (self.ui.export.quality, self.headroom);
@@ -1377,6 +1377,26 @@ impl App {
         Stack { input: Profile::Standard, layers, blend: self.look_blend }
     }
 
+    /// Opens the export sheet on the photo open now; closes it, and says false, if there is none.
+    pub(super) fn export_sheet(&mut self) -> bool {
+        let crop = self.crop_region().filter(|_| !self.show_chart && self.path.is_some());
+        self.ui.export.open = crop.is_some();
+        let Some(crop) = crop else { return false };
+        self.ui.export.roll = self.roll.iter().filter(|it| self.shows(it.rating, it.label)).count();
+        self.ui.export.size = Decoded::fit_size(&crop, u32::MAX);
+        self.export_frame_request();
+        true
+    }
+
+    /// The open photo's export is over. A sheet still open may be another photo's, or crop's, by now.
+    fn export_ended(&mut self) {
+        self.exporting = None;
+        self.ui.export.busy = false;
+        if self.ui.export.open {
+            self.export_sheet();
+        }
+    }
+
     /// Renders the frame the size estimate encodes (`Done::ExportFrame`).
     pub(super) fn export_frame_request(&mut self) {
         self.export_frame = None;
@@ -1594,8 +1614,8 @@ impl App {
         match done {
             Done::Failed(e) => {
                 // The job died with its worker state: an export in progress never reports back.
-                if self.exporting.take().is_some() {
-                    self.ui.export.busy = false;
+                if self.exporting.is_some() {
+                    self.export_ended();
                 }
                 // Nor does a develop: every photo opened next would wait for it.
                 self.encode_ended();
@@ -1662,11 +1682,12 @@ impl App {
                 self.batch_next();
             }
             Done::PhotoExported(r) => {
-                self.exporting = None;
-                self.ui.export.busy = false;
+                if matches!(r, Ok(Some(_))) {
+                    self.ui.export.open = false;
+                }
+                self.export_ended();
                 match r {
                     Ok(Some(p)) => {
-                        self.ui.export.open = false;
                         self.toast(&gettext!("Photo saved: {}", file_label(&p)));
                         self.written = Some(p);
                     }

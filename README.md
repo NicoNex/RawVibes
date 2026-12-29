@@ -123,7 +123,7 @@ RAW development, curves, colour wheels and masks under your thumb.
 
 ### Browse a folder of RAW photos
 
-<img src="docs/screenshots/qt-library.jpg" alt="RawVibes browsing a folder of RW2 files: RAW thumbnails with star ratings, a subfolder, the RAW and JPEG filter, and six photos selected for editing" width="100%">
+<img src="docs/screenshots/qt-library.jpg" alt="RawVibes browsing a folder of RAW photos from Iceland: RW2 thumbnails with star ratings, the RAW filter, and six photos selected for editing" width="100%">
 
 RawVibes starts by asking for a folder and shows its photos, RAWs included, as
 thumbnails you can read. Show only the RAWs, or only the JPEGs and other formats; sort by name, date,
@@ -198,7 +198,7 @@ geometry.
 
 ### Grade: build the look
 
-<img src="docs/screenshots/wheels.jpg" alt="Grade tab of RawVibes: primary colour wheels for lift, gamma, gain and offset on a Salento coast photo" width="100%">
+<img src="docs/screenshots/wheels.jpg" alt="Grade tab of RawVibes: primary colour wheels for shadows, midtones, highlights and the whole photo on an Icelandic sunset" width="100%">
 
 - **Warmth and tone:** temperature and tint with CAT16 adaptation; exposure,
   contrast, highlights, shadows, whites and blacks in log space.
@@ -262,7 +262,7 @@ a LUT.
 Press `B` and every LUT in your folder is rendered on the photo you are editing, with search (`Ctrl+F`) and a folder filter. Click a LUT to add it after the grade;
 stack as many as you want, each with its own intensity.
 
-<img src="docs/screenshots/grade.jpg" alt="RawVibes editing a Lumix S9 RAW of the Salento coast: before/after split with a warm LUT, histogram, and the LUT browser rendering every LUT on the photo" width="100%">
+<img src="docs/screenshots/grade.jpg" alt="RawVibes editing a Lumix S9 RAW of the Salento coast: before/after split with a film LUT, histogram, and the LUT browser rendering every LUT on the photo" width="100%">
 
 <img src="docs/screenshots/qt-grade.jpg" alt="The Qt interface of RawVibes rendering every LUT of the library on an Icelandic sunset, with the before/after split on the photo" width="100%">
 
@@ -276,7 +276,7 @@ stack as many as you want, each with its own intensity.
 - **Test chart** (`T`): grey ramps, a full hue sweep and the 24 ColorChecker
   patches, so a LUT that tints neutrals or bends skin tones shows at once.
 
-<img src="docs/screenshots/chart.jpg" alt="RawVibes test chart with grey ramps, hue sweep and ColorChecker patches, a warm LUT applied on one half of a before/after split" width="100%">
+<img src="docs/screenshots/chart.jpg" alt="RawVibes test chart with grey ramps, hue sweep and ColorChecker patches, a film LUT applied on one half of a before/after split" width="100%">
 
 ### Sort and sync a shoot
 
@@ -313,7 +313,7 @@ much metadata an export carries:
 
 ### Export the photo
 
-<img src="docs/screenshots/export.jpg" alt="Export Photo dialog of RawVibes: JPEG at quality 90, 6000 × 4000 px, about 5.8 MB, with batch export of every photo in the filmstrip" width="100%">
+<img src="docs/screenshots/export.jpg" alt="Export Photo dialog of RawVibes: JPEG at quality 90, 6000 × 3375 px, about 2.1 MB, with batch export of every photo in the filmstrip" width="100%">
 
 `Ctrl+E` exports the full resolution of the crop with every edit. The SDR formats are
 sRGB with an embedded ICC profile. The HDR formats carry an HDR rendition of the same

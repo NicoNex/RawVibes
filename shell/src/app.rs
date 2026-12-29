@@ -1647,7 +1647,7 @@ impl App {
                 let total = left.len();
                 let back = self.path.clone();
                 self.batch = Some(Batch { left, dir, total, failed: Vec::new(), back, waiting: None, stop: false });
-                self.ui.export.busy = true;
+                (self.ui.export.busy, self.ui.export.progress) = (true, 0.0);
                 self.batch_next();
             }
             Msg::RestoreGrade(_, grade) => self.apply_grade(*grade),
@@ -1894,21 +1894,10 @@ impl App {
             }
             Msg::ExportPhoto(_) if self.exporting.is_some() => self.ui.export.open = true,
             Msg::ExportPhoto(format) => {
-                let Some(crop) = self.crop_region().filter(|_| !self.show_chart && self.path.is_some()) else {
-                    return self.toast(&gettext("Open a photo to export it"));
-                };
-                let e = &mut self.ui.export;
-                if let Some(f) = format {
-                    e.format = Some(f);
+                self.ui.export.format = format.or(self.ui.export.format);
+                if !self.export_sheet() {
+                    self.toast(&gettext("Open a photo to export it"));
                 }
-                e.roll = self
-                    .roll
-                    .iter()
-                    .filter(|it| self.ui.roll_filter == 0 || shown(self.ui.roll_filter, it.rating, it.label))
-                    .count();
-                e.size = Decoded::fit_size(&crop, u32::MAX);
-                e.open = true;
-                self.export_frame_request();
             }
             Msg::ExportSettings(format, quality, all) => {
                 let hdr_changed = self.ui.export.format.is_none_or(|f| f.hdr() != format.hdr());

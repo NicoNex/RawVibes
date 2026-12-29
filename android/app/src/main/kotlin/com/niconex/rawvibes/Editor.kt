@@ -313,22 +313,21 @@ private fun EditorBar(openSettings: () -> Unit, showTitle: Boolean, panelShown: 
             ) {
                 Icon(Icons.Outlined.Compare, null, Modifier.alpha(if (hasPhoto) 1f else 0.38f))
             }
-            val export = Engine.s("export")
-            val exporting = export["busy"].bool
+            val exporting = part("export", "busy").bool
             // While one runs, how far it is; a tap shows its sheet again.
             FilledTonalButton(felt { Engine.cmd("exportPhoto") }, enabled = hasPhoto || exporting) {
                 if (exporting) {
                     val ink = LocalContentColor.current
                     CircularProgressIndicator(
-                        { (export["progress"].double ?: 0.0).toFloat() },
+                        { (Engine.s("export")["progress"].double ?: 0.0).toFloat() },
                         Modifier.size(ButtonDefaults.IconSize),
                         color = ink, strokeWidth = 2.dp, trackColor = ink.copy(alpha = 0.3f),
                     )
-                    Spacer(Modifier.width(ButtonDefaults.IconSpacing))
-                    Text(tr("Export"))
                 } else {
-                    IconText(Icons.Outlined.IosShare, tr("Export"))
+                    Icon(Icons.Outlined.IosShare, null, Modifier.size(ButtonDefaults.IconSize))
                 }
+                Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+                Text(tr("Export"))
             }
             if (panelShown != null) IconToggleButton(panelShown, feltSwitch(showPanel)) {
                 Icon(Icons.AutoMirrored.Outlined.ViewSidebar, if (panelShown) tr("Hide panel") else tr("Show panel"))

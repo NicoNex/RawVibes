@@ -214,6 +214,7 @@ fun ToolExtras(tool: Tool, index: Int? = null) {
         "match" -> MatchPanel()
         "skin" -> {
             SwitchRow(tr("Show the skin found"), Engine.s("skinShow").bool) { Engine.cmd("skinShow", "on" to it) }
+            Hint(tr("Wood and sand can share skin's hues: to leave them out, protect an AI mask of the skin instead. All it finds counts as skin, even under coloured light."))
             // On a phone it goes with its switch; the tablet's card is only scrolled past.
             if (index != null) DisposableEffect(Unit) { onDispose { if (Engine.s("skinShow").bool) Engine.cmd("skinShow", "on" to false) } }
         }

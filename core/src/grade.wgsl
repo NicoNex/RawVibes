@@ -474,8 +474,10 @@ fn grade_unclamped(input: vec3<f32>) -> vec3<f32> {
 }
 
 // -------------------------------------------------------- skin protection
-// Skin of any ethnicity lies on one narrow wedge of hues, its saturation set by melanin and blood: a soft
-// qualifier in OKLCh finds it by hue and by chroma over lightness, which exposure and tone do not move. There
+// Skin of any ethnicity lies on one wedge of hues, its saturation set by melanin and blood: a soft qualifier in
+// OKLCh finds it by hue and by chroma over lightness, which exposure and tone do not move. Measured on people
+// (Van Song et al. 2025: CIELAB hue 25–80°, chroma 9–30) that is 22–79° and 0.031–0.164 here. Where a mask
+// protects the skin AI found, that is skin, whatever its colour: porcelain, flushed or under stage lights. There
 // the result takes back the hue and saturation the photo had with only its corrections (warmth, exposure,
 // tone), at the lightness the grade gave it. Per pixel, and after the look LUT: so in the exported LUTs too.
 
@@ -483,6 +485,8 @@ fn grade_unclamped(input: vec3<f32>) -> vec3<f32> {
 const SKIN_HUE: f32 = 0.995;  // 57°
 // How much of skin the pixel is, by `protect_skin`.
 var<private> skin_found: f32;
+// How much of it AI found, in the masks that protect it (`local_controls`).
+var<private> skin_known: f32;
 
 fn rotate(v: vec2<f32>, a: f32) -> vec2<f32> {
     return vec2(v.x * cos(a) - v.y * sin(a), v.x * sin(a) + v.y * cos(a));
@@ -494,13 +498,22 @@ fn skin_offset(ab: vec2<f32>) -> f32 {
     return select(atan2(v.y, v.x), 0.0, dot(v, v) < 1e-12);
 }
 
-fn skin_weight(lab: vec3<f32>) -> f32 {
+// How much `lab`, `off` from the skin's hue, looks like skin.
+fn skin_weight(lab: vec3<f32>, off: f32) -> f32 {
     let s = length(lab.yz) / max(lab.x, 1e-3);
-    let reach = 0.7 * exp2(p.skin_range * 0.01);  // 40°, half of it in full
-    return (1.0 - smoothstep(0.5 * reach, reach, abs(skin_offset(lab.yz))))
-        * smoothstep(0.015, 0.045, s) * (1.0 - smoothstep(0.2, 0.32, s))
-        * smoothstep(0.1, 0.22, lab.x);  // the noise of deep shadows has any hue
+    // In full to 35° towards red (flushed cheeks), 22° towards yellow; none from 50° and 40°.
+    let reach = select(vec2(0.385, 0.7), vec2(0.61, 0.87), off < 0.0) * exp2(p.skin_range * 0.01);
+    // The lighter the skin, the paler; as pale but darker is mostly a warm grey.
+    let pale = mix(vec2(0.015, 0.045), vec2(0.01, 0.03), smoothstep(0.7, 0.9, lab.x));
+    // Red things are more saturated than flushed skin.
+    let vivid = mix(vec2(0.2, 0.32), vec2(0.15, 0.24), smoothstep(0.35, 0.61, -off));
+    return (1.0 - smoothstep(reach.x, reach.y, abs(off)))
+        * smoothstep(pale.x, pale.y, s) * (1.0 - smoothstep(vivid.x, vivid.y, s))
+        * lit(lab.x);
 }
+
+// The noise of deep shadows has any hue.
+fn lit(l: f32) -> f32 { return smoothstep(0.1, 0.22, l); }
 
 // The graded `g` of input `c`, its skin protected.
 fn protect_skin(c: vec3<f32>, g: vec3<f32>) -> vec3<f32> {
@@ -509,13 +522,16 @@ fn protect_skin(c: vec3<f32>, g: vec3<f32>) -> vec3<f32> {
     let even = clamp(q.skin_even * 0.01, 0.0, 1.0);
     if keep == 0.0 && even == 0.0 && p.overlay != 2u { return g; }
     let photo = lin_to_oklab(fit_gamut(tone(white_balance(srgb_to_lin(to_display(c))) * exp2(q.exposure))));
-    skin_found = skin_weight(photo);
+    let off = skin_offset(photo.yz);
+    let like = skin_weight(photo, off);
+    skin_found = max(like, skin_known * lit(photo.x));
     // Black & white has no colour to give back.
     if skin_found * (keep + even) == 0.0 || p.mixer_mono > 0.5 { return g; }
     let lab = lin_to_oklab(srgb_to_lin(clamp(g, vec3(0.0), vec3(1.0))));
     let ab = mix(lab.yz, photo.yz * (lab.x / max(photo.x, 1e-3)), skin_found * keep);
     // All turned by what brings the photo's own hue to the skin's centre: blotches of red and yellow meet there.
-    let turned = rotate(ab, -skin_offset(photo.yz) * skin_found * even);
+    // Only what looks like skin: light of another colour is no blotch, and a grey's hue is noise.
+    let turned = rotate(ab, -off * like * even);
     // Into the gamut at the same lightness and hue.
     let grey = vec3(lab.x * lab.x * lab.x);
     let away = oklab_to_lin(vec3(lab.x, turned)) - grey;
@@ -829,6 +845,7 @@ fn part_mask(k: u32, at: vec2<f32>, lab: vec3<f32>, idx: u32) -> f32 {
 fn local_controls(idx: u32, c: vec3<f32>) -> vec3<f32> {
     q = p;
     shown_mask = 0.0;
+    skin_known = 0.0;
     detailed = src[idx];
     let at = image_at(idx);
     let lab = lin_to_oklab(srgb_to_lin(to_display(c)));
@@ -838,16 +855,21 @@ fn local_controls(idx: u32, c: vec3<f32>) -> vec3<f32> {
         weight[i] = 0.0;
         if f.z == 0.0 && !show { continue; }
         var mask = 0.0;
+        var skin = 0.0;  // how much of the mask is skin AI found
         for (var j = 0u; j < u32(f.y); j++) {
             let part = u32(f.x) + 3u * j;
             let head = masks[part];
             var v = part_mask(part, at, lab, idx);
             if head.z > 0.5 { v = 1.0 - v; }
             v *= head.w;
+            let is_skin = masks[part + 2u].w > 0.5;
             switch u32(head.y) {
-                case 0u: { mask = 1.0 - (1.0 - mask) * (1.0 - v); }
-                case 1u: { mask *= 1.0 - v; }
-                default: { mask *= v; }
+                case 0u: {
+                    mask = 1.0 - (1.0 - mask) * (1.0 - v);
+                    if is_skin { skin = 1.0 - (1.0 - skin) * (1.0 - v); }
+                }
+                case 1u: { mask *= 1.0 - v; skin *= 1.0 - v; }
+                default: { skin = select(skin, mask, is_skin) * v; mask *= v; }
             }
         }
         if show { shown_mask = mask; }
@@ -868,6 +890,7 @@ fn local_controls(idx: u32, c: vec3<f32>) -> vec3<f32> {
             q.film_sat += w * control(i, 66u); q.film_density += w * control(i, 67u);
             q.soft_light += w * control(i, 75u); q.hue += w * control(i, 76u);
             q.grain += w * control(i, 81u);
+            if control(i, 87u) > 0.0 { skin_known = max(skin_known, skin); }
             q.skin += w * control(i, 87u); q.skin_even += w * control(i, 88u);
         }
         if (groups & 2u) != 0u {

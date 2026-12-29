@@ -51,8 +51,8 @@ pub struct Segment {
 impl Segment {
     /// Of nothing in a photo of `size`.
     #[cfg(test)]
-    pub(crate) fn empty(size: (u32, u32)) -> Self {
-        Self::new(vec![0; BRUSH_RES * BRUSH_RES], size)
+    pub(crate) fn filled(value: u8, size: (u32, u32)) -> Self {
+        Self::new(vec![value; BRUSH_RES * BRUSH_RES], size)
     }
 
     fn new(px: Vec<u8>, photo: (u32, u32)) -> Self {

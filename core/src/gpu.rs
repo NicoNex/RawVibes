@@ -3095,7 +3095,7 @@ mod tests {
         assert_eq!(at(16), 128);
         assert!(at(48) > 160);
         // Found nowhere: all of the photo is not it.
-        photo.seen.borrow_mut().segments = vec![(Concept::Sky, Arc::new(Segment::empty((64, 32))))];
+        photo.seen.borrow_mut().segments = vec![(Concept::Sky, Arc::new(Segment::filled(0, (64, 32))))];
         assert!(at(16) > 160);
     }
 
@@ -3371,10 +3371,11 @@ mod tests {
     fn skin_is_protected() {
         use crate::masks::{Mask, Shape};
         let Ok(gpu) = Gpu::new() else { return eprintln!("no GPU, skipped") };
-        // Tones of the Monk and Fitzpatrick scales and the ColorChecker, then what is not skin.
+        // Tones of the Monk and Fitzpatrick scales and the ColorChecker, very fair and flushed ones, then what is
+        // not skin.
         let skin = [
             0xeadaba, 0xd7bd96, 0xa07e56, 0x825c43, 0x604134, 0xf4d0b1, 0xe7b48f, 0xd29f7c, 0xba7750, 0x735244,
-            0xc29682,
+            0xc29682, 0xf5e1d7, 0xf5d7d2, 0xf0beb9, 0xc98a80,
         ];
         let other = [0x627a9d, 0x576c43, 0x808080, 0xf5f5f5, 0xaf363c, 0xe7c71f, 0xbb5695, 0x0885a1, 0x101010];
         let colour = |c: u32| [16, 8, 0].map(|s| (c >> s & 255) as f32 / 255.0);
@@ -3416,10 +3417,12 @@ mod tests {
         }
 
         // A mask adds to it, or takes it away.
-        let mask = |skin, even| {
-            let all = Shape::Luminance { low: 0.0, high: 100.0, feather: 100.0 };
-            Mask { adjust: Params { skin, skin_even: even, ..Default::default() }, ..Mask::new(all) }
+        let all = Shape::Luminance { low: 0.0, high: 100.0, feather: 100.0 };
+        let of = |shape: &Shape, skin, skin_even| Mask {
+            adjust: Params { skin, skin_even, ..Default::default() },
+            ..Mask::new(shape.clone())
         };
+        let mask = |skin, even| of(&all, skin, even);
         assert_eq!(render(&Grade { masks: vec![mask(-100.0, 0.0)], ..grade.clone() }), plain);
         grade.params.skin = 0.0;
         assert_eq!(render(&Grade { masks: vec![mask(100.0, 0.0)], ..grade.clone() }), kept);
@@ -3435,6 +3438,31 @@ mod tests {
         let light = skin.iter().position(|c| *c == 0xc29682).expect("listed");
         let got = polar([0, 1, 2].map(|k| shown[4 * light + k] as f32 / 255.0));
         assert!((got.0 - polar(source[light]).0).abs() < 4.0, "hue {} → {}", polar(source[light]).0, got.0);
+
+        // What a network found to be skin is, whatever its colour, in the masks that protect it.
+        let ai = Shape::Ai { what: Concept::Skin, grow: 0.0, feather: 0.0 };
+        photo.seen.borrow_mut().segments =
+            vec![(Concept::Skin, Arc::new(Segment::filled(255, (source.len() as u32, 1))))];
+        let mut shifted = Grade::default();
+        (shifted.params.saturation, shifted.params.hue, shifted.params.skin) = (30.0, 60.0, 100.0);
+        let blue = skin.len();
+        let turned = |mask: Mask| {
+            let shown = render(&Grade { masks: vec![mask], ..shifted.clone() })[blue];
+            (polar(shown).0 - polar(source[blue]).0).abs()
+        };
+        assert!(turned(of(&ai, 100.0, 0.0)) < 2.0);
+        assert!(turned(of(&ai, 100.0, 100.0)) < 2.0, "light of another colour is no blotch");
+        let mut parts = of(&ai, 100.0, 0.0);
+        parts.parts.push(all.clone().part(crate::masks::Mode::Add));
+        assert!(turned(parts.clone()) < 2.0, "still skin with more added");
+        parts.parts.swap(0, 1);
+        (parts.parts[0].mode, parts.parts[1].mode) = (crate::masks::Mode::Add, crate::masks::Mode::Intersect);
+        assert!(turned(parts.clone()) < 2.0, "skin of what was there");
+        parts.parts[1].invert = true;
+        assert!(turned(parts) > 10.0, "all but skin");
+        assert!(turned(of(&all, 100.0, 0.0)) > 10.0, "no network says so");
+        assert!(turned(of(&ai, 0.0, 0.0)) > 10.0, "a mask that corrects the skin's colour");
+        photo.seen.borrow_mut().segments.clear();
 
         // Black & white stays so.
         (grade.params.skin, grade.params.mixer_mono) = (100.0, 1.0);

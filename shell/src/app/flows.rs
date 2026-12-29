@@ -1614,8 +1614,9 @@ impl App {
         match done {
             Done::Failed(e) => {
                 // The job died with its worker state: an export in progress never reports back.
-                if self.exporting.is_some() {
-                    self.export_ended();
+                // Nor is there a photo to ask an open sheet's figures of.
+                if self.exporting.take().is_some() {
+                    self.ui.export.busy = false;
                 }
                 // Nor does a develop: every photo opened next would wait for it.
                 self.encode_ended();

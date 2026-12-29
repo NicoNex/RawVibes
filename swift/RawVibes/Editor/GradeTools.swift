@@ -94,7 +94,7 @@ struct GradeTools: View {
                 Caption(tr("Added to the photo's own: below zero, the colour changes reach the skin here."))
             } else {
                 Caption(tr("Skin keeps the colour that warmth and tone give it, while the rest of the grade, the reference match and the LUTs change all around it. Evenness brings its reds and yellows together."))
-                Caption(tr("Wood and sand can share skin's hues: to leave them out, protect a mask of the skin instead."))
+                Caption(tr("Wood and sand can share skin's hues: to leave them out, protect an AI mask of the skin instead. All it finds counts as skin, even under coloured light."))
             }
         }
         PhaseLabel(text: tr("Finishing"))

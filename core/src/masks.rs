@@ -515,9 +515,9 @@ pub fn source_lab(rgb: [f32; 3], profile: Profile) -> [f32; 3] {
 
 /// `masks` as `grade.wgsl` reads them: a header (count, 0…), `HEAD` vectors a mask (first part, parts,
 /// strength, which groups of controls it changes; where its curves are, which detailed copy of the photo is
-/// its own, or −1; the grade's controls), three a part (kind, mode, invert, opacity; its shape), then curves.
-/// `developed` are the detailed copies there are; `layers`, for each brush and concept, the raster it is in: a
-/// mask with one still to come does nothing.
+/// its own, or −1; the grade's controls), three a part (kind, mode, invert, opacity; its shape, the last number
+/// whether it is skin AI found), then curves. `developed` are the detailed copies there are; `layers`, for each
+/// brush and concept, the raster it is in: a mask with one still to come does nothing.
 pub(crate) fn pack(masks: &[Mask], developed: &[LocalDetail], layers: &[Option<usize>]) -> Vec<[f32; 4]> {
     const HEAD: usize = 25;
     let masks = &masks[..masks.len().min(MAX)];
@@ -561,7 +561,10 @@ pub(crate) fn pack(masks: &[Mask], developed: &[LocalDetail], layers: &[Option<u
             Shape::Brush { strokes } => {
                 [[rasters.next().unwrap_or(0.0), follows_edges(strokes) as u32 as f32, 0.0, 0.0], [0.0; 4]]
             }
-            Shape::Ai { .. } => [[rasters.next().unwrap_or(0.0), 1.0, 0.0, 0.0], [0.0; 4]],
+            Shape::Ai { what, .. } => {
+                let is_skin = *what == Concept::Skin && !p.invert;
+                [[rasters.next().unwrap_or(0.0), 1.0, 0.0, 0.0], [0.0, 0.0, 0.0, is_skin as u32 as f32]]
+            }
             Shape::Luminance { low, high, feather } => [[low / 100.0, high / 100.0, feather / 100.0, 0.0], [0.0; 4]],
             Shape::Color { lab, range, feather } => {
                 [[lab[0], lab[1], lab[2], range / 100.0], [feather / 100.0, 0.0, 0.0, 0.0]]

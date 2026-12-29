@@ -1,9 +1,11 @@
 package com.niconex.rawvibes
 
+import android.app.UiModeManager
 import android.content.ContentUris
 import android.content.Context
 import android.content.SharedPreferences
 import android.net.Uri
+import android.os.Build
 import android.os.Environment
 import android.provider.DocumentsContract
 import android.provider.MediaStore
@@ -49,6 +51,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -60,6 +63,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -67,6 +71,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.WindowCompat
 import java.io.File
 
 /** Android's documents as the paths the editor works with: it reads and writes beside the photos (all-files access). */
@@ -247,8 +253,15 @@ private fun Fact(label: String, value: String) {
     }
 }
 
-/** The phone's own preview choices: how sharp the photo is drawn, and how much it drafts while a slider moves. */
+/** The phone's own choices: the theme, how sharp the photo is drawn, the scope over it. */
 object Prefs {
+    const val SYSTEM = 0
+    const val LIGHT = 1
+    const val DARK = 2
+
+    var theme by mutableIntStateOf(SYSTEM)
+        private set
+
     var full by mutableStateOf(false)
         private set
 
@@ -266,6 +279,7 @@ object Prefs {
 
     fun load(context: Context) {
         val s = store(context)
+        theme = s.getInt("theme", SYSTEM)
         full = s.getBoolean("full", false)
         scopes = s.getBoolean("scopes", false)
         scope = s.getInt("scope", 0)
@@ -273,6 +287,21 @@ object Prefs {
     }
 
     private fun save(context: Context, write: SharedPreferences.Editor.() -> Unit) = store(context).edit().apply(write).apply()
+
+    fun setTheme(context: Context, i: Int) {
+        theme = i
+        save(context) { putInt("theme", i) }
+        // Told to the system too, which remembers it: the splash screen is its own, drawn before the app runs.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            context.getSystemService(UiModeManager::class.java).setApplicationNightMode(
+                when (i) {
+                    LIGHT -> UiModeManager.MODE_NIGHT_NO
+                    DARK -> UiModeManager.MODE_NIGHT_YES
+                    else -> UiModeManager.MODE_NIGHT_AUTO
+                },
+            )
+        }
+    }
 
     fun setFull(context: Context, on: Boolean) {
         full = on
@@ -305,6 +334,15 @@ fun Preferences(snackbar: SnackbarHostState, close: () -> Unit) {
     val context = LocalContext.current
     // A dialog, not a screen: the editor under it stays as it was left.
     Dialog(close, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        // Its own window: the bars' icons for the app's theme here too.
+        val dark = darkTheme()
+        val window = (LocalView.current.parent as? DialogWindowProvider)?.window
+        SideEffect {
+            if (window != null) WindowCompat.getInsetsController(window, window.decorView).run {
+                isAppearanceLightStatusBars = !dark
+                isAppearanceLightNavigationBars = !dark
+            }
+        }
         Scaffold(
             // The editor's messages here too: this covers the ones under it.
             snackbarHost = { SnackbarHost(snackbar, Modifier.imePadding()) },
@@ -317,6 +355,9 @@ fun Preferences(snackbar: SnackbarHostState, close: () -> Unit) {
         ) { pad ->
             Box(Modifier.fillMaxSize().padding(pad).consumeWindowInsets(pad).imePadding().verticalScroll(rememberScrollState()), contentAlignment = Alignment.TopCenter) {
                 Column(Modifier.widthIn(max = 640.dp).padding(horizontal = 24.dp).padding(bottom = 24.dp)) {
+                    Group(tr("Theme"))
+                    ChoiceRow(listOf(tr("System"), tr("Light"), tr("Dark")), Prefs.theme) { Prefs.setTheme(context, it) }
+
                     val prefs = Engine.s("prefs")
                     Group(tr("Export"))
                     SentField(tr("File name suffix"), prefs["suffix"].string ?: "", "_edit", keyboard = plain) { Engine.cmd("exportSuffix", "text" to it) }

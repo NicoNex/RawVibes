@@ -143,7 +143,7 @@ fun EditorScreen(scale: Float, openSettings: () -> Unit) {
         }
     }
 
-    BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainerLowest)) {
+    BoxWithConstraints(Modifier.fillMaxSize().background(surround())) {
         val wide = maxWidth >= 840.dp || (maxWidth > maxHeight && maxWidth >= 600.dp)
         val panel = if (maxWidth >= 1000.dp) 400.dp else 340.dp
         val titled = maxWidth >= 600.dp
@@ -287,9 +287,13 @@ private fun EditorBar(openSettings: () -> Unit, showTitle: Boolean) {
                 MenuItem(tr("Preferences"), Icons.Outlined.Settings, close, run = openSettings)
             }
         },
-        colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
+        colors = TopAppBarDefaults.topAppBarColors(containerColor = surround()),
     )
 }
+
+/** Behind the photo: near black, or grey in the light theme, where white would make every photo look dark. */
+@Composable
+private fun surround() = MaterialTheme.colorScheme.run { if (darkTheme()) surfaceContainerLowest else surfaceDim }
 
 /** Back to the photos. */
 private fun leave() = Engine.cmd("libraryShow")

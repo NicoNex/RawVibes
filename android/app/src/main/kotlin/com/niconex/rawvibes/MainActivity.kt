@@ -16,6 +16,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.Crossfade
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -41,9 +42,12 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,6 +57,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
@@ -71,20 +76,25 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // Light system icons over the always-dark app.
-        enableEdgeToEdge(SystemBarStyle.dark(android.graphics.Color.TRANSPARENT), SystemBarStyle.dark(android.graphics.Color.TRANSPARENT))
         allowed = storageAllowed()
+        Prefs.load(this)
         setContent {
+            // The bars' icons are to be read on the app's theme, not the system's. At every change of the configuration the
+            // activity puts back the first style it was given: read here, so that this runs again after it.
+            LocalConfiguration.current
+            val clear = android.graphics.Color.TRANSPARENT
+            val bars = if (darkTheme()) SystemBarStyle.dark(clear) else SystemBarStyle.light(clear, clear)
+            SideEffect { enableEdgeToEdge(bars, bars) }
             Theme {
                 when {
-                    !allowed -> StorageGate { askStorage() }
+                    // First: before the editor starts there are no translations.
                     !ready -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { LoadingIndicator() }
+                    !allowed -> StorageGate { askStorage() }
                     else -> Root()
                 }
             }
         }
         lifecycleScope.launch {
-            Prefs.load(this@MainActivity)
             start()
             ready = true
             handle(intent)
@@ -234,23 +244,37 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+/** Whether the app is dark: as chosen in the preferences, else as the system. */
+@Composable
+fun darkTheme(): Boolean = when (Prefs.theme) {
+    Prefs.LIGHT -> false
+    Prefs.DARK -> true
+    else -> isSystemInDarkTheme()
+}
+
 /**
- * Dark always: a photo is judged against a dark neutral surround, as in every editor. The wallpaper's colours where
- * Android offers them (12 and later), a warm film-orange otherwise; the expressive motion scheme.
+ * The wallpaper's colours where Android offers them (12 and later), a warm film-orange otherwise; the expressive motion
+ * scheme. On a surface: what is on it takes the theme's text colour.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun Theme(content: @Composable () -> Unit) {
     val context = LocalContext.current
-    val scheme: ColorScheme = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        dynamicDarkColorScheme(context)
-    } else {
-        darkColorScheme(
+    val dark = darkTheme()
+    val scheme: ColorScheme = when {
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+        dark -> darkColorScheme(
             primary = Color(0xFFFFB77C), onPrimary = Color(0xFF4D2600), primaryContainer = Color(0xFF6E3900), onPrimaryContainer = Color(0xFFFFDCC2),
             secondaryContainer = Color(0xFF5A4232), onSecondaryContainer = Color(0xFFFFDCC6),
         )
+        else -> lightColorScheme(
+            primary = Color(0xFF8E4E16), onPrimary = Color.White, primaryContainer = Color(0xFFFFDCC2), onPrimaryContainer = Color(0xFF6E3900),
+            secondaryContainer = Color(0xFFFFDCC6), onSecondaryContainer = Color(0xFF5A4232),
+        )
     }
-    MaterialExpressiveTheme(colorScheme = scheme, motionScheme = MotionScheme.expressive(), content = content)
+    MaterialExpressiveTheme(colorScheme = scheme, motionScheme = MotionScheme.expressive()) {
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surfaceContainerLowest, content = content)
+    }
 }
 
 /** The editor or the photos, the snackbars, and the dialogs the editor asks for. */
@@ -259,13 +283,11 @@ private fun Root() {
     val context = LocalContext.current
     val snackbar = remember { SnackbarHostState() }
     var settings by rememberSaveable { mutableStateOf(false) }
-    Surface(color = MaterialTheme.colorScheme.surfaceContainerLowest) {
-        Box(Modifier.fillMaxSize()) {
-            Crossfade(Engine.s("library").bool, label = "screen") { library ->
-                if (library) LibraryScreen { settings = true } else EditorScreen(Prefs.scale(context)) { settings = true }
-            }
-            if (!settings) SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 120.dp))
+    Box(Modifier.fillMaxSize()) {
+        Crossfade(Engine.s("library").bool, label = "screen") { library ->
+            if (library) LibraryScreen { settings = true } else EditorScreen(Prefs.scale(context)) { settings = true }
         }
+        if (!settings) SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 120.dp))
     }
     Dialogs()
     ExportSheet()

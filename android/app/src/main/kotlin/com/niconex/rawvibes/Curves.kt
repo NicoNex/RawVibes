@@ -67,7 +67,8 @@ fun CurveEditor(ch: Int, others: List<Int>, modifier: Modifier = Modifier) {
             Modifier
                 .fillMaxWidth()
                 .height(220.dp)
-                .background(Color.Black.copy(alpha = 0.3f), RoundedCornerShape(16.dp))
+                // Dark in the light theme too, as the scopes: the channels' colours are made for it.
+                .background(Color(0xFF17171A), RoundedCornerShape(16.dp))
                 .semantics { contentDescription = tr("Curves") }
                 .pointerInput(Unit) {
                     val pad = 12.dp.toPx()

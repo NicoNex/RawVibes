@@ -4,6 +4,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -50,6 +51,7 @@ import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -98,6 +100,8 @@ fun LibraryScreen(openSettings: () -> Unit) {
                     IconButton({ Engine.cmd("libraryChoose") }) { Icon(Icons.Outlined.CreateNewFolder, tr("Open Folder…")) }
                     IconButton(openSettings) { Icon(Icons.Outlined.Settings, tr("Preferences")) }
                 },
+                // The filter under it stays the page's colour: so does this.
+                colors = TopAppBarDefaults.topAppBarColors(scrolledContainerColor = MaterialTheme.colorScheme.surface),
                 scrollBehavior = scroll,
             )
         },
@@ -112,36 +116,45 @@ fun LibraryScreen(openSettings: () -> Unit) {
         // The grid scrolls on under the system's bar: its last row ends above it.
         val dir = LocalLayoutDirection.current
         val bar = pad.calculateBottomPadding()
-        Box(Modifier.fillMaxSize().padding(pad.calculateStartPadding(dir), pad.calculateTopPadding(), pad.calculateEndPadding(dir))) {
-            LazyVerticalGrid(
-                // Larger on a tablet: a photo is judged by its thumbnail.
-                GridCells.Adaptive(if (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 600) 200.dp else 112.dp),
-                state = grid,
-                contentPadding = PaddingValues(12.dp, 12.dp, 12.dp, 12.dp + bar),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                itemsIndexed(folders, key = { _, f -> "f" + f["path"].key }, span = { _, _ -> GridItemSpan(maxLineSpan) }) { _, f ->
-                    FolderRow(f["name"].string ?: "") { act(mapOf("Open" to f["path"].key)) }
-                }
-                itemsIndexed(photos, key = { _, p -> "p" + p["id"].key }) { i, p ->
-                    PhotoTile(p["id"].key, p["name"].string ?: "", p["rating"].int ?: 0) {
-                        haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
-                        act("Clear")
-                        act(mapOf("Preview" to i))
-                        Engine.cmd("libraryEdit")
+        val kinds = Engine.constants["libraryKinds"].array
+        val names = remember(kinds) { kinds.map { it["name"].string ?: "" } }
+        val kind = kinds.indexOfFirst { it["key"].string == lib["order"]["kind"].string }
+        Column(Modifier.fillMaxSize().padding(pad.calculateStartPadding(dir), pad.calculateTopPadding(), pad.calculateEndPadding(dir))) {
+            // Where there is something to filter, or to show again.
+            if (photos.isNotEmpty() || kind > 0) {
+                ChoiceRow(names, kind, Modifier.padding(horizontal = 12.dp)) { act(mapOf("Kind" to kinds[it]["key"].key)) }
+            }
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                LazyVerticalGrid(
+                    // Larger on a tablet: a photo is judged by its thumbnail.
+                    GridCells.Adaptive(if (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 600) 200.dp else 112.dp),
+                    state = grid,
+                    contentPadding = PaddingValues(12.dp, 12.dp, 12.dp, 12.dp + bar),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    itemsIndexed(folders, key = { _, f -> "f" + f["path"].key }, span = { _, _ -> GridItemSpan(maxLineSpan) }) { _, f ->
+                        FolderRow(f["name"].string ?: "") { act(mapOf("Open" to f["path"].key)) }
+                    }
+                    itemsIndexed(photos, key = { _, p -> "p" + p["id"].key }) { i, p ->
+                        PhotoTile(p["id"].key, p["name"].string ?: "", p["rating"].int ?: 0, p["format"].string ?: "") {
+                            haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
+                            act("Clear")
+                            act(mapOf("Preview" to i))
+                            Engine.cmd("libraryEdit")
+                        }
                     }
                 }
-            }
-            when {
-                lib["loading"].bool && photos.isEmpty() -> LoadingIndicator(Modifier.align(Alignment.Center))
-                photos.isEmpty() && folders.isEmpty() -> Text(
-                    lib["error"].string ?: tr("No photos here"),
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.align(Alignment.Center).padding(32.dp),
-                )
+                when {
+                    lib["loading"].bool && photos.isEmpty() -> LoadingIndicator(Modifier.align(Alignment.Center))
+                    photos.isEmpty() && folders.isEmpty() -> Text(
+                        lib["error"].string ?: if (kind > 0) tr("No photos of this kind here") else tr("No photos here"),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.align(Alignment.Center).padding(32.dp),
+                    )
+                }
             }
         }
     }
@@ -160,7 +173,7 @@ private fun FolderRow(name: String, open: () -> Unit) {
 }
 
 @Composable
-private fun PhotoTile(id: String, name: String, rating: Int, open: () -> Unit) {
+private fun PhotoTile(id: String, name: String, rating: Int, format: String, open: () -> Unit) {
     val thumb by Engine.frame("small/$id")
     Box(
         Modifier
@@ -171,6 +184,8 @@ private fun PhotoTile(id: String, name: String, rating: Int, open: () -> Unit) {
         Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.fillMaxSize()) {
             thumb?.let { Image(it, name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
         }
+        // RAWs in the accent colour, the others muted: told apart at a glance.
+        ThumbBadge(format, Modifier.align(Alignment.TopEnd).padding(6.dp), accent = format == "RAW")
         if (rating > 0) {
             Row(Modifier.align(Alignment.BottomStart).padding(6.dp)) {
                 repeat(rating) { Icon(Icons.Rounded.Star, null, Modifier.size(12.dp), tint = androidx.compose.ui.graphics.Color.White) }

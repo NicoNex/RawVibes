@@ -24,17 +24,19 @@ pub enum Kind {
     #[default]
     All,
     Raw,
-    Jpeg,
+    /// JPEG and every other format that is not RAW; once JPEG alone, as settings still say.
+    #[serde(alias = "Jpeg")]
+    Other,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 3] = [Kind::All, Kind::Raw, Kind::Jpeg];
+    pub const ALL: [Kind; 3] = [Kind::All, Kind::Raw, Kind::Other];
 
     fn shows(self, e: &Entry) -> bool {
         match self {
             Kind::All => true,
-            Kind::Raw => is_raw(&e.path),
-            Kind::Jpeg => matches!(e.ext().as_str(), "jpg" | "jpeg"),
+            Kind::Raw => e.raw(),
+            Kind::Other => !e.raw(),
         }
     }
 }
@@ -104,6 +106,20 @@ pub struct Entry {
 impl Entry {
     pub fn name(&self) -> String {
         name(&self.path)
+    }
+
+    pub fn raw(&self) -> bool {
+        is_raw(&self.path)
+    }
+
+    /// What its tile says it is: "RAW", or the format.
+    pub fn format(&self) -> String {
+        match self.ext().as_str() {
+            _ if self.raw() => "RAW".into(),
+            "jpg" => "JPEG".into(),
+            "tif" => "TIFF".into(),
+            e => e.to_uppercase(),
+        }
     }
 
     fn sort_name(&self) -> (String, PathBuf) {
@@ -770,7 +786,7 @@ mod tests {
             (Act::Sort(Sort::Modified), "cabD"),
             (Act::Sort(Sort::Size), "Dcab"),
             (Act::Sort(Sort::Type), "caDb"),
-            (Act::Kind(Kind::Jpeg), "ca"),
+            (Act::Kind(Kind::Other), "caD"),
             (Act::Kind(Kind::Raw), "b"),
         ] {
             let _ = l.act(act.clone());
@@ -778,6 +794,9 @@ mod tests {
         }
         assert_eq!(Order::from_json(&l.order.to_json()), l.order);
         assert_eq!(Order::from_json("rubbish"), Order::default());
+        assert_eq!(Order::from_json(r#"{"kind":"Jpeg"}"#).kind, Kind::Other, "settings of before");
+        let formats: Vec<String> = library().photos.iter().map(Entry::format).collect();
+        assert_eq!(formats, ["RAW", "JPEG", "JPEG", "PNG"]);
     }
 
     #[test]

@@ -46,7 +46,7 @@ pub struct Gpu {
     repeating: wgpu::Sampler,
     /// RAW load and develop passes (`raw.wgsl`).
     pub(crate) raw: crate::raw::Pipelines,
-    /// Exports start in small strips, slower: the GPU shares a small RAM, or an export lost the device.
+    /// Exports start in small tiles, slower: the GPU shares a small RAM, or an export lost the device.
     low_memory: std::cell::Cell<bool>,
     /// Larger buffers fail as if out of memory.
     #[cfg(test)]
@@ -558,7 +558,7 @@ impl Gpu {
         into: &mut Vec<u16>,
         gains: &mut Vec<u16>,
     ) {
-        // shortcut: new output buffers per strip; keep them per export if allocation shows in profiles.
+        // shortcut: new output buffers per tile; keep them per export if allocation shows in profiles.
         let (out, staging) = self.output(photo.width as u64 * photo.height as u64 * 8);
         let rgba = self.grade_pass(|r| &r.export16, photo, grade, look, 0.0, &[(&out, &staging)]).swap_remove(0);
         // A Vec<u8> may be unaligned for a u16 cast: read the little-endian pairs.
@@ -806,7 +806,7 @@ pub struct PhotoExport {
     pub format: PhotoFormat,
     pub quality: u8,
     pub path: PathBuf,
-    /// Set by the UI to stop between strips.
+    /// Set by the UI to stop between tiles.
     pub cancel: Arc<AtomicBool>,
     /// The metadata the file embeds.
     pub tags: crate::meta::Tags,
@@ -1181,26 +1181,27 @@ struct Ai {
 /// Longest side of the CPU copy of each developed RAW frame.
 const SMALL_COPY: u32 = 512;
 
-/// Linear working buffer per export strip, margin included: with its two
+/// What an export tile costs besides its pixels (buffers, a submission, a wait), in pixels developed: about.
+const EXPORT_TILE_COST: u64 = 1 << 20;
+/// Linear working buffer per export tile, margin included: with its two
 /// scratch buffers about 600 MB of VRAM.
-const EXPORT_ROWS_BYTES: u64 = 192 << 20;
+const EXPORT_TILE_BYTES: u64 = 192 << 20;
 /// The same when GPU memory is short.
-const EXPORT_ROWS_BYTES_LOW: u64 = 48 << 20;
-/// The fewest rows a strip has of its own.
-const EXPORT_MIN_ROWS: u32 = 16;
+const EXPORT_TILE_BYTES_LOW: u64 = 48 << 20;
+/// Tiles start at multiples of this many pixels, for the detail tools' pyramids (six levels) and reduced
+/// grids to fall where they do in the whole photo: no seams.
+const EXPORT_ALIGN: u32 = 64;
 
-/// The strip budget for `e`: EXPORT_ROWS_BYTES, raised until each strip keeps at least twice the
-/// detail tools' margin as rows of its own. Below that a strip is mostly margin, developed again by
-/// its neighbours: a 6000 px RAW with local contrast (865 px margin) took 10.8 s instead of 0.4 s.
-/// With `low` memory, less and with fewer rows: slower. `export_photo` still caps it at the GPU's
-/// buffer limits.
+/// The tile budget for `e`: EXPORT_TILE_BYTES, raised until a strip as wide as the photo keeps at least
+/// twice the detail tools' margin as rows of its own; with `low` memory, less: slower. `export_photo`
+/// still caps it at the GPU's buffer limits.
 fn export_budget(e: &PhotoExport, low: bool) -> u64 {
     let margin = export_margin(e);
-    let normal = EXPORT_ROWS_BYTES.max(strip_bytes(e, 2 * margin + EXPORT_MIN_ROWS as u64));
-    if low { EXPORT_ROWS_BYTES_LOW.max(strip_bytes(e, (margin / 2).max(256))).min(normal) } else { normal }
+    let normal = EXPORT_TILE_BYTES.max(strip_bytes(e, 2 * margin + EXPORT_ALIGN as u64));
+    if low { EXPORT_TILE_BYTES_LOW.max(strip_bytes(e, (margin / 2).max(256))).min(normal) } else { normal }
 }
 
-/// What each strip of `e` develops all round for the detail tools (at full resolution, 1 px per px).
+/// What each tile of `e` develops all round for the detail tools (at full resolution, 1 px per px).
 fn export_margin(e: &PhotoExport) -> u64 {
     let own = &e.develop.detail;
     let all = details(&e.grade.masks);
@@ -1209,10 +1210,36 @@ fn export_margin(e: &PhotoExport) -> u64 {
 }
 
 /// The linear working buffer of a strip of `rows` rows of `e`, its margin included.
-// shortcut: strips are as wide as the photo; tiles would take less still, if 16 rows ever run out of memory.
 fn strip_bytes(e: &PhotoExport, rows: u64) -> u64 {
     let (w, margin) = (Decoded::fit_size(&e.crop, u32::MAX).0 as u64, export_margin(e));
     (w + 2 * margin) * 16 * (rows + 2 * margin)
+}
+
+/// The size of the tiles a `w` × `h` photo is developed in: of those whose linear buffer, `margin` included
+/// all round, takes at most `bytes`, the ones that develop the fewest pixels in all, as neighbours develop
+/// each other's margins again (strips as wide as the photo would be mostly margin). `shares` developed copies
+/// of a tile, without the margin, share as many bytes; `around` is what masks read past its edges.
+/// `None`: too little memory.
+fn tile_size([w, h]: [u32; 2], margin: u64, around: u64, bytes: u64, shares: u64) -> Option<[u32; 2]> {
+    // Smaller tiles would take minutes for the margins alone.
+    let align = EXPORT_ALIGN as u64;
+    let least = (margin / 4).max(align);
+    let (w, h) = (w as u64, h as u64);
+    let of = |columns: u64| {
+        let tw = if columns > 1 { w.div_ceil(columns).next_multiple_of(align) } else { w };
+        let wide = (tw + 2 * around).min(w);
+        let rows = (bytes / 16 / (wide + 2 * margin)).saturating_sub(2 * margin).min(bytes / shares / 16 / wide);
+        let rows = if rows < h { rows.saturating_sub(2 * around) / align * align } else { h };
+        if rows < least.min(h) || tw < least.min(w) {
+            return None;
+        }
+        let th = h.div_ceil(h.div_ceil(rows)).next_multiple_of(align).min(rows);
+        let (columns, rows) = (w.div_ceil(tw), h.div_ceil(th));
+        let developed = |n: u64, tiles: u64| n + 2 * margin * tiles + 2 * around * (tiles - 1);
+        let work = developed(w, columns) * developed(h, rows) + columns * rows * EXPORT_TILE_COST;
+        Some((work, [tw as u32, th as u32]))
+    };
+    (1..=w.div_ceil(least)).filter_map(of).min_by_key(|t| t.0).map(|t| t.1)
 }
 
 const NO_ROOM: &str = "not enough graphics memory: close other applications and try again";
@@ -1785,7 +1812,7 @@ impl Worker {
         }
     }
 
-    /// `e`'s crop developed and graded at full resolution, in strips of at
+    /// `e`'s crop developed and graded at full resolution, in tiles of at
     /// most `budget` bytes of linear working buffer, smaller ones each time the
     /// GPU runs out of memory; `None` once cancelled.
     fn export_photo(
@@ -1861,56 +1888,64 @@ impl Worker {
         }
         let (w, h) = Decoded::fit_size(&e.crop, u32::MAX);
         let seen = self.with_room(gpu, notify, |w| w.export_seen(gpu, e, notify))??;
-        // Rows developed past a strip's own: rasters refined along the photo's edges read around each pixel.
+        // Developed past a tile's own pixels: rasters refined along the photo's edges read around each pixel.
         let refined = seen.guide.is_some() || !seen.segments.is_empty();
-        let around = if refined { e.decoded.size().0.max(e.decoded.size().1) * 2 / BRUSH_RES as u32 + 2 } else { 0 };
+        let around = if refined {
+            (e.decoded.size().0.max(e.decoded.size().1) * 2 / BRUSH_RES as u32 + 2).next_multiple_of(EXPORT_ALIGN)
+        } else {
+            0
+        };
         let look = (!e.look.layers.is_empty())
             .then(|| gpu.upload_lut(&lab::compose(&e.look, EXPORT_LOOK, &|g| self.bake_cached(gpu, g))));
         let limits = gpu.device.limits();
         let cap = limits.max_storage_buffer_binding_size.min(limits.max_buffer_size);
-        let rows_in = |budget: u64| {
-            let (margin, around) = (export_margin(e), 2 * around as u64);
-            let rows = (budget.min(cap) / ((w as u64 + 2 * margin) * 16)).saturating_sub(2 * margin + around);
-            // The develops its masks' detail takes share one buffer.
-            let shared = budget.min(cap) / (w as u64 * 16 * details(&e.grade.masks).len().max(1) as u64);
-            let rows = rows.min(shared.saturating_sub(around));
-            (rows as u32).clamp(EXPORT_MIN_ROWS, h.max(EXPORT_MIN_ROWS))
+        let size_in = |budget: u64| {
+            tile_size([w, h], export_margin(e), around as u64, budget, details(&e.grade.masks).len().max(1) as u64)
         };
-        let strips = |rows: u32| {
-            let mut out = Vec::with_capacity(w as usize * h as usize * 3);
-            let mut gains = Vec::with_capacity(if e.format.hdr() { w as usize * h as usize } else { 0 });
+        let tiles = |[tw, th]: [u32; 2]| {
+            let px = w as usize * h as usize;
+            let mut out = vec![0; px * 3];
+            let mut gains = vec![0; if e.format.hdr() { px } else { 0 }];
             let (mut slot, mut alts) = (None, Vec::new());
-            for y0 in (0..h).step_by(rows as usize) {
+            let part = |at: u32, side: u32, n: u32| {
+                let to = (at + side).min(n);
+                ([at, to], [at.saturating_sub(around), (to + around).min(n)])
+            };
+            let parts = |side: u32, n: u32| (0..n).step_by(side as usize).map(move |at| part(at, side, n));
+            let mut all: Vec<_> = parts(th, h).flat_map(|y| parts(tw, w).map(move |x| (x, y))).collect();
+            // Those of a size together, for their buffers to be made once; the largest first, which finds out
+            // at once whether there is memory.
+            all.sort_by_key(|((_, x), (_, y))| std::cmp::Reverse((x[1] - x[0], y[1] - y[0])));
+            let count = all.len() as f32;
+            for (i, (([x0, x1], [left, right]), ([y0, y1], [top, bottom]))) in all.into_iter().enumerate() {
                 if cancelled() {
                     return Ok(None);
                 }
-                let y1 = (y0 + rows).min(h);
-                let (top, bottom) = (y0.saturating_sub(around), (y1 + around).min(h));
-                let rows = bottom - top;
-                let strip = export::strip(&e.crop, h, top, bottom);
+                let (cols, rows) = (right - left, bottom - top);
+                let tile = export::tile(&e.crop, [w, h], [left, right], [top, bottom]);
                 if raw {
                     let gpu_raw = self.raw.as_ref().ok_or("the photo is not loaded")?;
-                    gpu.develop_stages(&mut slot, gpu_raw, &strip, w, rows, &e.develop, e.profile, false)?;
+                    gpu.develop_stages(&mut slot, gpu_raw, &tile, cols, rows, &e.develop, e.profile, false)?;
                     let photo = slot.as_ref().expect("developed above");
                     gpu.develop_alts(
                         photo,
                         &mut alts,
                         gpu_raw,
-                        &strip,
+                        &tile,
                         &e.develop,
                         &details(&e.grade.masks),
                         e.profile,
                         false,
                     )?;
                 } else {
-                    gpu.fits(w as u64 * rows as u64 * 16)?;
+                    gpu.fits(cols as u64 * rows as u64 * 16)?;
                     gpu.upload_into(
                         &mut slot,
-                        &e.decoded.encode_region(&strip, w, rows, e.profile, &Develop::default()),
+                        &e.decoded.encode_region(&tile, cols, rows, e.profile, &Develop::default()),
                     );
                 }
                 let mut grade = e.grade.clone();
-                grade.params.frame(&strip, &e.crop, e.decoded.size());
+                grade.params.frame(&tile, &e.crop, e.decoded.size());
                 if !e.format.hdr() {
                     grade.params.hdr_stops = 0.0;
                 }
@@ -1918,20 +1953,30 @@ impl Worker {
                 photo.seen.replace(seen.clone());
                 let (mut rgb, mut gain) = (Vec::new(), Vec::new());
                 gpu.render16(photo, &grade, look.as_ref(), &mut rgb, &mut gain);
-                let own = ((y0 - top) * w) as usize..((y1 - top) * w) as usize;
-                out.extend(&rgb[3 * own.start..3 * own.end]);
-                gains.extend(gain.get(own).unwrap_or_default());
-                notify(Done::ExportProgress(start + (1.0 - start) * y1 as f32 / h as f32));
+                let n = (x1 - x0) as usize;
+                for y in y0..y1 {
+                    let from = ((y - top) * cols + x0 - left) as usize;
+                    let to = y as usize * w as usize + x0 as usize;
+                    out[3 * to..3 * (to + n)].copy_from_slice(&rgb[3 * from..3 * (from + n)]);
+                    if !gain.is_empty() {
+                        gains[to..to + n].copy_from_slice(&gain[from..from + n]);
+                    }
+                }
+                notify(Done::ExportProgress(start + (1.0 - start) * (i + 1) as f32 / count));
             }
             let headroom = if e.format.hdr() { e.grade.params.hdr_stops } else { 0.0 };
             Ok(Some(Exported { w, h, rgb: out, gains, headroom }))
         };
-        let mut rows = rows_in(budget);
+        let mut budget = budget.min(cap);
         // The next export starts as this one did: memory may be free again by then.
         let low = gpu.low_memory.get();
         loop {
+            let Some(size) = size_in(budget) else {
+                gpu.low_memory.set(low);
+                return Err(NO_ROOM.into());
+            };
             // wgpu panics when an allocation fails; the device survives it.
-            match catch_unwind(AssertUnwindSafe(|| strips(rows))) {
+            match catch_unwind(AssertUnwindSafe(|| tiles(size))) {
                 Ok(done) => {
                     gpu.low_memory.set(low);
                     return done;
@@ -1941,12 +1986,11 @@ impl Worker {
             }
             if !gpu.low_memory.replace(true) {
                 self.trim();
-                rows = rows.min(rows_in(export_budget(e, true)));
-            } else if rows > EXPORT_MIN_ROWS {
-                rows = (rows / 2).max(EXPORT_MIN_ROWS);
-            } else {
-                gpu.low_memory.set(low);
-                return Err(NO_ROOM.into());
+                budget = budget.min(export_budget(e, true));
+            }
+            // Smaller tiles, in small steps: half could skip the last size there is room for.
+            while size_in(budget) == Some(size) {
+                budget = budget / 16 * 15;
             }
         }
     }
@@ -2614,12 +2658,40 @@ mod tests {
         assert_eq!(failures(), 2);
     }
 
-    /// Exporting in many strips gives the same pixels as in one: detail
+    #[test]
+    fn tiles_are_the_cheapest_that_fit() {
+        let photo = [6000, 4000];
+        let bytes = |[w, h]: [u32; 2], m: u64| (w as u64 + 2 * m) * (h as u64 + 2 * m) * 16;
+        assert_eq!(tile_size(photo, 0, 0, u64::MAX, 1), Some(photo), "all at once where it fits");
+        for (margin, mb) in [(865, 128), (865, 192), (982, 256), (71, 48)] {
+            let t = tile_size(photo, margin, 0, mb << 20, 1).unwrap();
+            assert!(bytes(t, margin) <= mb << 20, "{t:?}");
+            let work = photo[0].div_ceil(t[0]) as u64 * photo[1].div_ceil(t[1]) as u64 * bytes(t, margin) / 16;
+            assert!(
+                work < 10 * 24_000_000,
+                "margin {margin}, {mb} MB: {t:?} develops {} times the photo",
+                work / 24_000_000
+            );
+        }
+        // With no margin, as few as fit: strips.
+        let count = |[w, h]: [u32; 2], mb: u64| {
+            let t = tile_size([w, h], 0, 0, mb << 20, 1).unwrap();
+            w.div_ceil(t[0]) * h.div_ceil(t[1])
+        };
+        assert_eq!((count([9504, 6336], 192), count(photo, 128), count(photo, 48)), (5, 3, 8));
+        assert_eq!(tile_size(photo, 865, 0, 32 << 20, 1), None, "all margin");
+        assert_eq!(tile_size([5, 3], 865, 0, 128 << 20, 1), Some([5, 3]), "a tiny crop");
+        // What masks read past the edges, and what their develops share.
+        let [w, h] = tile_size(photo, 100, 50, 64 << 20, 4).unwrap();
+        assert!((w as u64 + 100) * (h as u64 + 100) * 16 <= 16 << 20);
+    }
+
+    /// Exporting in many tiles gives the same pixels as in one: detail
     /// tools, rotation and the creative vignette see no seams.
     #[test]
-    fn export_strips_match_one_pass() {
+    fn export_tiles_match_one_pass() {
         let Ok(gpu) = Gpu::new() else { return eprintln!("no GPU, skipped") };
-        let (w, h) = (320, 240);
+        let (w, h) = (640, 480);
         let pixels = (0..w * h)
             .map(|i| {
                 let (x, y) = ((i % w) as f32, (i / w) as f32);
@@ -2667,7 +2739,7 @@ mod tests {
         let e = PhotoExport {
             decoded,
             source: PathBuf::new(),
-            crop: Region { center: [160.0, 120.0], size: [240.0, 160.0], angle: 5.0 },
+            crop: Region { center: [320.0, 240.0], size: [480.0, 320.0], angle: 5.0 },
             develop: Develop { detail, ..Develop::default() },
             profile: Profile::Standard,
             grade,
@@ -2680,22 +2752,23 @@ mod tests {
         };
         assert!(worker.export_photo(&gpu, &PhotoExport { decoded: other, ..e.clone() }, u64::MAX, &notify).is_err());
         let one = worker.export_photo(&gpu, &e, u64::MAX, &notify).unwrap().unwrap().rgb;
-        // 37 rows per strip (plus the margin all round): 5 strips, the last one short.
-        let m = e.develop.detail.support().ceil() as u64;
-        let budget = (240 + 2 * m) * 16 * (37 + 2 * m);
+        // Four columns of three (plus the margin all round).
+        let m = export_margin(&e);
+        let budget = (256 + 2 * m) * 16 * (256 + 2 * m);
+        let size = tile_size([480, 320], m, EXPORT_ALIGN as u64, budget, 1).unwrap();
+        assert!(size[0] < 480 && size[1] < 320, "{size:?}");
         let Exported { w: ew, h: eh, rgb: many, .. } = worker.export_photo(&gpu, &e, budget, &notify).unwrap().unwrap();
-        assert_eq!((ew, eh, one.len()), (240, 160, many.len()));
+        assert_eq!((ew, eh, one.len()), (480, 320, many.len()));
         let worst = one.iter().zip(&many).map(|(a, b)| a.abs_diff(*b)).max().unwrap();
-        assert!(worst <= 64, "strip seams differ by {worst}/65535");
-        // Out of memory until the strips are small enough: smaller ones, the same pixels.
-        let least = strip_bytes(&e, EXPORT_MIN_ROWS as u64);
+        assert!(worst <= 64, "tile seams differ by {worst}/65535");
+        // Out of memory until the tiles are small enough: smaller ones, the same pixels.
         gpu.low_memory.set(false);
-        gpu.max_test_buffer.set(least + least / 8);
+        gpu.max_test_buffer.set((480 + 2 * m) * (320 + 2 * m) * 15);
         let fitted = worker.export_photo(&gpu, &e, u64::MAX, &notify).unwrap().unwrap().rgb;
         assert!(!gpu.low_memory.get(), "the next export starts fast again");
         assert!(one.iter().zip(&fitted).all(|(a, b)| a.abs_diff(*b) <= 64));
         // Never small enough: an error, and the worker still exports once there is memory again.
-        gpu.max_test_buffer.set(least - 1);
+        gpu.max_test_buffer.set(4 * m * m * 16);
         assert!(worker.export_photo(&gpu, &e, u64::MAX, &notify).is_err());
         gpu.max_test_buffer.set(u64::MAX);
         assert!(worker.export_photo(&gpu, &e, u64::MAX, &notify).unwrap().is_some());
@@ -2703,7 +2776,7 @@ mod tests {
         let mut hdr = PhotoExport { format: PhotoFormat::UltraHdr, ..e };
         hdr.grade.params.hdr_stops = 2.0;
         let img = worker.export_photo(&gpu, &hdr, budget, &notify).unwrap().unwrap();
-        assert_eq!(img.gains.len(), 240 * 160);
+        assert_eq!(img.gains.len(), 480 * 320);
         assert!(img.gains.iter().all(|&g| g > 0 && g < 65535), "{:?}", &img.gains[..8]);
         hdr.cancel.store(true, Ordering::Relaxed);
         assert!(worker.export_photo(&gpu, &hdr, u64::MAX, &notify).unwrap().is_none());
@@ -2722,7 +2795,7 @@ mod tests {
         assert_eq!(&rgba[rgba.len() - 4..], &rgba[..4], "the last pixel is graded like the first");
     }
 
-    /// A full-size export with the detail tools' widest margin, at three strip budgets, timed:
+    /// A full-size export with the detail tools' widest margin, at several tile budgets, timed:
     /// `RAWVIBES_RAW=x.RW2 cargo test --release -p rawvibes-core heavy_export_time -- --ignored --nocapture`.
     #[test]
     #[ignore]
@@ -2757,10 +2830,15 @@ mod tests {
             tags: Default::default(),
         };
         eprintln!("margin {}", e.develop.detail.support().ceil());
-        for budget in [export_budget(&e, true), EXPORT_ROWS_BYTES, export_budget(&e, false), 4 * EXPORT_ROWS_BYTES] {
+        let mut first = None;
+        for budget in [u64::MAX, 4 * EXPORT_TILE_BYTES, export_budget(&e, false), EXPORT_TILE_BYTES, 128 << 20] {
             let t = std::time::Instant::now();
-            worker.export_photo(&gpu, &e, budget, &notify).unwrap();
-            eprintln!("budget {} MB: {:?}", budget >> 20, t.elapsed());
+            let img = worker.export_photo(&gpu, &e, budget, &notify).unwrap().unwrap();
+            let took = t.elapsed();
+            let first = first.get_or_insert_with(|| img.rgb.clone());
+            let off = first.iter().zip(&img.rgb).map(|(a, b)| a.abs_diff(*b));
+            let (worst, many) = (off.clone().max().unwrap(), off.filter(|d| *d > 64).count());
+            eprintln!("budget {} MB: {took:?}, at most {worst}/65535 off the first, {many} over 64", budget >> 20);
         }
     }
 
@@ -2820,11 +2898,11 @@ mod tests {
                 ),
             };
             let t = std::time::Instant::now();
-            let img = worker.export_photo(&gpu, &e, EXPORT_ROWS_BYTES, &notify).unwrap().unwrap();
+            let img = worker.export_photo(&gpu, &e, EXPORT_TILE_BYTES, &notify).unwrap().unwrap();
             let (w, h, dev) = (img.w, img.h, t.elapsed());
             if format == PhotoFormat::Tiff16 {
                 // A worker that lost the RAW (a GPU job failed) exports the same from the file.
-                let again = Worker::default().export_photo(&gpu, &e, EXPORT_ROWS_BYTES, &notify).unwrap().unwrap();
+                let again = Worker::default().export_photo(&gpu, &e, EXPORT_TILE_BYTES, &notify).unwrap().unwrap();
                 assert!(img.rgb == again.rgb);
             }
             export::save(&e.path, img, format, 90, &e.tags, || false).unwrap();

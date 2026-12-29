@@ -2,7 +2,6 @@ package com.niconex.rawvibes
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -133,14 +132,7 @@ private fun LutCard(i: Int, title: String, badge: String, previewed: Boolean, ta
         ) {
             Box {
                 thumb?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
-                Text(
-                    badge,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    // Over a thumbnail of any brightness.
-                    modifier = Modifier.align(Alignment.TopEnd).padding(4.dp)
-                        .background(MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.75f), RoundedCornerShape(6.dp)).padding(horizontal = 4.dp),
-                )
+                ThumbBadge(badge, Modifier.align(Alignment.TopEnd).padding(4.dp))
             }
         }
         Text(title, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(4.dp))

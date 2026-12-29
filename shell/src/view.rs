@@ -86,9 +86,9 @@ pub fn gallery(app: &App) -> Value {
 
 fn library_kind(k: library::Kind) -> String {
     match k {
-        library::Kind::All => gettext("RAW and JPEG"),
+        library::Kind::All => gettext("All photos"),
         library::Kind::Raw => gettext("RAW only"),
-        library::Kind::Jpeg => gettext("JPEG only"),
+        library::Kind::Other => gettext("JPEG and others"),
     }
 }
 
@@ -141,7 +141,8 @@ pub fn library(app: &App) -> Value {
 }
 
 pub fn library_photos(app: &App) -> Value {
-    let photos = app.library.shown().map(|e| json!({ "id": e.id, "name": e.name(), "rating": e.rating }));
+    let photos =
+        app.library.shown().map(|e| json!({ "id": e.id, "name": e.name(), "rating": e.rating, "format": e.format() }));
     Value::Array(photos.collect())
 }
 

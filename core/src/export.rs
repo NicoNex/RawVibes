@@ -1,5 +1,5 @@
 //! Photo export: the crop at full resolution, developed and graded in
-//! horizontal strips (so any photo fits the GPU's buffer limits), then
+//! tiles (so any photo fits the GPU's buffer limits), then
 //! encoded as JPEG, 16-bit PNG or 16-bit TIFF (display sRGB), or with its HDR
 //! rendition: an Ultra HDR JPEG (the SDR JPEG plus an ISO 21496-1 gain map), or
 //! JPEG XL, AVIF and 16-bit PNG in Rec.2100 PQ.
@@ -104,12 +104,16 @@ impl Exported {
 /// Default JPEG quality (as Lightroom's export: high, without the size of 100).
 pub const JPEG_QUALITY: u8 = 90;
 
-/// Rows `y0..y1` of the `h`-row full-resolution output of `crop`, as a region
-/// of the same width and angle (vignette and resampling stay continuous).
-pub fn strip(crop: &Region, h: u32, y0: u32, y1: u32) -> Region {
-    let sy = crop.size[1] / h as f32;
-    let mid = (y0 + y1) as f32 / 2.0 - h as f32 / 2.0;
-    Region { center: crop.point([0.0, mid * sy]), size: [crop.size[0], (y1 - y0) as f32 * sy], angle: crop.angle }
+/// Columns `x` and rows `y` (each from, to) of the `w` × `h` full-resolution output of `crop`, as a
+/// region of the same angle (vignette and resampling stay continuous).
+pub fn tile(crop: &Region, [w, h]: [u32; 2], x: [u32; 2], y: [u32; 2]) -> Region {
+    let (sx, sy) = (crop.size[0] / w as f32, crop.size[1] / h as f32);
+    let mid = |[a, b]: [u32; 2], n: u32| (a + b) as f32 / 2.0 - n as f32 / 2.0;
+    Region {
+        center: crop.point([mid(x, w) * sx, mid(y, h) * sy]),
+        size: [(x[1] - x[0]) as f32 * sx, (y[1] - y[0]) as f32 * sy],
+        angle: crop.angle,
+    }
 }
 
 /// The compact sRGB v2 profile (saucecontrol/Compact-ICC-Profiles, CC0): what the export's pixels are in.
@@ -366,15 +370,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn strips_tile_the_crop() {
+    fn tiles_cover_the_crop() {
         let crop = Region { center: [500.0, 400.0], size: [600.0, 300.0], angle: 7.0 };
-        let (a, b) = (strip(&crop, 300, 0, 100), strip(&crop, 300, 100, 300));
-        assert_eq!(strip(&crop, 300, 0, 300), crop);
-        // Each strip's top edge is the previous one's bottom edge.
-        let bottom = a.point([0.0, a.size[1] / 2.0]);
-        let top = b.point([0.0, -b.size[1] / 2.0]);
-        assert!((bottom[0] - top[0]).abs() < 1e-3 && (bottom[1] - top[1]).abs() < 1e-3);
-        assert_eq!(a.size[1] + b.size[1], crop.size[1]);
+        let part = |x, y| tile(&crop, [600, 300], x, y);
+        assert_eq!(part([0, 600], [0, 300]), crop);
+        // Each one's edge is its neighbour's: the corner all four share.
+        let parts = [([0, 200], [0, 100]), ([200, 600], [0, 100]), ([0, 200], [100, 300]), ([200, 600], [100, 300])];
+        for ((x, y), side) in parts.into_iter().zip([[1.0, 1.0], [-1.0, 1.0], [1.0, -1.0], [-1.0, -1.0]]) {
+            let r = part(x, y);
+            let p = r.point([side[0] * r.size[0] / 2.0, side[1] * r.size[1] / 2.0]);
+            let shared = crop.point([-100.0, -50.0]);
+            assert!((p[0] - shared[0]).abs() < 1e-3 && (p[1] - shared[1]).abs() < 1e-3);
+        }
     }
 
     #[test]

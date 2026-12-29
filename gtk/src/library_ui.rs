@@ -112,9 +112,9 @@ pub struct LibraryUi {
 
 fn kind_name(k: Kind) -> String {
     match k {
-        Kind::All => gettext("RAW and JPEG"),
+        Kind::All => gettext("All photos"),
         Kind::Raw => gettext("RAW only"),
-        Kind::Jpeg => gettext("JPEG only"),
+        Kind::Other => gettext("JPEG and others"),
     }
 }
 

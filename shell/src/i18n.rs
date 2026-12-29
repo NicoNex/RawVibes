@@ -78,7 +78,8 @@ fn before_english(languages: Vec<String>) -> impl Iterator<Item = String> {
 
 /// Loads the first catalogue in `dir` for the environment's languages; none leaves the English source strings.
 pub fn bind(dir: &Path) {
-    let found = before_english(languages()).find_map(|l| std::fs::read(dir.join(l).join("LC_MESSAGES/rawvibes.mo")).ok());
+    let found =
+        before_english(languages()).find_map(|l| std::fs::read(dir.join(l).join("LC_MESSAGES/rawvibes.mo")).ok());
     if let Some(map) = found.as_deref().and_then(parse_mo) {
         let _ = CATALOGUE.set(map);
     }

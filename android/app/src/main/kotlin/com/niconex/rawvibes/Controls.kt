@@ -25,6 +25,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CameraAlt
 import androidx.compose.material.icons.outlined.Check
@@ -324,6 +325,19 @@ fun MenuItem(
     trailingIcon = { if (on == true) Icon(Icons.Outlined.Check, tr("On")) },
     enabled = enabled,
 )
+
+/** What a thumbnail is, in its corner: readable over one of any brightness; `accent` for what is to stand out. */
+@Composable
+fun ThumbBadge(text: String, modifier: Modifier, accent: Boolean = false) {
+    val colors = MaterialTheme.colorScheme
+    val back = if (accent) colors.primary else colors.surfaceContainerHighest.copy(alpha = 0.8f)
+    Text(
+        text,
+        modifier.background(back, RoundedCornerShape(6.dp)).padding(horizontal = 5.dp),
+        color = if (accent) colors.onPrimary else colors.onSurface,
+        style = MaterialTheme.typography.labelSmall,
+    )
+}
 
 /** Choices as a scrolling row of chips: few enough to see, too many for a segmented button. */
 @Composable

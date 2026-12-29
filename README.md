@@ -2,48 +2,40 @@
 
 <img src="data/io.github.rawvibes.RawVibes.svg" width="112" alt="RawVibes app icon">
 
-# RawVibes
+# RawVibes: free, open-source RAW photo editor
 
-### Free RAW photo editor for Linux, macOS and Windows, with AI masks and camera LUT export
-
-RawVibes is a free, open-source RAW photo editor with a colorist's grading tools
-built in. Develop RAW files from Panasonic, Canon, Nikon, Sony, Fujifilm and most
-other cameras on the GPU, grade them with colour wheels, curves and your LUT
-library, mask the sky or the subject with AI that runs on your own computer, and
-export the photo at full resolution, in SDR or in HDR with the
-highlights your sensor caught. Then export the same grade as a 3D LUT, `.cube` or
-`.vlt`, and load it on your camera as a Real Time LUT. On an HDR screen you see the
-HDR rendition while you edit, on all three systems.
+### For Linux, macOS, Windows and Android. AI masks on your device, HDR export, and every look you grade becomes a LUT for your camera.
 
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue.svg)](LICENSE)
 [![Latest release](https://img.shields.io/github/v/release/NicoNex/RawVibes?include_prereleases&label=release)](https://github.com/NicoNex/RawVibes/releases/latest)
-![Linux · macOS · Windows](https://img.shields.io/badge/platform-Linux%20·%20macOS%20·%20Windows-lightgrey)
-![AI masks, on your computer](https://img.shields.io/badge/AI%20masks-on%20your%20computer-e0a040)
-![HDR preview](https://img.shields.io/badge/HDR-preview%20%2B%20export-f59e0b)
+![Linux · macOS · Windows · Android · iPad](https://img.shields.io/badge/platform-Linux%20·%20macOS%20·%20Windows%20·%20Android%20·%20iPad-lightgrey)
+![AI masks on your device](https://img.shields.io/badge/AI%20masks-on%20your%20device-e0a040)
+![HDR preview and export](https://img.shields.io/badge/HDR-preview%20%2B%20export-f59e0b)
 ![Rust, 2024 edition](https://img.shields.io/badge/Rust-2024_edition-orange?logo=rust)
-![GTK4 + libadwaita](https://img.shields.io/badge/GTK4-libadwaita-4a86cf?logo=gnome)
-![Qt 6](https://img.shields.io/badge/Qt-6-41cd52?logo=qt)
 ![GPU: Vulkan · Metal · DirectX 12](https://img.shields.io/badge/GPU-Vulkan%20·%20Metal%20·%20DirectX%2012-8b5cf6)
 
-**[Download](https://github.com/NicoNex/RawVibes/releases/latest)** ·
-[Platforms](#linux-macos-and-windows) ·
+**[Download RawVibes](https://github.com/NicoNex/RawVibes/releases/latest)** ·
+[Screenshots](#a-native-app-on-every-screen) ·
 [Features](#features) ·
+[Supported cameras](#supported-cameras-and-profiles) ·
 [Install](#install) ·
-[Shortcuts](#keyboard-shortcuts) ·
 [FAQ](#faq)
 
-<img src="docs/screenshots/qt-split.jpg" alt="RawVibes, a free RAW photo editor for Linux, macOS and Windows: before/after split on a Lumix S9 RAW of an Icelandic sunset, with the histogram, white balance and filmstrip" width="100%">
+<img src="docs/screenshots/qt-split.jpg" alt="RawVibes, a free open-source RAW photo editor: before and after split on a Lumix S9 RAW of an Icelandic sunset, with histogram, white balance and filmstrip" width="100%">
 
 </div>
 
----
+RawVibes develops RAW files from Panasonic, Canon, Nikon, Sony, Fujifilm and most other
+cameras on your GPU. Grade them with colour wheels, curves and your LUT library. Select the
+sky or the subject with AI that runs on your own machine. Then export the photo at full
+resolution, in SDR or in HDR, and the same grade as a `.cube` or `.vlt` LUT your camera can load.
 
 ## Why RawVibes?
 
 RawVibes started as VibingLUT, a workbench for building and converting 3D LUTs.
 Its author shoots a Lumix S9 and wanted one app that goes from the RW2 to the
 finished photo, and from the look built on that photo to a LUT loaded into the
-camera. RawVibes adds a full RAW development stage in front of the grade.
+camera.
 
 If you develop with darktable, RawTherapee or Lightroom, RawVibes is an alternative
 built around one idea: the look you grade on a photo is also a LUT you can take
@@ -51,44 +43,79 @@ with you.
 
 - **One photo, two outputs.** The Photo tab holds what only a still can have:
   noise reduction, sharpening, lens corrections, crop. The Grade tab holds what a
-  LUT can carry: tone, colour, curves, LUTs. Export the photo with both, or export
-  the Grade alone as a LUT, so the look on the camera matches the look in the app.
-- **Published algorithms.** RCD demosaicing, inpaint-opposed highlight
-  reconstruction, Richardson–Lucy capture sharpening, lensfun's lens models and the
-  RawNIND neural denoiser: ports of the methods darktable and RawTherapee ship.
-- **AI masks that stay on your computer.** One click selects the sky, the subject, people
-  or the background; gradients, an edge-following brush, tones and colours do the rest.
-  Each mask carries every tool of the Grade tab.
+  LUT can carry: tone, colour, curves, LUTs. Export the photo with both, or the Grade
+  alone as a LUT, and the camera shows the look you built in the app.
+- **AI masks that stay on your device.** One click selects the sky, the subject, people
+  or the background. Each mask carries every tool of the Grade tab. The networks run
+  locally, without an account.
 - **HDR from the RAW you already shot.** A RAW holds stops of highlight that an
   SDR JPEG throws away. RawVibes keeps them for HDR screens: an Ultra HDR JPEG with
   an ISO 21496-1 gain map (the format Android, iOS and Chrome read), or JPEG XL,
   AVIF and PNG in Rec.2100 PQ. Your grade and LUTs look the same in both.
-- **On the GPU from the first pixel.** RAW decoding, demosaicing, development, lens
-  corrections, grade and AI denoise run on the GPU through wgpu (Vulkan on Linux,
-  Metal on macOS, DirectX 12 or Vulkan on Windows). Sliders draw a fast draft while
-  you drag and the full-quality frame when you stop.
+- **LUTs that change camera.** LUT Lab converts a LUT from one log profile to another, so
+  a Fujifilm F-Log2 C film simulation works on a Panasonic in V-Log.
+- **On the GPU from the first pixel.** Demosaicing, development, lens corrections, grade
+  and AI denoise run through wgpu: Vulkan on Linux and Android, Metal on Apple devices,
+  DirectX 12 or Vulkan on Windows. Sliders draw a fast draft while you drag and the
+  full-quality frame when you stop.
+- **Published algorithms.** RCD demosaicing, inpaint-opposed highlight
+  reconstruction, Richardson–Lucy capture sharpening, lensfun's lens models and the
+  RawNIND neural denoiser: ports of the methods darktable and RawTherapee ship.
 - **Your files stay as they are.** Edits are saved as you make them in a small
-  sidecar next to the photo (`photo.RW2.rawvibes.json`). Reopen RawVibes and your
-  last photos are back where you left them.
+  sidecar next to the photo (`photo.RW2.rawvibes.json`). Every RawVibes app reads the same
+  sidecar.
 
 ---
 
-## Linux, macOS and Windows
+## A native app on every screen
 
-RawVibes has two interfaces over the same engine: a GTK 4 / libadwaita one that
-looks at home on GNOME, and a Qt 6 one that runs everywhere and shows the HDR
-preview on every system. Both read and write the same sidecars, so a photo edited
-in one opens with its edits in the other.
+Four interfaces, each made for the system it runs on, share one Rust engine. An edit
+started in one opens in the others.
 
-| | GTK 4 interface | Qt 6 interface |
+| System | Interface | How to get it |
 |---|---|---|
-| **Linux** | Yes, with HDR preview | Yes, with HDR preview |
-| **macOS** | From source | Yes, with HDR preview |
-| **Windows** | | Yes, with HDR preview |
+| **Linux** | GTK 4 / libadwaita, or Qt 6 | [Arch Linux packages](https://github.com/NicoNex/RawVibes/releases/latest), or [from source](#from-source-any-linux) |
+| **Windows** (x64) | Qt 6 | [Installer](https://github.com/NicoNex/RawVibes/releases/latest) |
+| **macOS** (Apple silicon) | Qt 6, or SwiftUI (macOS 27.2 or later) | [Disk images](https://github.com/NicoNex/RawVibes/releases/latest) |
+| **Android** phones and tablets | Jetpack Compose, Material 3 Expressive | [APK](https://github.com/NicoNex/RawVibes/releases/latest), Android 9 or later, arm64 |
+| **iPad** | SwiftUI (iPadOS 27 or later) | [From source](#ipad-and-macos-the-swiftui-app) |
 
-On Linux, pick the one you like. On macOS and Windows, the Qt interface is the app.
+### Linux: GTK 4 and libadwaita
 
-<img src="docs/screenshots/qt-photo.jpg" alt="The Qt interface of RawVibes developing a Lumix S9 RAW of a sunset over an Icelandic glacier lagoon" width="100%">
+At home on GNOME.
+
+<img src="docs/screenshots/gtk-photo.jpg" alt="RawVibes on Linux with the GTK 4 and libadwaita interface, developing a Lumix S9 RAW of a sunset over an Icelandic glacier lagoon" width="100%">
+
+### Linux, Windows and macOS: Qt 6
+
+The same editor on all three desktops, with the photo on an HDR swapchain when the screen has HDR.
+
+<img src="docs/screenshots/qt-photo.jpg" alt="RawVibes with the Qt 6 interface for Linux, Windows and macOS: RAW development with histogram, HDR headroom, white balance and filmstrip" width="100%">
+
+### Android tablets
+
+The tools float in a panel beside the photo.
+
+<img src="docs/screenshots/android-tablet-grade.jpg" alt="RawVibes RAW editor on an Android tablet: curves and primary colour wheels in a floating panel beside an Icelandic sunset" width="100%">
+
+### Android phones
+
+RAW development, curves, colour wheels and masks under your thumb.
+
+<p align="center">
+<img src="docs/screenshots/android-library.jpg" alt="RawVibes on an Android phone: a folder of RAW photos from Iceland" width="24%">
+<img src="docs/screenshots/android-photo.jpg" alt="RawVibes on an Android phone developing a RAW photo: white balance, exposure, shadows and highlights" width="24%">
+<img src="docs/screenshots/android-curves.jpg" alt="Tone curves on a RAW photo in RawVibes for Android" width="24%">
+<img src="docs/screenshots/android-wheels.jpg" alt="Primary colour wheels on a RAW photo in RawVibes for Android" width="24%">
+</p>
+
+### macOS: SwiftUI
+
+<img src="docs/screenshots/macos-swiftui-soon.svg" alt="RawVibes for macOS in SwiftUI: the app is available, its screenshot is coming soon" width="100%">
+
+### iPad: SwiftUI
+
+<img src="docs/screenshots/ipad-swiftui-soon.svg" alt="RawVibes for iPad in SwiftUI: the app builds from source, its screenshot is coming soon" width="100%">
 
 ---
 
@@ -99,15 +126,13 @@ On Linux, pick the one you like. On macOS and Windows, the Qt interface is the a
 <img src="docs/screenshots/qt-library.jpg" alt="RawVibes browsing a folder of RW2 files: RAW thumbnails with star ratings, a subfolder, the RAW and JPEG filter, and six photos selected for editing" width="100%">
 
 RawVibes starts by asking for a folder and shows its photos, RAWs included, as
-thumbnails you can read. Show only the RAWs or only the JPEGs; sort by name, date,
+thumbnails you can read. Show only the RAWs, or only the JPEGs and other formats; sort by name, date,
 stars, type or size; go into subfolders. Click the photos to edit (`Shift` for a whole
 row of them), or double-click one to see it large and move through the folder with the
 arrow keys. *Edit* takes the selected ones to the editor, and `Ctrl+B` comes back for
 more. Photos opened from your file manager, one or several, go straight to the editor.
 
 ### Develop the RAW
-
-<img src="docs/screenshots/photo.jpg" alt="Photo tab of RawVibes developing a Lumix S9 RW2: white balance as shot, exposure, dehaze and local contrast" width="100%">
 
 The Photo tab follows the order you develop in: light and colour, detail, lens,
 geometry.
@@ -163,7 +188,8 @@ geometry.
   preview shows the HDR rendition. The GTK interface (Linux) hands it to the
   compositor as Rec.2100. The Qt interface (Linux, macOS, Windows) draws the photo on
   an HDR swapchain: HDR10 on Linux and Windows, extended-range (EDR) on macOS. The
-  rest of the window stays SDR, so the controls never glare.
+  rest of the window stays SDR, so the controls never glare. The SwiftUI and Android apps
+  show it too, on screens that have HDR.
 - **Merge brackets to HDR** (main menu): two or more RAWs of one scene at different
   exposures become one DNG with their combined range, in the RAW domain before
   demosaic, as Lightroom and darktable do. The frames are aligned (handheld shots
@@ -217,8 +243,8 @@ water, buildings, mountains, ground, animals, vehicles and snow. What AI finds i
   expand, contract and feather.
 - **Every grading tool in every mask:** wheels, curves, selective colour, plus clarity,
   sharpness, deblurring, dehaze, noise and grain of its own.
-- **Private:** the networks run on your GPU (NVIDIA, AMD or DirectML on Windows) or, more
-  slowly, on the CPU, as on macOS and Android. No photo leaves the device.
+- **Private:** the networks run on your GPU (NVIDIA, AMD or DirectML on Windows), on the
+  Neural Engine and GPU of Apple silicon or, more slowly, on the CPU. No photo leaves the device.
 
 <img src="docs/screenshots/masks.jpg" alt="Masks tab of RawVibes (GTK interface): a sheep selected as the subject by AI in one click, fleece edges included, and shown in red" width="100%">
 
@@ -421,13 +447,16 @@ and the others as well as on V-Log.
 - **Slider audit.** A test sweeps every grade and development slider and every
   curve over its full range on images with a known answer: identity at neutral,
   monotone, no dead zones, balanced around zero, finite output.
-- **Separate engine.** `rawvibes-core` has no UI dependency: the GTK and Qt
-  interfaces both sit on it, and another front end (a CLI, a plug-in) can too.
+- **Separate engine.** `rawvibes-core` has no UI dependency: the GTK, Qt,
+  SwiftUI and Android interfaces all sit on it, and another front end (a CLI, a plug-in) can too.
 
 ```
 core/    rawvibes-core: RAW development, colour science, profiles, lens corrections, metadata, LUT I/O, GPU engine (wgpu + WGSL), AI denoise and masks, film grain
 gtk/     rawvibes: GTK4 / libadwaita desktop app (Relm4)
 android/ Material 3 Expressive app for phones and tablets (Jetpack Compose), on the same editor
+swift/   SwiftUI app for macOS and iPad, on the same editor
+shell/   the editor behind the Qt, SwiftUI and Android apps
+ffi/     its C interface, for Swift
 qt/      rawvibes-qt: Qt 6 / QML desktop app (cxx-qt), with the HDR swapchain preview
 models/  RawNIND denoise weights (fetched with `make models`), SAM 3's prompts
 po/      translations (gettext)
@@ -438,8 +467,8 @@ tools/   lensfun database converter, model converter
 
 ## Install
 
-Every push to `master` builds the Arch Linux packages, a macOS disk image and a
-Windows installer, and publishes them in the
+Every push to `master` builds the Arch Linux packages, the macOS disk images, the
+Windows installer and the Android APK, and publishes them in the
 [latest release](https://github.com/NicoNex/RawVibes/releases/latest). Once
 installed, RawVibes shows up under *Open With* when you right-click a photo or a RAW.
 
@@ -499,12 +528,19 @@ declarative, svg, tools), libjxl, gettext, lensfun, cmake and nasm, plus
 [Inno Setup](https://jrsoftware.org/isinfo.php), and run `make setup-qt`; it downloads
 ONNX Runtime and DirectML into the installer.
 
----
+### iPad and macOS: the SwiftUI app
+
+On a Mac, open `rawvibes-swift-*.dmg` from the latest release and follow the steps above,
+with `/Applications/RawVibes.app`. It needs macOS 27.2. To build it, install Xcode and
+`xcodegen` and run `make swift`. For the iPad, run `xcodegen generate` in `swift/`, open
+`RawVibes.xcodeproj` and run it on your device (iPadOS 27 or later).
 
 ### Android (9 or later, arm64)
 
-Every push to `master` also builds an APK, an artifact of the same workflow run. From source,
-with the Android SDK and NDK and `cargo-ndk`:
+Download `rawvibes-*-android-arm64.apk` from the
+[latest release](https://github.com/NicoNex/RawVibes/releases/latest) on the phone or tablet and
+open it; Android asks you to allow installing from that app. It needs Vulkan. From source, with the
+Android SDK and NDK and `cargo-ndk`:
 
 ```sh
 make install-android        # the release APK, built and installed over adb
@@ -512,8 +548,8 @@ make install-android-debug  # the debug one
 ```
 
 The app opens RAW files and photos from other apps, and imports the LUTs shared with it, zipped
-or not, as Lumix Lab does. The AI networks are downloaded when first needed and run on the
-phone; SAM 3's takes some 2.5 GB of memory.
+or not, as Lumix Lab does. The AI networks for masks and deblurring are downloaded when first
+needed and run on the phone; SAM 3's takes some 2.5 GB of memory.
 
 ---
 
@@ -561,7 +597,11 @@ picks it up. Pull requests for new languages are welcome.
 **Does it run on Windows?**
 Yes, with the Qt interface: download the Windows installer from the latest release.
 
-**Is RawVibes a free alternative to Lightroom on Linux?**
+**Is there a free RAW editor for Android?**
+RawVibes is one, for phones and tablets. It opens the RAW files of your camera and has the same
+development, colour wheels, curves, masks and HDR and LUT export as the desktop apps.
+
+**Is RawVibes a free alternative to Lightroom?**
 For developing and grading single photos and shoots, yes: RAW development, lens
 corrections, AI masks, colour grading, ratings, metadata and batch export. It has no photo
 catalogue or cloud sync; your photos stay in your folders.
@@ -588,20 +628,20 @@ the table above).
 **Can I export HDR photos?**
 Yes. With an HDR export format, the highlights of a RAW or log photo go up to 3
 stops above SDR white. Choose *JPEG HDR* for phones and browsers: SDR screens show
-the normal JPEG. Choose *JPEG XL*, *AVIF* or *PNG HDR* for Rec.2100 PQ. With HDR
-switched on in the system settings, the preview shows the HDR rendition too: on
-Linux with either interface, on macOS and Windows with the Qt one.
+the normal JPEG. Choose *JPEG XL*, *AVIF* or *PNG HDR* for Rec.2100 PQ. On an HDR
+screen, with HDR switched on in the system settings, the preview shows the HDR rendition too.
 
 **Does the AI denoise send my photos anywhere?**
 No. The model ships with the app and runs on your GPU.
 
 **Is there a Linux photo editor with AI sky and subject masks?**
 RawVibes is one. It selects the sky, the subject, people, skin, hair, vegetation and more
-in one click, on Linux, Windows and macOS, free and without an account or a subscription.
+in one click, on Linux, Windows, macOS and Android, free and without an account or a subscription.
 
 **Do the AI masks send my photos anywhere?**
 No. The app downloads the networks once, when a mask first needs them (471 MB for the
-subject, 1 GB for the sky, people and the rest), and runs them on your computer.
+subject, or 88 MB on Android, and 1 GB for the sky, people and the rest), and runs them on
+your device.
 
 **Does exporting leak my location?**
 Not by default. The *Essential* metadata setting leaves out GPS and serial

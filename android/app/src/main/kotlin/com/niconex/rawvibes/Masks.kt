@@ -56,7 +56,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -134,10 +133,9 @@ fun maskDetailParams(): List<Param> {
  * changes (`tools`: the grade's, which act on it). With none, or on "+", the shapes to draw a new one with.
  */
 @Composable
-fun MasksTray(inset: Modifier, tools: @Composable () -> Unit) {
+fun MasksTray(inset: Modifier, adjust: Boolean, setAdjust: (Boolean) -> Unit, tools: @Composable () -> Unit) {
     // Another mask in the list, or another one selected: the new one is made.
     var adding by remember(part("masks", "list").array.size, part("masks", "selected").int) { mutableStateOf(false) }
-    var adjust by rememberSaveable { mutableStateOf(false) }
     val picked = !part("masks", "selected").isNull
     if (part("masks", "list").array.isNotEmpty()) MaskList(inset, adding || !picked) {
         // Closed with a shape armed: put down, or the next touch would draw it.
@@ -152,7 +150,7 @@ fun MasksTray(inset: Modifier, tools: @Composable () -> Unit) {
             MaskHint()
         }
     } else {
-        Segments(listOf(tr("Shape"), tr("Adjustments")), if (adjust) 1 else 0, inset.padding(vertical = 4.dp)) { adjust = it == 1 }
+        Segments(listOf(tr("Shape"), tr("Adjustments")), if (adjust) 1 else 0, inset.padding(vertical = 4.dp)) { setAdjust(it == 1) }
         if (adjust) tools() else Column(inset.padding(bottom = 12.dp)) {
             MaskShape()
             var index by remember(part("masks", "selected").int, part("masks", "part").int) { mutableIntStateOf(0) }

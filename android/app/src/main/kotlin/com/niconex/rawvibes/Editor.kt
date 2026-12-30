@@ -144,6 +144,8 @@ fun EditorScreen(scale: Float, openSettings: () -> Unit) {
     val section by remember { derivedStateOf(Section::current) }
     // Out here: closing a tool, or coming back to a tab, brings its tray back where it was scrolled to.
     val trays = Section.entries.associateWith { key(it) { rememberLazyListState() } }
+    // Out here too: closing a mask's tool comes back to its adjustments, not to its shape.
+    var adjust by rememberSaveable { mutableStateOf(false) }
 
     fun open(t: Tool?) {
         // The crop is edited on the photo while its tool is open.
@@ -194,7 +196,7 @@ fun EditorScreen(scale: Float, openSettings: () -> Unit) {
                     contentKey = { it?.id },
                     label = "tools",
                 ) { t ->
-                    if (t == null) SectionTray(all, section, trays, most, ::open) else ToolPanel(t, index, most, { index = it }) { open(null) }
+                    if (t == null) SectionTray(all, section, trays, most, adjust, { adjust = it }, ::open) else ToolPanel(t, index, most, { index = it }) { open(null) }
                 }
             }
         }
@@ -238,7 +240,10 @@ private fun Scrolled(most: Dp, content: @Composable ColumnScope.() -> Unit) =
 /** The bottom of a phone's screen: what the open tab offers, and the tabs. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun SectionTray(all: List<Tool>, section: Section, trays: Map<Section, LazyListState>, most: Dp, open: (Tool) -> Unit) {
+private fun SectionTray(
+    all: List<Tool>, section: Section, trays: Map<Section, LazyListState>, most: Dp,
+    adjust: Boolean, setAdjust: (Boolean) -> Unit, open: (Tool) -> Unit,
+) {
     Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)) {
         Column(Modifier.imePadding()) {
             AnimatedContent(section, label = "tab") { s ->
@@ -246,7 +251,7 @@ private fun SectionTray(all: List<Tool>, section: Section, trays: Map<Section, L
                 val inset = Modifier.padding(horizontal = 16.dp)
                 when (s) {
                     Section.Photo, Section.Grade -> tray()
-                    Section.Masks -> Scrolled(most) { MasksTray(inset, tray) }
+                    Section.Masks -> Scrolled(most) { MasksTray(inset, adjust, setAdjust, tray) }
                     Section.Meta -> Scrolled(most) { Column(inset) { InfoContent() } }
                     Section.Lab -> Scrolled(most) { Column(inset.padding(bottom = 12.dp)) { LabPanel() } }
                 }

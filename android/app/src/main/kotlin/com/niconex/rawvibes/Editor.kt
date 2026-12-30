@@ -68,13 +68,13 @@ import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledIconButton
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -315,7 +315,8 @@ private fun EditorBar(openSettings: () -> Unit, showTitle: Boolean, panelShown: 
             }
             val exporting = part("export", "busy").bool
             // While one runs, how far it is; a tap shows its sheet again.
-            FilledTonalButton(felt { Engine.cmd("exportPhoto") }, enabled = hasPhoto || exporting) {
+            // Filled: with some system colours the tonal one is nearly the bar's.
+            Button(felt { Engine.cmd("exportPhoto") }, enabled = hasPhoto || exporting) {
                 if (exporting) {
                     val ink = LocalContentColor.current
                     CircularProgressIndicator(

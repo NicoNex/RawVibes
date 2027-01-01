@@ -250,7 +250,11 @@ private fun SectionTray(
                 val tray = @Composable { ToolTray(all.filter { it.on(s) }, trays.getValue(s), open) }
                 val inset = Modifier.padding(horizontal = 16.dp)
                 when (s) {
-                    Section.Photo, Section.Grade -> tray()
+                    Section.Photo -> tray()
+                    Section.Grade -> Column {
+                        Box(Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp)) { Hint(tr("In the exported LUT")) }
+                        tray()
+                    }
                     Section.Masks -> Scrolled(most) { MasksTray(inset, adjust, setAdjust, tray) }
                     Section.Meta -> Scrolled(most) { Column(inset) { InfoContent() } }
                     Section.Lab -> Scrolled(most) { Column(inset.padding(bottom = 12.dp)) { LabPanel() } }
@@ -532,7 +536,7 @@ private fun SidePanel(all: List<Tool>, section: Section, modifier: Modifier) {
                             Section.Meta -> InfoContent()
                             Section.Lab -> LabPanel()
                             Section.Photo -> if (developed()) Hint(tr("RAW development: open a RAW file to use it"))
-                            Section.Grade -> Unit
+                            Section.Grade -> Hint(tr("In the exported LUT"))
                         }
                     }
                     items(shown, key = { it.id }) { ToolCard(it) }

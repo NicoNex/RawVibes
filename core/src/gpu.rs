@@ -3292,14 +3292,14 @@ mod tests {
         assert!(row(0) && !row(300));
     }
 
-    /// The creative vignette is a finish: it never reaches a LUT.
+    /// The creative vignette and the grain are finishes (the Photo tab's): they never reach a LUT.
     #[test]
-    fn creative_vignette_not_in_baked_lut() {
+    fn finishes_not_in_baked_lut() {
         let Ok(gpu) = Gpu::new() else { return eprintln!("no GPU, skipped") };
         let mut grade = Grade::default();
         grade.params.exposure = 0.3;
         let plain = gpu.bake(&grade, 9, String::new());
-        (grade.params.vignette, grade.params.vignette_mid) = (50.0, 20.0);
+        (grade.params.vignette, grade.params.vignette_mid, grade.params.grain) = (50.0, 20.0, 60.0);
         assert_eq!(gpu.bake(&grade, 9, String::new()).data, plain.data);
     }
 

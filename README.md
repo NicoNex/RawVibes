@@ -42,8 +42,8 @@ built around one idea: the look you grade on a photo is also a LUT you can take
 with you.
 
 - **One photo, two outputs.** The Photo tab holds what only a still can have:
-  noise reduction, sharpening, lens corrections, crop. The Grade tab holds what a
-  LUT can carry: tone, colour, curves, LUTs. Export the photo with both, or the Grade
+  noise reduction, sharpening, lens corrections, crop, vignette, grain. The Grade tab holds
+  what a LUT can carry: tone, colour, curves, LUTs. Export the photo with both, or the Grade
   alone as a LUT, and the camera shows the look you built in the app.
 - **AI masks that stay on your device.** One click selects the sky, the subject, people
   or the background. Each mask carries every tool of the Grade tab. The networks run
@@ -354,8 +354,12 @@ as a 33³ `.cube`. The export menu has the other sizes and formats:
 | Photo editors, GIMP, ImageMagick, ffmpeg `haldclut` | HALD CLUT `.png` (16-bit) | 64³ |
 | Identity HALD for external tools | HALD `.png` | 64³ |
 
-The LUT holds only what a LUT can reproduce. Noise reduction, sharpening, lens
-corrections, grain and crop stay in the Photo tab, and masks with their photo.
+**Everything in the Grade tab goes into the LUT, and nothing else does**, in every interface:
+desktop, tablet and phone. To build a LUT, work in the Grade tab alone. A LUT maps one
+colour to another and knows nothing of where a pixel is or what surrounds it, so noise
+reduction, sharpening, lens corrections, crop, vignette and grain are in the Photo tab, and
+masks stay with their photo. The one Photo setting that matters to a LUT is the *input
+profile*: it is the signal the LUT expects.
 
 ### LUT Lab: combine LUTs and convert them between log profiles
 

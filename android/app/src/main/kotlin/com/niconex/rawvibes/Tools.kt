@@ -87,10 +87,14 @@ enum class Section(val key: String, val label: String, val icon: ImageVector) {
     }
 }
 
-/** The tray's groups, in the order a photo is usually worked on, each in its tab. */
+/**
+ * The tray's groups, in the order a photo is usually worked on, each in its tab. As on the desktop, Grade holds all that
+ * the exported LUT carries and nothing else: what a LUT cannot do (grain, vignette, anything by position) goes in Photo.
+ */
 enum class Phase(val label: String, val section: Section) {
     Light("Light and colour", Section.Photo), Geometry("Geometry", Section.Photo), Detail("Detail", Section.Photo),
-    Look("Look", Section.Grade), Balance("Balance", Section.Grade), Colour("Colour", Section.Grade), Effects("Effects", Section.Grade),
+    Effects("Effects", Section.Photo),
+    Look("Look", Section.Grade), Balance("Balance", Section.Grade), Colour("Colour", Section.Grade),
     Mask("Detail", Section.Masks),
 }
 
@@ -183,6 +187,13 @@ fun tools(): List<Tool> {
                 d("Sharpening radius", "usm_radius", 0.5, 3.0, 1), d0("Sharpening threshold", "usm_threshold"),
             )
         },
+        Tool("vignette", tr("Vignette"), Icons.Outlined.Vignette, Phase.Effects, "g:Vignette") {
+            listOf(p("Amount", "vignette"), p("Midpoint", "vignette_mid"), p("Roundness", "vignette_round"), p("Feather", "vignette_feather"))
+        },
+        Tool("grain", tr("Film grain"), Icons.Outlined.Grain, Phase.Effects, "g:Grain") {
+            listOf(p("Amount", "grain", 0.0), p("Size", "grain_size"), p("Roughness", "grain_roughness"), p("Colour", "grain_color", 0.0),
+                p("In the shadows", "grain_shadows"), p("In the highlights", "grain_highlights"))
+        },
         Tool("looks", tr("LUTs"), Icons.Outlined.ViewInAr, Phase.Look, "looks", changes = { Engine.s("looks").array.isNotEmpty() }) {
             // The applied LUTs' intensities (a conversion has none).
             Engine.s("looks").array.withIndex().filter { it.value["kind"].string != "convert" }.map { (i, l) ->
@@ -242,13 +253,6 @@ fun tools(): List<Tool> {
         Tool("mixer", tr("Channel mixer"), Icons.Outlined.Tune, Phase.Colour, "g:Mixer", stacked = true,
             hidden = { if (mono()) emptyList() else (0..2).filter { it != Picks.mixerRow }.flatMap(::mixer) }) {
             mixer(if (mono()) 3 else Picks.mixerRow)
-        },
-        Tool("vignette", tr("Vignette"), Icons.Outlined.Vignette, Phase.Effects, "g:Vignette") {
-            listOf(p("Amount", "vignette"), p("Midpoint", "vignette_mid"), p("Roundness", "vignette_round"), p("Feather", "vignette_feather"))
-        },
-        Tool("grain", tr("Film grain"), Icons.Outlined.Grain, Phase.Effects, "g:Grain") {
-            listOf(p("Amount", "grain", 0.0), p("Size", "grain_size"), p("Roughness", "grain_roughness"), p("Colour", "grain_color", 0.0),
-                p("In the shadows", "grain_shadows"), p("In the highlights", "grain_highlights"))
         },
         // Its detail and grain, which the grade's tools do not have.
         Tool("maskdetail", tr("Presence and noise"), Icons.Outlined.Grain, Phase.Mask, "") { maskDetailParams() },

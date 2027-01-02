@@ -470,6 +470,7 @@ impl App {
         let Some(path) = self.path.clone() else { return };
         let format = self.ui.export.format.unwrap_or(PhotoFormat::Jpeg);
         let stem = stem_label(&path).unwrap_or_default();
+        let photo = self.path.clone();
         self.ask(
             "save",
             serde_json::json!({
@@ -479,7 +480,7 @@ impl App {
                 "filters": [format!("{} (*.{})", format.ext().to_uppercase(), format.ext())],
                 "folder": path.parent(),
             }),
-            |a| a.path().map(Msg::ExportPhotoTo),
+            move |a| Some(Msg::IfStillOpen(photo, Box::new(Msg::ExportPhotoTo(a.path()?)))),
         );
     }
 

@@ -15,6 +15,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.consumeWindowInsets
@@ -35,6 +36,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearWavyProgressIndicator
@@ -57,6 +59,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -127,13 +130,22 @@ object Paths {
     /** `uri` as a path the editor can open: the file itself, else a copy of it. */
     fun open(context: Context, uri: Uri): String? = of(context, uri) ?: copy(context, uri)
 
-    /** A path for an export named `name` in Pictures/RawVibes, never over an earlier one. */
-    fun free(name: String): String {
-        val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "RawVibes").apply { mkdirs() }
-        val stem = name.substringBeforeLast('.')
-        val ext = name.substringAfterLast('.', "").let { if (it.isEmpty()) "" else ".$it" }
-        return generateSequence(0) { it + 1 }.map { File(dir, if (it == 0) name else "$stem-$it$ext") }.first { !it.exists() }.path
-    }
+    /** Where an export goes unless another folder is chosen. */
+    val exports get() = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "RawVibes")
+
+    /** `dir` as the file manager shows it: "Pictures/RawVibes", without the storage it is on. */
+    fun label(dir: File): String =
+        dir.path.removePrefix(Environment.getExternalStorageDirectory().path).removePrefix("/storage").trim('/').ifEmpty { dir.path }
+
+    /** `stem`, or `stem-1` and on: what no file in `dir` is called yet, `ending` after it. */
+    fun free(dir: File, stem: String, ending: String): String =
+        generateSequence(0) { it + 1 }.map { if (it == 0) stem else "$stem-$it" }.first { !File(dir, it + ending).exists() }
+
+    /** What of an export's `name` is not the user's to change: its extension, and what says a PNG is a LUT ([LutImport.isLut]). */
+    fun ending(name: String): String = Regex("(_hald)?\\.[^.]*$").find(name)?.value ?: ""
+
+    /** `name` as typed, without what the phone's storage refuses in a name, or a first dot, which would hide the file. */
+    fun clean(name: String): String = name.filter { it >= ' ' && it !in "/\\:*?\"<>|" }.trimStart('.', ' ')
 }
 
 /** The dialogs the editor asks for (`DialogHost.swift`): the system's pickers, and confirmations as Material dialogs. */
@@ -160,14 +172,15 @@ fun Dialogs() {
         when (r.kind) {
             "folder" -> folder.launch(null)
             "open", "openMany" -> open.launch(arrayOf("*/*"))
-            // Into Pictures/RawVibes: the gallery finds it there, and the snackbar offers to share it.
-            "save" -> Engine.answer(r.id, listOf(Paths.free(r.options["name"].string ?: "export")))
         }
     }
     when (req?.kind) {
         "confirm" -> ConfirmDialog(req.options["title"].string ?: "", req.options["body"].string, req.options["action"].string ?: "OK", ::cancel) { Engine.answer(req.id) }
         "presetName" -> key(req.id) {
             NameDialog(tr("Save Preset"), tr("Preset name"), req.options["name"].string ?: "", ::cancel) { Engine.answer(req.id, name = it) }
+        }
+        "save" -> key(req.id) {
+            SaveDialog(req.options["title"].string ?: "", req.options["name"].string ?: "export", ::cancel) { Engine.answer(req.id, listOf(it.path)) }
         }
     }
 }
@@ -191,6 +204,73 @@ fun NameDialog(title: String, label: String, initial: String, cancel: () -> Unit
         title = { Text(title) },
         text = { OutlinedTextField(name, { name = it }, label = { Text(label) }, singleLine = true) },
         confirmButton = { TextButton({ save(name.trim()) }, enabled = name.isNotBlank()) { Text(tr("Save")) } },
+        dismissButton = { TextButton(cancel) { Text(tr("Cancel")) } },
+    )
+}
+
+/**
+ * What an export is called and the folder it goes to: the name `proposed` and Pictures/RawVibes, until changed. Never over
+ * a file already there.
+ */
+@Composable
+private fun SaveDialog(title: String, proposed: String, cancel: () -> Unit, save: (File) -> Unit) {
+    val context = LocalContext.current
+    val ending = Paths.ending(proposed)
+    val own = Paths.exports
+    val download = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+    var folder by rememberSaveable { mutableStateOf(own.path) }
+    val dir = File(folder)
+    // Null until typed: the proposed name, free in whichever folder is chosen.
+    var typed by rememberSaveable { mutableStateOf<String?>(null) }
+    var refused by rememberSaveable { mutableStateOf(false) }
+    val name = typed ?: remember(folder) { Paths.free(dir, proposed.removeSuffix(ending), ending) }
+    // The extension typed too is not written twice.
+    val stem = name.trim().let { if (it.endsWith(ending, ignoreCase = true)) it.dropLast(ending.length) else it }
+    val file = File(dir, stem + ending)
+    val taken = remember(file) { file.exists() }
+    fun pick(path: String) {
+        folder = path
+        refused = false
+    }
+    val other = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        // Before Android 11 an SD card can be read, not written.
+        if (uri != null) Paths.tree(uri)?.takeIf { File(it).canWrite() }?.let {
+            pick(it)
+            Prefs.setExportsTo(context, uri)
+        } ?: run { refused = true }
+    }
+    AlertDialog(
+        onDismissRequest = cancel,
+        title = { Text(title) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                OutlinedTextField(
+                    name, { typed = Paths.clean(it) },
+                    label = { Text(tr("File name")) },
+                    suffix = { Text(ending) },
+                    isError = taken,
+                    supportingText = if (taken) ({ Text(tr("This folder already has a file with this name.")) }) else null,
+                    keyboardOptions = plain,
+                    singleLine = true,
+                )
+                Spacer(Modifier.height(16.dp))
+                Text(tr("Save in"), style = MaterialTheme.typography.labelLarge)
+                // The system's picker does not give Download away: it has a chip of its own.
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(dir == own, felt(HapticFeedbackType.SegmentTick) { pick(own.path) }, { Text("RawVibes") })
+                    FilterChip(dir == download, felt(HapticFeedbackType.SegmentTick) { pick(download.path) }, { Text("Download") })
+                    FilterChip(dir != own && dir != download, felt(HapticFeedbackType.SegmentTick) { other.launch(Prefs.exportsTo(context)) }, { Text(tr("Other folder…")) })
+                }
+                Hint(Paths.label(dir))
+                if (refused) Text(tr("RawVibes cannot save in that folder: choose another."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            }
+        },
+        confirmButton = {
+            TextButton(felt(HapticFeedbackType.Confirm) {
+                dir.mkdirs()
+                save(file)
+            }, enabled = stem.isNotBlank() && !taken) { Text(tr("Save")) }
+        },
         dismissButton = { TextButton(cancel) { Text(tr("Cancel")) } },
     )
 }
@@ -231,7 +311,7 @@ fun ExportSheet() {
                 Text(e["step"].string ?: tr("Developing…"), style = MaterialTheme.typography.bodyMedium)
                 LinearWavyProgressIndicator(progress = { (e["progress"].double ?: 0.0).toFloat() }, modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp))
             } else {
-                // The grade as a LUT, for the camera (a Lumix's VLT) or another editor: into Pictures/RawVibes too.
+                // The grade as a LUT, for the camera (a Lumix's VLT) or another editor.
                 Spacer(Modifier.height(16.dp))
                 Text(tr("Or the grade as a LUT"), style = MaterialTheme.typography.labelLarge)
                 LutExports("grade") { Engine.cmd("exportClosed") }
@@ -317,6 +397,15 @@ object Prefs {
     fun setScopeAt(context: Context, at: Offset) {
         scopeAt = at
         save(context) { putFloat("scopeX", at.x).putFloat("scopeY", at.y) }
+    }
+
+    /** Where the picker of an export's folder opens: at the last one picked, or at Pictures (the storage itself it refuses). */
+    fun exportsTo(context: Context): Uri =
+        store(context).getString("exportsTo", null)?.let(Uri::parse)
+            ?: DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:${Environment.DIRECTORY_PICTURES}")
+
+    fun setExportsTo(context: Context, tree: Uri) = save(context) {
+        putString("exportsTo", DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree)).toString())
     }
 
     fun setScope(context: Context, i: Int) {

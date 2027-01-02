@@ -312,7 +312,7 @@ private fun Root() {
         written ?: return@LaunchedEffect
         haptics.performHapticFeedback(HapticFeedbackType.Confirm)
         android.media.MediaScannerConnection.scanFile(context, arrayOf(written), null, null)
-        val r = snackbar.showSnackbar(tr("Saved in Pictures/RawVibes"), tr("Share"), duration = SnackbarDuration.Long)
+        val r = snackbar.showSnackbar(tr("Saved in {}", Paths.label(File(written).parentFile!!)), tr("Share"), duration = SnackbarDuration.Long)
         if (r == SnackbarResult.ActionPerformed) {
             val file = File(written)
             val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)

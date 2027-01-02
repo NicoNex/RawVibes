@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: RawVibes\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2027-01-02 13:58+0100\n"
+"POT-Creation-Date: 2027-01-02 17:04+0100\n"
 "PO-Revision-Date: 2026-10-21 19:30+0200\n"
 "Last-Translator: Nicolò Santamaria\n"
 "Language-Team: Italian\n"
@@ -16,9 +16,9 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
-#: gtk/src/crop_ui.rs:60 gtk/src/main.rs:6764 qt/qml/Main.qml:378
+#: gtk/src/crop_ui.rs:60 gtk/src/main.rs:6860 qt/qml/Main.qml:378
 #: qt/qml/PhotoPage.qml:198 swift/RawVibes/Editor/Inspector.swift:299
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Editor.kt:570
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Editor.kt:581
 msgid "Edit crop"
 msgstr "Modifica ritaglio"
 
@@ -41,13 +41,13 @@ msgstr "Proporzioni"
 
 #: gtk/src/crop_ui.rs:84 gtk/src/crop_ui.rs:87 qt/qml/PhotoPage.qml:173
 #: swift/RawVibes/Editor/Inspector.swift:287
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Controls.kt:181
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Controls.kt:184
 msgid "Swap orientation"
 msgstr "Inverti orientamento"
 
 #: gtk/src/crop_ui.rs:94 qt/qml/PhotoPage.qml:182
 #: swift/RawVibes/Editor/Inspector.swift:292
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:137
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:157
 msgid "Straighten"
 msgstr "Raddrizza"
 
@@ -66,41 +66,41 @@ msgstr "Raddrizza lungo una linea"
 #: swift/RawVibes/Editor/Controls.swift:86
 #: swift/RawVibes/Editor/GradeTools.swift:244
 #: swift/RawVibes/Editor/Inspector.swift:302
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Controls.kt:186
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Controls.kt:189
 msgid "Reset"
 msgstr "Ripristina"
 
 #: gtk/src/crop_ui.rs:125 qt/qml/PhotoPage.qml:160
 #: swift/RawVibes/Editor/Inspector.swift:284
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:165
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:184
 msgid "Crop"
 msgstr "Ritaglio"
 
-#: gtk/src/export_ui.rs:26 shell/src/view.rs:728
+#: gtk/src/export_ui.rs:26 shell/src/view.rs:736
 msgid "JPEG · 8-bit, for sharing"
 msgstr "JPEG · 8 bit, per condividere"
 
-#: gtk/src/export_ui.rs:27 shell/src/view.rs:729
+#: gtk/src/export_ui.rs:27 shell/src/view.rs:737
 msgid "JPEG HDR · gain map, brighter highlights on HDR screens"
 msgstr "JPEG HDR · gain map, luci più brillanti sugli schermi HDR"
 
-#: gtk/src/export_ui.rs:28 shell/src/view.rs:730
+#: gtk/src/export_ui.rs:28 shell/src/view.rs:738
 msgid "JPEG XL HDR · Rec.2100 PQ, small files"
 msgstr "JPEG XL HDR · Rec.2100 PQ, file piccoli"
 
-#: gtk/src/export_ui.rs:29 shell/src/view.rs:731
+#: gtk/src/export_ui.rs:29 shell/src/view.rs:739
 msgid "AVIF HDR · Rec.2100 PQ, for the web"
 msgstr "AVIF HDR · Rec.2100 PQ, per il web"
 
-#: gtk/src/export_ui.rs:30 shell/src/view.rs:732
+#: gtk/src/export_ui.rs:30 shell/src/view.rs:740
 msgid "PNG HDR · 16-bit Rec.2100 PQ, lossless"
 msgstr "PNG HDR · 16 bit Rec.2100 PQ, senza perdita"
 
-#: gtk/src/export_ui.rs:31 shell/src/view.rs:733
+#: gtk/src/export_ui.rs:31 shell/src/view.rs:741
 msgid "PNG · 16-bit, lossless"
 msgstr "PNG · 16 bit, senza perdita"
 
-#: gtk/src/export_ui.rs:32 shell/src/view.rs:734
+#: gtk/src/export_ui.rs:32 shell/src/view.rs:742
 msgid "TIFF · 16-bit, for print and editing"
 msgstr "TIFF · 16 bit, per stampa e ritocco"
 
@@ -111,31 +111,31 @@ msgstr "Formato"
 
 #: gtk/src/export_ui.rs:56 qt/qml/ExportDialog.qml:37
 #: swift/RawVibes/Editor/Export.swift:107
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Dialogs.kt:221
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Dialogs.kt:301
 msgid "Quality"
 msgstr "Qualità"
 
 #: gtk/src/export_ui.rs:61 qt/qml/ExportDialog.qml:44
 #: swift/RawVibes/Editor/Export.swift:119
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Dialogs.kt:228
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Dialogs.kt:308
 msgid "HDR headroom"
 msgstr "Headroom HDR"
 
-#: gtk/src/export_ui.rs:62 gtk/src/library_ui.rs:128 gtk/src/main.rs:3874
+#: gtk/src/export_ui.rs:62 gtk/src/library_ui.rs:128 gtk/src/main.rs:3959
 #: gtk/src/masks_ui.rs:514 shell/src/view.rs:102 qt/qml/ExportDialog.qml:46
 #: qt/qml/MaskShapes.qml:93 qt/qml/PhotoPage.qml:287
 #: swift/RawVibes/Editor/Export.swift:121
 #: swift/RawVibes/Editor/Inspector.swift:348
 #: swift/RawVibes/Editor/MasksPage.swift:319
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Dialogs.kt:226
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Dialogs.kt:306
 #: android/app/src/main/kotlin/com/niconex/rawvibes/Masks.kt:98
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:194
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:213
 msgid "Size"
 msgstr "Dimensioni"
 
 #: gtk/src/export_ui.rs:63 qt/qml/ExportDialog.qml:48
 #: swift/RawVibes/Editor/Export.swift:122
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Dialogs.kt:227
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Dialogs.kt:307
 msgid "File size"
 msgstr "Peso del file"
 
@@ -157,36 +157,36 @@ msgstr "Ritaglio a piena risoluzione, con tutte le modifiche, in sRGB."
 msgid "Export…"
 msgstr "Esporta…"
 
-#: gtk/src/export_ui.rs:105 gtk/src/main.rs:5890 qt/qml/ExportDialog.qml:13
+#: gtk/src/export_ui.rs:105 gtk/src/main.rs:5981 qt/qml/ExportDialog.qml:13
 #: swift/RawVibes/Editor/Export.swift:150
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Dialogs.kt:213
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Dialogs.kt:293
 msgid "Export Photo"
 msgstr "Esporta foto"
 
-#: gtk/src/export_ui.rs:138 shell/src/view.rs:296
+#: gtk/src/export_ui.rs:138 shell/src/view.rs:297
 #, rust-format
 msgid "{} stops above SDR white · set in the Photo tab"
 msgstr "{} stop sopra il bianco SDR · si imposta nel tab Foto"
 
-#: gtk/src/export_ui.rs:152 shell/src/view.rs:297
+#: gtk/src/export_ui.rs:152 shell/src/view.rs:298
 #, rust-format
 msgid "{} photos, each with its own edits, into a folder"
 msgstr "{} foto, ognuna con le sue modifiche, in una cartella"
 
-#: gtk/src/export_ui.rs:165 shell/src/view.rs:295
+#: gtk/src/export_ui.rs:165 shell/src/view.rs:296
 #, rust-format
 msgid "{} × {} px"
 msgstr "{} × {} px"
 
 #: gtk/src/export_ui.rs:177 qt/qml/ExportDialog.qml:62
 #: swift/RawVibes/Editor/Export.swift:144
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Dialogs.kt:231
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Dialogs.kt:311
 msgid "Developing…"
 msgstr "Sviluppo…"
 
 #: gtk/src/export_ui.rs:181 qt/qml/ExportDialog.qml:70
 #: swift/RawVibes/Editor/Export.swift:170
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Dialogs.kt:243
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Dialogs.kt:323
 msgid "Stop"
 msgstr "Ferma"
 
@@ -195,49 +195,49 @@ msgstr "Ferma"
 msgid "Saving…"
 msgstr "Salvataggio…"
 
-#: gtk/src/filmstrip.rs:94 shell/src/view.rs:698
+#: gtk/src/filmstrip.rs:94 shell/src/view.rs:706
 msgid "No label"
 msgstr "Nessuna etichetta"
 
-#: gtk/src/filmstrip.rs:95 gtk/src/main.rs:3305 gtk/src/main.rs:3758
-#: shell/src/view.rs:699 qt/qml/GradeTools.qml:48 qt/qml/Mixer.qml:11
+#: gtk/src/filmstrip.rs:95 gtk/src/main.rs:3338 gtk/src/main.rs:3449
+#: gtk/src/main.rs:3842 shell/src/view.rs:623 shell/src/view.rs:707
+#: qt/qml/BlackAndWhite.qml:10 qt/qml/GradeTools.qml:51 qt/qml/Mixer.qml:9
 #: swift/RawVibes/Editor/GradeTools.swift:51
 #: swift/RawVibes/Editor/GradeTools.swift:453
-#: swift/RawVibes/Editor/GradeTools.swift:483
-#: swift/RawVibes/Editor/GradeTools.swift:492
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Controls.kt:228
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Controls.kt:260
+#: swift/RawVibes/Editor/GradeTools.swift:486
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Controls.kt:231
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Controls.kt:267
 msgid "Red"
 msgstr "Rosso"
 
-#: gtk/src/filmstrip.rs:96 shell/src/view.rs:700
-#: swift/RawVibes/Editor/GradeTools.swift:483
+#: gtk/src/filmstrip.rs:96 gtk/src/main.rs:3449 shell/src/view.rs:623
+#: shell/src/view.rs:708
 msgid "Yellow"
 msgstr "Giallo"
 
-#: gtk/src/filmstrip.rs:97 gtk/src/main.rs:3305 gtk/src/main.rs:3759
-#: shell/src/view.rs:701 qt/qml/GradeTools.qml:48 qt/qml/Mixer.qml:11
+#: gtk/src/filmstrip.rs:97 gtk/src/main.rs:3338 gtk/src/main.rs:3449
+#: gtk/src/main.rs:3843 shell/src/view.rs:623 shell/src/view.rs:709
+#: qt/qml/BlackAndWhite.qml:10 qt/qml/GradeTools.qml:51 qt/qml/Mixer.qml:9
 #: swift/RawVibes/Editor/GradeTools.swift:51
 #: swift/RawVibes/Editor/GradeTools.swift:453
-#: swift/RawVibes/Editor/GradeTools.swift:484
-#: swift/RawVibes/Editor/GradeTools.swift:492
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Controls.kt:228
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Controls.kt:260
+#: swift/RawVibes/Editor/GradeTools.swift:486
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Controls.kt:231
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Controls.kt:267
 msgid "Green"
 msgstr "Verde"
 
-#: gtk/src/filmstrip.rs:98 gtk/src/main.rs:3305 gtk/src/main.rs:3760
-#: shell/src/view.rs:702 qt/qml/GradeTools.qml:48 qt/qml/Mixer.qml:11
+#: gtk/src/filmstrip.rs:98 gtk/src/main.rs:3338 gtk/src/main.rs:3449
+#: gtk/src/main.rs:3844 shell/src/view.rs:623 shell/src/view.rs:710
+#: qt/qml/BlackAndWhite.qml:10 qt/qml/GradeTools.qml:51 qt/qml/Mixer.qml:9
 #: swift/RawVibes/Editor/GradeTools.swift:51
 #: swift/RawVibes/Editor/GradeTools.swift:453
-#: swift/RawVibes/Editor/GradeTools.swift:484
-#: swift/RawVibes/Editor/GradeTools.swift:492
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Controls.kt:228
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Controls.kt:260
+#: swift/RawVibes/Editor/GradeTools.swift:486
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Controls.kt:231
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Controls.kt:267
 msgid "Blue"
 msgstr "Blu"
 
-#: gtk/src/filmstrip.rs:99 shell/src/view.rs:703
+#: gtk/src/filmstrip.rs:99 shell/src/view.rs:711
 msgid "Purple"
 msgstr "Viola"
 
@@ -251,7 +251,7 @@ msgid "Add photos"
 msgstr "Aggiungi foto"
 
 #: gtk/src/filmstrip.rs:125 gtk/src/library_ui.rs:115 shell/src/view.rs:89
-#: shell/src/view.rs:709 swift/RawVibes/Library/LibraryView.swift:270
+#: shell/src/view.rs:717 swift/RawVibes/Library/LibraryView.swift:270
 msgid "All photos"
 msgstr "Tutte le foto"
 
@@ -289,56 +289,56 @@ msgstr "Modifica questa foto"
 msgid "{} stars ({})"
 msgstr "{} stelle ({})"
 
-#: gtk/src/lab_page.rs:58 shell/src/view.rs:571
+#: gtk/src/lab_page.rs:58 shell/src/view.rs:572
 msgid "current grade"
 msgstr "grade corrente"
 
-#: gtk/src/lab_page.rs:59 shell/src/view.rs:572
+#: gtk/src/lab_page.rs:59 shell/src/view.rs:573
 #, rust-format
 msgid "conversion to {}"
 msgstr "conversione in {}"
 
-#: gtk/src/lab_page.rs:61 gtk/src/lab_page.rs:388 shell/src/view.rs:574
-#: qt/qml/LayerRow.qml:53 swift/RawVibes/Editor/GradeTools.swift:607
+#: gtk/src/lab_page.rs:61 gtk/src/lab_page.rs:388 shell/src/view.rs:575
+#: qt/qml/LayerRow.qml:53 swift/RawVibes/Editor/GradeTools.swift:603
 #: android/app/src/main/kotlin/com/niconex/rawvibes/Lab.kt:107
 #, rust-format
 msgid "Input: {}"
 msgstr "Ingresso: {}"
 
-#: gtk/src/lab_page.rs:69 shell/src/view.rs:582
+#: gtk/src/lab_page.rs:69 shell/src/view.rs:583
 #, rust-format
 msgid "converted to {}"
 msgstr "convertito in {}"
 
-#: gtk/src/lab_page.rs:81 shell/src/view.rs:594
+#: gtk/src/lab_page.rs:81 shell/src/view.rs:595
 #, rust-format
 msgid "mix of {}"
 msgstr "miscela di {}"
 
-#: gtk/src/lab_page.rs:92 shell/src/view.rs:605
+#: gtk/src/lab_page.rs:92 shell/src/view.rs:606
 #, rust-format
 msgid "Output: {}"
 msgstr "Uscita: {}"
 
 #: gtk/src/lab_page.rs:98 qt/qml/LabPage.qml:59 qt/qml/Looks.qml:25
-#: swift/RawVibes/Editor/GradeTools.swift:561
+#: swift/RawVibes/Editor/GradeTools.swift:557
 #: android/app/src/main/kotlin/com/niconex/rawvibes/Lab.kt:78
 msgid "Chain"
 msgstr "Catena"
 
 #: gtk/src/lab_page.rs:98 qt/qml/LabPage.qml:59 qt/qml/Looks.qml:25
-#: swift/RawVibes/Editor/GradeTools.swift:561
+#: swift/RawVibes/Editor/GradeTools.swift:557
 #: android/app/src/main/kotlin/com/niconex/rawvibes/Lab.kt:78
 msgid "Mix"
 msgstr "Miscela"
 
-#: gtk/src/lab_page.rs:110 shell/src/view.rs:610
+#: gtk/src/lab_page.rs:110 shell/src/view.rs:611
 msgid "Chain: layers apply one after another; intensity fades each step."
 msgstr ""
 "Catena: i livelli si applicano uno dopo l'altro; l'intensità sfuma ogni "
 "passo."
 
-#: gtk/src/lab_page.rs:115 shell/src/view.rs:615
+#: gtk/src/lab_page.rs:115 shell/src/view.rs:616
 msgid ""
 "Mix: every LUT gets the same input; outputs are averaged in OKLab weighted "
 "by intensity (below 100% the rest is the neutral image). Conversions apply "
@@ -371,7 +371,7 @@ msgstr "LUT da file…"
 msgid "LUT selected in the browser"
 msgstr "LUT selezionato nel browser"
 
-#: gtk/src/lab_page.rs:163 gtk/src/lab_page.rs:328 shell/src/view.rs:548
+#: gtk/src/lab_page.rs:163 gtk/src/lab_page.rs:328 shell/src/view.rs:549
 #: qt/qml/LabPage.qml:25 swift/RawVibes/Editor/LutLab.swift:18
 #: android/app/src/main/kotlin/com/niconex/rawvibes/Lab.kt:55
 msgid "Current grade"
@@ -472,27 +472,27 @@ msgstr "Disattiva {}"
 msgid "Switch on {}"
 msgstr "Attiva {}"
 
-#: gtk/src/lab_page.rs:329 shell/src/view.rs:549
+#: gtk/src/lab_page.rs:329 shell/src/view.rs:550
 msgid "Conversion"
 msgstr "Conversione"
 
 #: gtk/src/lab_page.rs:353 qt/qml/LayerRow.qml:40
-#: swift/RawVibes/Editor/GradeTools.swift:594
+#: swift/RawVibes/Editor/GradeTools.swift:590
 #: android/app/src/main/kotlin/com/niconex/rawvibes/Lab.kt:96
 msgid "Move up"
 msgstr "Sposta su"
 
 #: gtk/src/lab_page.rs:354 qt/qml/LayerRow.qml:41
-#: swift/RawVibes/Editor/GradeTools.swift:595
+#: swift/RawVibes/Editor/GradeTools.swift:591
 #: android/app/src/main/kotlin/com/niconex/rawvibes/Lab.kt:97
 msgid "Move down"
 msgstr "Sposta giù"
 
-#: gtk/src/lab_page.rs:355 gtk/src/main.rs:3402 qt/qml/LayerRow.qml:42
+#: gtk/src/lab_page.rs:355 gtk/src/main.rs:3499 qt/qml/LayerRow.qml:42
 #: qt/qml/MatchPanel.qml:47 qt/qml/Presets.qml:47
 #: swift/RawVibes/Editor/Export.swift:219
-#: swift/RawVibes/Editor/GradeTools.swift:596
-#: swift/RawVibes/Editor/GradeTools.swift:649
+#: swift/RawVibes/Editor/GradeTools.swift:592
+#: swift/RawVibes/Editor/GradeTools.swift:645
 #: android/app/src/main/kotlin/com/niconex/rawvibes/Develop.kt:124
 #: android/app/src/main/kotlin/com/niconex/rawvibes/Lab.kt:98
 #: android/app/src/main/kotlin/com/niconex/rawvibes/Looks.kt:75
@@ -502,49 +502,49 @@ msgid "Remove"
 msgstr "Rimuovi"
 
 #: gtk/src/lab_page.rs:374 qt/qml/LayerRow.qml:59
-#: swift/RawVibes/Editor/GradeTools.swift:610
+#: swift/RawVibes/Editor/GradeTools.swift:606
 #: android/app/src/main/kotlin/com/niconex/rawvibes/Lab.kt:109
 msgid "This LUT was made for:"
 msgstr "Questo LUT è stato creato per:"
 
 #: gtk/src/lab_page.rs:375 qt/qml/LayerRow.qml:59
-#: swift/RawVibes/Editor/GradeTools.swift:610
+#: swift/RawVibes/Editor/GradeTools.swift:606
 #: android/app/src/main/kotlin/com/niconex/rawvibes/Lab.kt:109
 msgid "Convert the signal to"
 msgstr "Converti il segnale in"
 
 #: gtk/src/lab_page.rs:391 qt/qml/LayerRow.qml:47
-#: swift/RawVibes/Editor/GradeTools.swift:602
+#: swift/RawVibes/Editor/GradeTools.swift:598
 #: android/app/src/main/kotlin/com/niconex/rawvibes/Lab.kt:102
 msgid "Intensity"
 msgstr "Intensità"
 
-#: gtk/src/lens_ui.rs:31 shell/src/view.rs:717
+#: gtk/src/lens_ui.rs:31 shell/src/view.rs:725
 #, rust-format
 msgid "{} · automatic"
 msgstr "{} · automatico"
 
-#: gtk/src/lens_ui.rs:32 shell/src/view.rs:718
+#: gtk/src/lens_ui.rs:32 shell/src/view.rs:726
 #, rust-format
 msgid "{} · chosen"
 msgstr "{} · scelto"
 
-#: gtk/src/lens_ui.rs:33 shell/src/view.rs:719
+#: gtk/src/lens_ui.rs:33 shell/src/view.rs:727
 #, rust-format
 msgid "{}: type in the focal length"
 msgstr "{}: inserisci la lunghezza focale"
 
-#: gtk/src/lens_ui.rs:34 shell/src/view.rs:720
+#: gtk/src/lens_ui.rs:34 shell/src/view.rs:728
 msgid "None found"
 msgstr "Nessuno trovato"
 
-#: gtk/src/lens_ui.rs:35 gtk/src/lens_ui.rs:62 shell/src/view.rs:721
+#: gtk/src/lens_ui.rs:35 gtk/src/lens_ui.rs:62 shell/src/view.rs:729
 #: qt/qml/LensProfile.qml:76 swift/RawVibes/Editor/Inspector.swift:382
 #: android/app/src/main/kotlin/com/niconex/rawvibes/Develop.kt:96
 msgid "No profile"
 msgstr "Nessun profilo"
 
-#: gtk/src/lens_ui.rs:36 shell/src/view.rs:722
+#: gtk/src/lens_ui.rs:36 shell/src/view.rs:730
 msgid "No lens database: install lensfun"
 msgstr "Nessun database obiettivi: installa lensfun"
 
@@ -601,8 +601,8 @@ msgstr "Data di scatto"
 msgid "Date modified"
 msgstr "Data di modifica"
 
-#: gtk/src/library_ui.rs:126 gtk/src/library_ui.rs:705 gtk/src/main.rs:6753
-#: gtk/src/main.rs:6799 shell/src/view.rs:100 qt/qml/Main.qml:366
+#: gtk/src/library_ui.rs:126 gtk/src/library_ui.rs:705 gtk/src/main.rs:6849
+#: gtk/src/main.rs:6895 shell/src/view.rs:100 qt/qml/Main.qml:366
 #: qt/qml/Main.qml:406 qt/qml/Stars.qml:22
 #: swift/RawVibes/Library/LibraryView.swift:572
 msgid "Stars"
@@ -702,7 +702,7 @@ msgstr "Mostra"
 msgid "Sort by"
 msgstr "Ordina per"
 
-#: gtk/src/library_ui.rs:369 gtk/src/main.rs:6802 qt/qml/Library.qml:109
+#: gtk/src/library_ui.rs:369 gtk/src/main.rs:6898 qt/qml/Library.qml:109
 #: qt/qml/Main.qml:409 swift/RawVibes/Library/LibraryView.swift:44
 #: swift/RawVibes/Library/LibraryView.swift:85
 msgid "Select all"
@@ -764,7 +764,7 @@ msgstr "Impossibile leggere questa cartella"
 msgid "No photos here"
 msgstr "Nessuna foto qui"
 
-#: gtk/src/library_ui.rs:761 gtk/src/main.rs:6798 qt/qml/Main.qml:405
+#: gtk/src/library_ui.rs:761 gtk/src/main.rs:6894 qt/qml/Main.qml:405
 #: qt/qml/PickCircle.qml:14
 msgid "Select or unselect the photo"
 msgstr "Seleziona o deseleziona la foto"
@@ -785,11 +785,11 @@ msgstr "Bilanciata"
 msgid "Best"
 msgstr "Migliore"
 
-#: gtk/src/main.rs:716 shell/src/app.rs:1102
+#: gtk/src/main.rs:716 shell/src/app.rs:1104
 msgid "GPU unavailable"
 msgstr "GPU non disponibile"
 
-#: gtk/src/main.rs:746 gtk/src/main.rs:6760 qt/qml/Main.qml:374
+#: gtk/src/main.rs:746 gtk/src/main.rs:6856 qt/qml/Main.qml:374
 #: swift/RawVibes/Editor/EditorView.swift:97
 msgid "Test chart"
 msgstr "Test chart"
@@ -798,7 +798,7 @@ msgstr "Test chart"
 msgid "Export the LUT Lab result · 33³ .cube (Ctrl+E)"
 msgstr "Esporta il risultato di LUT Lab · .cube 33³ (Ctrl+E)"
 
-#: gtk/src/main.rs:782 gtk/src/main.rs:4447 qt/qml/Main.qml:176
+#: gtk/src/main.rs:782 gtk/src/main.rs:4533 qt/qml/Main.qml:176
 msgid "Export the edited photo (Ctrl+E)"
 msgstr "Esporta la foto modificata (Ctrl+E)"
 
@@ -806,7 +806,7 @@ msgstr "Esporta la foto modificata (Ctrl+E)"
 msgid "LUT formats"
 msgstr "Formati LUT"
 
-#: gtk/src/main.rs:784 gtk/src/main.rs:4448 qt/qml/Main.qml:185
+#: gtk/src/main.rs:784 gtk/src/main.rs:4534 qt/qml/Main.qml:185
 msgid "Photo and LUT formats"
 msgstr "Formati foto e LUT"
 
@@ -815,53 +815,53 @@ msgstr "Formati foto e LUT"
 msgid "Colour label: {}"
 msgstr "Etichetta colore: {}"
 
-#: gtk/src/main.rs:996 shell/src/app/flows.rs:221
+#: gtk/src/main.rs:996 shell/src/app/flows.rs:237
 msgid "Edits pasted: Ctrl+Z undoes it"
 msgstr "Modifiche incollate: Ctrl+Z per annullare"
 
-#: gtk/src/main.rs:1025 gtk/src/main.rs:6598 shell/src/app/flows.rs:250
-#: shell/src/app/flows.rs:1699
+#: gtk/src/main.rs:1025 gtk/src/main.rs:6694 shell/src/app/flows.rs:266
+#: shell/src/app/flows.rs:1716
 msgid "Export stopped"
 msgstr "Esportazione fermata"
 
-#: gtk/src/main.rs:1049 shell/src/app/flows.rs:277
+#: gtk/src/main.rs:1049 shell/src/app/flows.rs:293
 #, rust-format
 msgid "{} photos exported to {}"
 msgstr "{} foto esportate in {}"
 
-#: gtk/src/main.rs:1051 shell/src/app/flows.rs:279
+#: gtk/src/main.rs:1051 shell/src/app/flows.rs:295
 #, rust-format
 msgid "{} photos exported, {} failed: {}"
 msgstr "{} foto esportate, {} non riuscite: {}"
 
-#: gtk/src/main.rs:1058 shell/src/app/flows.rs:287
+#: gtk/src/main.rs:1058 shell/src/app/flows.rs:303
 #, rust-format
 msgid "Photo {} of {}"
 msgstr "Foto {} di {}"
 
-#: gtk/src/main.rs:1064 shell/src/app/flows.rs:294
+#: gtk/src/main.rs:1064 shell/src/app/flows.rs:310
 #, rust-format
 msgid "{}: no longer in the filmstrip"
 msgstr "{}: non è più nella pellicola"
 
-#: gtk/src/main.rs:1099 shell/src/app/flows.rs:319
+#: gtk/src/main.rs:1099 shell/src/app/flows.rs:335
 #, rust-format
 msgid "{}: cannot export"
 msgstr "{}: impossibile esportare"
 
-#: gtk/src/main.rs:1216 shell/src/app/flows.rs:418
+#: gtk/src/main.rs:1216 shell/src/app/flows.rs:434
 msgid ""
 "Title, keywords and rights are too long for a JPEG: exported without them"
 msgstr ""
 "Titolo, parole chiave e diritti sono troppo lunghi per un JPEG: esportata "
 "senza"
 
-#: gtk/src/main.rs:1288 shell/src/app/flows.rs:508
+#: gtk/src/main.rs:1288 shell/src/app/flows.rs:525
 #, rust-format
 msgid "Cannot save the edits next to the photo: {}"
 msgstr "Impossibile salvare le modifiche accanto alla foto: {}"
 
-#: gtk/src/main.rs:1487 shell/src/app/flows.rs:698
+#: gtk/src/main.rs:1487 shell/src/app/flows.rs:715
 #, rust-format
 msgid "{} files skipped: not JPEG, TIFF, PNG or camera RAW"
 msgstr "{} file ignorati: non sono JPEG, TIFF, PNG o RAW"
@@ -875,48 +875,48 @@ msgstr "Impossibile salvare le stelle accanto alla foto: {}"
 msgid "Loading…"
 msgstr "Caricamento…"
 
-#: gtk/src/main.rs:1696 shell/src/app/flows.rs:858
+#: gtk/src/main.rs:1696 shell/src/app/flows.rs:875
 msgid "Matched by a preset"
 msgstr "Abbinamento da un preset"
 
-#: gtk/src/main.rs:1795 gtk/src/main.rs:6749 shell/src/app.rs:1128
+#: gtk/src/main.rs:1815 gtk/src/main.rs:6845 shell/src/app.rs:1130
 #: qt/qml/Main.qml:362 swift/RawVibes/App/Commands.swift:49
 #: swift/RawVibes/Editor/EditorView.swift:88
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Editor.kt:300
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Editor.kt:308
 msgid "Undo"
 msgstr "Annulla"
 
-#: gtk/src/main.rs:2024 gtk/src/main.rs:3253 qt/qml/PhotoPage.qml:30
+#: gtk/src/main.rs:2044 gtk/src/main.rs:3285 qt/qml/PhotoPage.qml:30
 #: swift/RawVibes/Editor/Inspector.swift:233
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Editor.kt:406
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Editor.kt:538
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Editor.kt:414
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Editor.kt:548
 msgid "RAW development: open a RAW file to use it"
 msgstr "Sviluppo RAW: apri un file RAW per usarlo"
 
-#: gtk/src/main.rs:2366 shell/src/view.rs:740
+#: gtk/src/main.rs:2386 shell/src/view.rs:748
 msgid "All"
 msgstr "Tutti"
 
-#: gtk/src/main.rs:2367 shell/src/view.rs:741
+#: gtk/src/main.rs:2387 shell/src/view.rs:749
 msgid "Essential"
 msgstr "Essenziali"
 
-#: gtk/src/main.rs:2368 shell/src/view.rs:742
+#: gtk/src/main.rs:2388 shell/src/view.rs:750
 msgid "Copyright only"
 msgstr "Solo copyright"
 
-#: gtk/src/main.rs:2369 gtk/src/meta_ui.rs:160 shell/src/view.rs:743
-#: shell/src/view.rs:801
+#: gtk/src/main.rs:2389 gtk/src/meta_ui.rs:160 shell/src/view.rs:751
+#: shell/src/view.rs:809
 msgid "None"
 msgstr "Nessuno"
 
-#: gtk/src/main.rs:2376 shell/src/view.rs:749
+#: gtk/src/main.rs:2396 shell/src/view.rs:757
 msgid "Everything the camera recorded, location and serial numbers included"
 msgstr ""
 "Tutto ciò che la fotocamera ha registrato, posizione e numeri di serie "
 "compresi"
 
-#: gtk/src/main.rs:2378 shell/src/view.rs:750
+#: gtk/src/main.rs:2398 shell/src/view.rs:758
 msgid ""
 "Camera, exposure, date, rights and description; no location, no serial "
 "numbers"
@@ -924,40 +924,40 @@ msgstr ""
 "Fotocamera, esposizione, data, diritti e descrizione; niente posizione né "
 "numeri di serie"
 
-#: gtk/src/main.rs:2380 shell/src/view.rs:751
+#: gtk/src/main.rs:2400 shell/src/view.rs:759
 msgid "Only the creator, copyright and contact"
 msgstr "Solo autore, copyright e contatti"
 
-#: gtk/src/main.rs:2381 shell/src/view.rs:752
+#: gtk/src/main.rs:2401 shell/src/view.rs:760
 msgid "No metadata at all"
 msgstr "Nessun metadato"
 
-#: gtk/src/main.rs:2391 qt/qml/PrefsDialog.qml:91
+#: gtk/src/main.rs:2411 qt/qml/PrefsDialog.qml:91
 #: swift/RawVibes/Shared/PreferencesView.swift:121
 #: android/app/src/main/kotlin/com/niconex/rawvibes/Info.kt:80
 msgid "Metadata in exported photos"
 msgstr "Metadati nelle foto esportate"
 
-#: gtk/src/main.rs:2404 qt/qml/PrefsDialog.qml:99
+#: gtk/src/main.rs:2424 qt/qml/PrefsDialog.qml:99
 #: swift/RawVibes/Shared/PreferencesView.swift:103
 #: swift/RawVibes/Shared/PreferencesView.swift:104
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Dialogs.kt:370
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Dialogs.kt:459
 msgid "File name suffix"
 msgstr "Suffisso del nome file"
 
-#: gtk/src/main.rs:2409 gtk/src/main.rs:4444 qt/qml/Main.qml:173
+#: gtk/src/main.rs:2429 gtk/src/main.rs:4530 qt/qml/Main.qml:173
 #: qt/qml/PrefsDialog.qml:89 swift/RawVibes/Editor/Export.swift:35
 #: swift/RawVibes/Editor/Export.swift:50 swift/RawVibes/Editor/Export.swift:166
 #: swift/RawVibes/Shared/PreferencesView.swift:12
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Dialogs.kt:243
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Dialogs.kt:369
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Editor.kt:340
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Dialogs.kt:323
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Dialogs.kt:458
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Editor.kt:348
 msgid "Export"
 msgstr "Esporta"
 
-#: gtk/src/main.rs:2410 qt/qml/PrefsDialog.qml:90
+#: gtk/src/main.rs:2430 qt/qml/PrefsDialog.qml:90
 #: swift/RawVibes/Shared/PreferencesView.swift:72
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Dialogs.kt:371
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Dialogs.kt:460
 msgid ""
 "Exported photos are named after the original plus this suffix (_edit when "
 "empty)."
@@ -965,15 +965,15 @@ msgstr ""
 "Le foto esportate prendono il nome dell'originale più questo suffisso (_edit "
 "se vuoto)."
 
-#: gtk/src/main.rs:2415 qt/qml/PrefsDialog.qml:105
+#: gtk/src/main.rs:2435 qt/qml/PrefsDialog.qml:105
 #: swift/RawVibes/Shared/PreferencesView.swift:78
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Dialogs.kt:375
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Dialogs.kt:464
 msgid "Author"
 msgstr "Autore"
 
-#: gtk/src/main.rs:2417 qt/qml/PrefsDialog.qml:106
+#: gtk/src/main.rs:2437 qt/qml/PrefsDialog.qml:106
 #: swift/RawVibes/Shared/PreferencesView.swift:91
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Dialogs.kt:382
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Dialogs.kt:471
 #, rust-format
 msgid ""
 "Written into every export whose photo leaves the field empty. In the "
@@ -983,313 +983,313 @@ msgstr ""
 "Scritti in ogni esportazione la cui foto lascia vuoto il campo. Nel "
 "copyright, {year} diventa l'anno dello scatto e {creator} l'autore."
 
-#: gtk/src/main.rs:2422 gtk/src/meta_ui.rs:84 qt/qml/MetaPage.qml:99
+#: gtk/src/main.rs:2442 gtk/src/meta_ui.rs:84 qt/qml/MetaPage.qml:99
 #: qt/qml/PrefsDialog.qml:107 swift/RawVibes/Editor/MetaPage.swift:70
 #: swift/RawVibes/Shared/PreferencesView.swift:79
 msgid "Creator"
 msgstr "Autore"
 
-#: gtk/src/main.rs:2423 gtk/src/meta_ui.rs:84 qt/qml/MetaPage.qml:103
+#: gtk/src/main.rs:2443 gtk/src/meta_ui.rs:84 qt/qml/MetaPage.qml:103
 #: qt/qml/PrefsDialog.qml:108 swift/RawVibes/Editor/MetaPage.swift:71
 #: swift/RawVibes/Shared/PreferencesView.swift:79
 msgid "Copyright"
 msgstr "Copyright"
 
-#: gtk/src/main.rs:2424 qt/qml/PrefsDialog.qml:109
+#: gtk/src/main.rs:2444 qt/qml/PrefsDialog.qml:109
 #: swift/RawVibes/Shared/PreferencesView.swift:79
 msgid "Email"
 msgstr "Email"
 
-#: gtk/src/main.rs:2425 qt/qml/PrefsDialog.qml:110
+#: gtk/src/main.rs:2445 qt/qml/PrefsDialog.qml:110
 #: swift/RawVibes/Shared/PreferencesView.swift:79
 msgid "Website"
 msgstr "Sito web"
 
-#: gtk/src/main.rs:2435 gtk/src/main.rs:2554 gtk/src/main.rs:4327
+#: gtk/src/main.rs:2455 gtk/src/main.rs:2574 gtk/src/main.rs:4413
 #: qt/qml/PrefsDialog.qml:20 qt/qml/Sidebar.qml:23
 #: swift/RawVibes/Shared/PreferencesView.swift:74
 msgid "Metadata"
 msgstr "Metadati"
 
-#: gtk/src/main.rs:2532 gtk/src/main.rs:2534
+#: gtk/src/main.rs:2552 gtk/src/main.rs:2554
 msgid "Colour label"
 msgstr "Etichetta colore"
 
-#: gtk/src/main.rs:2546 gtk/src/main.rs:4322 gtk/src/main.rs:6705
+#: gtk/src/main.rs:2566 gtk/src/main.rs:4408 gtk/src/main.rs:6801
 #: qt/qml/Sidebar.qml:23 swift/RawVibes/App/Commands.swift:71
 #: swift/RawVibes/Editor/Export.swift:56
 msgid "Photo"
 msgstr "Foto"
 
-#: gtk/src/main.rs:2546
+#: gtk/src/main.rs:2566
 msgid "Photo: develop, correct and crop (Alt+1)"
 msgstr "Foto: sviluppa, correggi e ritaglia (Alt+1)"
 
-#: gtk/src/main.rs:2547 gtk/src/main.rs:4323 qt/qml/Sidebar.qml:23
+#: gtk/src/main.rs:2567 gtk/src/main.rs:4409 qt/qml/Sidebar.qml:23
 msgid "Grade"
 msgstr "Grade"
 
-#: gtk/src/main.rs:2547
+#: gtk/src/main.rs:2567
 msgid "Grade: colour and looks (Alt+2)"
 msgstr "Grade: colore e look (Alt+2)"
 
-#: gtk/src/main.rs:2551 gtk/src/main.rs:4325 gtk/src/masks_ui.rs:403
+#: gtk/src/main.rs:2571 gtk/src/main.rs:4411 gtk/src/masks_ui.rs:403
 #: gtk/src/masks_ui.rs:634 qt/qml/MasksPage.qml:24 qt/qml/Sidebar.qml:23
 #: swift/RawVibes/Editor/MasksPage.swift:40
 #: swift/RawVibes/Shared/PreferencesView.swift:147
 msgid "Masks"
 msgstr "Maschere"
 
-#: gtk/src/main.rs:2552
+#: gtk/src/main.rs:2572
 msgid "Masks: adjust a part of the photo (Alt+3)"
 msgstr "Maschere: regola una parte della foto (Alt+3)"
 
-#: gtk/src/main.rs:2554
+#: gtk/src/main.rs:2574
 msgid "Metadata: title, keywords, rights (Alt+4)"
 msgstr "Metadati: titolo, parole chiave, diritti (Alt+4)"
 
-#: gtk/src/main.rs:2555 gtk/src/main.rs:4334 qt/qml/Sidebar.qml:23
+#: gtk/src/main.rs:2575 gtk/src/main.rs:4420 qt/qml/Sidebar.qml:23
 msgid "LUT Lab"
 msgstr "LUT Lab"
 
-#: gtk/src/main.rs:2555
+#: gtk/src/main.rs:2575
 msgid "LUT Lab: combine and convert LUTs (Alt+5)"
 msgstr "LUT Lab: combina e converti LUT (Alt+5)"
 
-#: gtk/src/main.rs:2603 gtk/src/main.rs:2611 qt/qml/Section.qml:54
+#: gtk/src/main.rs:2635 gtk/src/main.rs:2643 qt/qml/Section.qml:54
 #: swift/RawVibes/Editor/Controls.swift:207
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Editor.kt:481
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Editor.kt:489
 msgid "Disable section"
 msgstr "Disattiva sezione"
 
-#: gtk/src/main.rs:2611 qt/qml/Section.qml:54
+#: gtk/src/main.rs:2643 qt/qml/Section.qml:54
 #: swift/RawVibes/Editor/Controls.swift:207
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Editor.kt:481
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Editor.kt:489
 msgid "Enable section"
 msgstr "Attiva sezione"
 
-#: gtk/src/main.rs:2905 shell/src/view.rs:622
+#: gtk/src/main.rs:2937 shell/src/view.rs:630
 msgid "Reds"
 msgstr "Rossi"
 
-#: gtk/src/main.rs:2906 shell/src/view.rs:623
+#: gtk/src/main.rs:2938 shell/src/view.rs:631
 msgid "Oranges"
 msgstr "Arancioni"
 
-#: gtk/src/main.rs:2907 shell/src/view.rs:624
+#: gtk/src/main.rs:2939 shell/src/view.rs:632
 msgid "Yellows"
 msgstr "Gialli"
 
-#: gtk/src/main.rs:2908 shell/src/view.rs:625
+#: gtk/src/main.rs:2940 shell/src/view.rs:633
 msgid "Greens"
 msgstr "Verdi"
 
-#: gtk/src/main.rs:2909 shell/src/view.rs:626
+#: gtk/src/main.rs:2941 shell/src/view.rs:634
 msgid "Teals"
 msgstr "Verde acqua"
 
-#: gtk/src/main.rs:2910 shell/src/view.rs:627
+#: gtk/src/main.rs:2942 shell/src/view.rs:635
 msgid "Blues"
 msgstr "Blu"
 
-#: gtk/src/main.rs:2911 shell/src/view.rs:628
+#: gtk/src/main.rs:2943 shell/src/view.rs:636
 msgid "Purples"
 msgstr "Viola"
 
-#: gtk/src/main.rs:2912 shell/src/view.rs:629
+#: gtk/src/main.rs:2944 shell/src/view.rs:637
 msgid "Magentas"
 msgstr "Magenta"
 
-#: gtk/src/main.rs:3061 shell/src/view.rs:669
+#: gtk/src/main.rs:3093 shell/src/view.rs:677
 msgid "As shot"
 msgstr "Come scattato"
 
-#: gtk/src/main.rs:3064 shell/src/view.rs:672
+#: gtk/src/main.rs:3096 shell/src/view.rs:680
 msgid "Daylight"
 msgstr "Luce diurna"
 
-#: gtk/src/main.rs:3065 shell/src/view.rs:673
+#: gtk/src/main.rs:3097 shell/src/view.rs:681
 msgid "Cloudy"
 msgstr "Nuvoloso"
 
-#: gtk/src/main.rs:3066 shell/src/view.rs:674
+#: gtk/src/main.rs:3098 shell/src/view.rs:682
 msgid "Shade"
 msgstr "Ombra"
 
-#: gtk/src/main.rs:3067 shell/src/view.rs:675
+#: gtk/src/main.rs:3099 shell/src/view.rs:683
 msgid "Tungsten"
 msgstr "Tungsteno"
 
-#: gtk/src/main.rs:3068 shell/src/view.rs:676
+#: gtk/src/main.rs:3100 shell/src/view.rs:684
 msgid "Fluorescent"
 msgstr "Fluorescente"
 
-#: gtk/src/main.rs:3069 shell/src/view.rs:677
+#: gtk/src/main.rs:3101 shell/src/view.rs:685
 msgid "Flash"
 msgstr "Flash"
 
-#: gtk/src/main.rs:3071 gtk/src/main.rs:3863 shell/src/view.rs:64
-#: shell/src/view.rs:680
+#: gtk/src/main.rs:3103 gtk/src/main.rs:3948 shell/src/view.rs:64
+#: shell/src/view.rs:688
 msgid "Custom"
 msgstr "Personalizzato"
 
-#: gtk/src/main.rs:3076 qt/qml/PhotoPage.qml:74
+#: gtk/src/main.rs:3108 qt/qml/PhotoPage.qml:74
 #: swift/RawVibes/Editor/Inspector.swift:237
 msgid "White balance preset"
 msgstr "Preset di bilanciamento del bianco"
 
-#: gtk/src/main.rs:3091 qt/qml/PhotoPage.qml:79
+#: gtk/src/main.rs:3123 qt/qml/PhotoPage.qml:79
 #: swift/RawVibes/Editor/Inspector.swift:238
 msgid "Pick a neutral grey on the photo (Escape cancels)"
 msgstr "Scegli un grigio neutro sulla foto (Esc annulla)"
 
-#: gtk/src/main.rs:3094
+#: gtk/src/main.rs:3126
 msgid "White balance picker"
 msgstr "Contagocce del bilanciamento del bianco"
 
-#: gtk/src/main.rs:3102 gtk/src/main.rs:3604 qt/qml/GradeTools.qml:27
+#: gtk/src/main.rs:3134 gtk/src/main.rs:3701 qt/qml/GradeTools.qml:30
 #: qt/qml/PhotoPage.qml:87 swift/RawVibes/Editor/GradeTools.swift:38
 #: swift/RawVibes/Editor/Inspector.swift:243
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:132
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:210
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:152
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:229
 msgid "Temperature"
 msgstr "Temperatura"
 
-#: gtk/src/main.rs:3104 gtk/src/main.rs:3605 qt/qml/GradeTools.qml:28
+#: gtk/src/main.rs:3136 gtk/src/main.rs:3702 qt/qml/GradeTools.qml:31
 #: qt/qml/PhotoPage.qml:97 swift/RawVibes/Editor/GradeTools.swift:39
 #: swift/RawVibes/Editor/Inspector.swift:245
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:135
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:210
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:155
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:229
 msgid "Tint"
 msgstr "Tinta"
 
-#: gtk/src/main.rs:3109 qt/qml/PhotoPage.qml:67
+#: gtk/src/main.rs:3141 qt/qml/PhotoPage.qml:67
 #: swift/RawVibes/Editor/Inspector.swift:247
 msgid "As in camera: white balance as shot"
 msgstr "Come in camera: bilanciamento del bianco come scattato"
 
-#: gtk/src/main.rs:3113 qt/qml/PhotoPage.qml:63
+#: gtk/src/main.rs:3145 qt/qml/PhotoPage.qml:63
 #: swift/RawVibes/Editor/Inspector.swift:234
 msgid "Light and colour"
 msgstr "Luce e colore"
 
-#: gtk/src/main.rs:3114 qt/qml/PhotoPage.qml:65
+#: gtk/src/main.rs:3146 qt/qml/PhotoPage.qml:65
 #: swift/RawVibes/Editor/Inspector.swift:235
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:157
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:176
 msgid "White balance"
 msgstr "Bilanciamento del bianco"
 
-#: gtk/src/main.rs:3117 gtk/src/main.rs:3125 gtk/src/main.rs:3609
-#: gtk/src/meta_ui.rs:67 qt/qml/GradeTools.qml:35 qt/qml/MetaPage.qml:58
+#: gtk/src/main.rs:3149 gtk/src/main.rs:3157 gtk/src/main.rs:3706
+#: gtk/src/meta_ui.rs:67 qt/qml/GradeTools.qml:38 qt/qml/MetaPage.qml:58
 #: qt/qml/PhotoPage.qml:105 qt/qml/PhotoPage.qml:110
 #: swift/RawVibes/Editor/GradeTools.swift:43
 #: swift/RawVibes/Editor/Inspector.swift:250
 #: swift/RawVibes/Editor/Inspector.swift:251
 #: swift/RawVibes/Editor/MetaPage.swift:34
 #: android/app/src/main/kotlin/com/niconex/rawvibes/Info.kt:58
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:136
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:158
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:212
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:156
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:177
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:231
 msgid "Exposure"
 msgstr "Esposizione"
 
-#: gtk/src/main.rs:3121 qt/qml/PhotoPage.qml:107
+#: gtk/src/main.rs:3153 qt/qml/PhotoPage.qml:107
 #: swift/RawVibes/Editor/Inspector.swift:253
 msgid "As in camera: the exposure the camera asks for"
 msgstr "Come in camera: l'esposizione indicata dalla fotocamera"
 
-#: gtk/src/main.rs:3143 qt/qml/PhotoPage.qml:214
+#: gtk/src/main.rs:3175 qt/qml/PhotoPage.qml:214
 #: swift/RawVibes/Editor/Inspector.swift:308
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Controls.kt:199
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Controls.kt:202
 msgid "Classic"
 msgstr "Classica"
 
-#: gtk/src/main.rs:3143 gtk/src/masks_ui.rs:194 qt/qml/AiBadge.qml:7
+#: gtk/src/main.rs:3175 gtk/src/masks_ui.rs:194 qt/qml/AiBadge.qml:7
 #: qt/qml/PhotoPage.qml:214 swift/RawVibes/Editor/Inspector.swift:308
 #: swift/RawVibes/Editor/MasksPage.swift:206
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Controls.kt:199
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Controls.kt:202
 msgid "AI"
 msgstr "IA"
 
-#: gtk/src/main.rs:3146 qt/qml/PhotoPage.qml:216
+#: gtk/src/main.rs:3178 qt/qml/PhotoPage.qml:216
 msgid "Noise reduction method"
 msgstr "Metodo di riduzione rumore"
 
-#: gtk/src/main.rs:3155
+#: gtk/src/main.rs:3187
 msgid "AI noise reduction progress"
 msgstr "Avanzamento della riduzione rumore IA"
 
-#: gtk/src/main.rs:3158 qt/qml/PhotoPage.qml:224
+#: gtk/src/main.rs:3190 qt/qml/PhotoPage.qml:224
 #: swift/RawVibes/Editor/Inspector.swift:312
 msgid "Stop and use classic noise reduction"
 msgstr "Interrompi e usa la riduzione rumore classica"
 
-#: gtk/src/main.rs:3164 qt/qml/PhotoPage.qml:222
+#: gtk/src/main.rs:3196 qt/qml/PhotoPage.qml:222
 #: swift/RawVibes/Editor/Inspector.swift:311
 msgid "Denoising…"
 msgstr "Riduzione rumore…"
 
-#: gtk/src/main.rs:3171 gtk/src/main.rs:3399 qt/qml/MatchPanel.qml:40
-#: qt/qml/PhotoPage.qml:227 swift/RawVibes/Editor/GradeTools.swift:645
+#: gtk/src/main.rs:3203 gtk/src/main.rs:3496 qt/qml/MatchPanel.qml:40
+#: qt/qml/PhotoPage.qml:227 swift/RawVibes/Editor/GradeTools.swift:641
 #: swift/RawVibes/Editor/Inspector.swift:318
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:180
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:208
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:199
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:227
 msgid "Strength"
 msgstr "Intensità"
 
-#: gtk/src/main.rs:3172 gtk/src/main.rs:3699 qt/qml/GradeTools.qml:130
+#: gtk/src/main.rs:3204 gtk/src/main.rs:3783 qt/qml/GradeTools.qml:134
 #: qt/qml/PhotoPage.qml:228 swift/RawVibes/Editor/GradeTools.swift:184
 #: swift/RawVibes/Editor/Inspector.swift:320
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:180
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:244
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:199
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:267
 msgid "Luminance"
 msgstr "Luminanza"
 
-#: gtk/src/main.rs:3173 gtk/src/main.rs:3191 gtk/src/main.rs:3208
+#: gtk/src/main.rs:3205 gtk/src/main.rs:3223 gtk/src/main.rs:3240
 #: gtk/src/masks_ui.rs:604 qt/qml/MasksPage.qml:190 qt/qml/PhotoPage.qml:208
 #: qt/qml/PhotoPage.qml:230 qt/qml/PhotoPage.qml:245
 #: swift/RawVibes/Editor/Inspector.swift:305
 #: swift/RawVibes/Editor/Inspector.swift:321
 #: swift/RawVibes/Editor/Inspector.swift:331
 #: swift/RawVibes/Editor/MasksPage.swift:119
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:180
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:184
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:199
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:203
 msgid "Detail"
 msgstr "Dettaglio"
 
-#: gtk/src/main.rs:3175 qt/qml/PhotoPage.qml:233
+#: gtk/src/main.rs:3207 qt/qml/PhotoPage.qml:233
 #: swift/RawVibes/Editor/Inspector.swift:323
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:181
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:200
 msgid "Chrominance"
 msgstr "Crominanza"
 
-#: gtk/src/main.rs:3176 qt/qml/PhotoPage.qml:210
+#: gtk/src/main.rs:3208 qt/qml/PhotoPage.qml:210
 #: swift/RawVibes/Editor/Inspector.swift:306
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:178
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:197
 msgid "Noise reduction"
 msgstr "Riduzione del rumore"
 
-#: gtk/src/main.rs:3179 gtk/src/main.rs:3611 gtk/src/main.rs:3729
-#: qt/qml/GradeTools.qml:37 qt/qml/GradeTools.qml:61 qt/qml/PhotoPage.qml:118
+#: gtk/src/main.rs:3211 gtk/src/main.rs:3708 gtk/src/main.rs:3813
+#: qt/qml/GradeTools.qml:40 qt/qml/GradeTools.qml:64 qt/qml/PhotoPage.qml:118
 #: swift/RawVibes/Editor/GradeTools.swift:45
 #: swift/RawVibes/Editor/GradeTools.swift:55
 #: swift/RawVibes/Editor/Inspector.swift:257
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:160
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:212
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:179
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:231
 msgid "Highlights"
 msgstr "Alte luci"
 
-#: gtk/src/main.rs:3180 gtk/src/main.rs:3612 gtk/src/main.rs:3729
-#: qt/qml/GradeTools.qml:38 qt/qml/GradeTools.qml:61 qt/qml/PhotoPage.qml:119
+#: gtk/src/main.rs:3212 gtk/src/main.rs:3709 gtk/src/main.rs:3813
+#: qt/qml/GradeTools.qml:41 qt/qml/GradeTools.qml:64 qt/qml/PhotoPage.qml:119
 #: swift/RawVibes/Editor/GradeTools.swift:46
 #: swift/RawVibes/Editor/GradeTools.swift:55
 #: swift/RawVibes/Editor/Inspector.swift:258
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:160
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:212
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:179
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:231
 msgid "Shadows"
 msgstr "Ombre"
 
-#: gtk/src/main.rs:3182 qt/qml/PhotoPage.qml:120
+#: gtk/src/main.rs:3214 qt/qml/PhotoPage.qml:120
 #: swift/RawVibes/Editor/Inspector.swift:259
 msgid ""
 "Brightens or darkens whole areas and stops at their edges: no halos, detail "
@@ -1298,48 +1298,48 @@ msgstr ""
 "Schiarisce o scurisce aree intere e si ferma ai loro bordi: niente aloni, "
 "dettaglio conservato."
 
-#: gtk/src/main.rs:3184 qt/qml/PhotoPage.qml:116
+#: gtk/src/main.rs:3216 qt/qml/PhotoPage.qml:116
 #: swift/RawVibes/Editor/Inspector.swift:256
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:159
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:178
 msgid "Shadows and highlights"
 msgstr "Ombre e alte luci"
 
-#: gtk/src/main.rs:3186 gtk/src/masks_ui.rs:582 qt/qml/MasksPage.qml:211
+#: gtk/src/main.rs:3218 gtk/src/masks_ui.rs:582 qt/qml/MasksPage.qml:211
 #: qt/qml/PhotoPage.qml:125 swift/RawVibes/Editor/Inspector.swift:262
 #: swift/RawVibes/Editor/MasksPage.swift:128
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:163
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:182
 msgid "Dehaze"
 msgstr "Rimozione foschia"
 
-#: gtk/src/main.rs:3187 qt/qml/PhotoPage.qml:126
+#: gtk/src/main.rs:3219 qt/qml/PhotoPage.qml:126
 #: swift/RawVibes/Editor/Inspector.swift:263
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:163
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:182
 msgid "Local contrast"
 msgstr "Contrasto locale"
 
-#: gtk/src/main.rs:3188 qt/qml/PhotoPage.qml:123
+#: gtk/src/main.rs:3220 qt/qml/PhotoPage.qml:123
 #: swift/RawVibes/Editor/Inspector.swift:261
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:162
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:181
 msgid "Presence"
 msgstr "Presenza"
 
-#: gtk/src/main.rs:3194 gtk/src/masks_ui.rs:586 qt/qml/MasksPage.qml:195
+#: gtk/src/main.rs:3226 gtk/src/masks_ui.rs:586 qt/qml/MasksPage.qml:195
 #: qt/qml/PhotoPage.qml:239 swift/RawVibes/Editor/Inspector.swift:326
 #: swift/RawVibes/Editor/MasksPage.swift:121
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:183
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:202
 msgid "Motion blur"
 msgstr "Mosso"
 
-#: gtk/src/main.rs:3195 gtk/src/masks_ui.rs:587 qt/qml/MasksPage.qml:195
+#: gtk/src/main.rs:3227 gtk/src/masks_ui.rs:587 qt/qml/MasksPage.qml:195
 #: qt/qml/PhotoPage.qml:240 swift/RawVibes/Editor/Inspector.swift:327
 #: swift/RawVibes/Editor/MasksPage.swift:121
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:183
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:202
 msgid "Out of focus"
 msgstr "Fuori fuoco"
 
-#: gtk/src/main.rs:3198 qt/qml/PhotoPage.qml:242
+#: gtk/src/main.rs:3230 qt/qml/PhotoPage.qml:242
 #: swift/RawVibes/Editor/Inspector.swift:329
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Controls.kt:210
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Controls.kt:213
 msgid ""
 "For photos taken with a shaking camera, subjects that moved or focus that "
 "missed. To sharpen only a part, use the same sliders in a mask."
@@ -1347,157 +1347,141 @@ msgstr ""
 "Per foto mosse, soggetti in movimento o messa a fuoco mancata. Per "
 "correggere solo una parte usa gli stessi cursori in una maschera."
 
-#: gtk/src/main.rs:3200 gtk/src/masks_ui.rs:605 qt/qml/MasksPage.qml:192
+#: gtk/src/main.rs:3232 gtk/src/masks_ui.rs:605 qt/qml/MasksPage.qml:192
 #: qt/qml/PhotoPage.qml:236 swift/RawVibes/Editor/Inspector.swift:325
 #: swift/RawVibes/Editor/MasksPage.swift:120
 #: swift/RawVibes/Shared/PreferencesView.swift:147
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:183
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:202
 msgid "Deblur"
 msgstr "Togli sfocatura"
 
-#: gtk/src/main.rs:3203 qt/qml/PhotoPage.qml:247
+#: gtk/src/main.rs:3235 qt/qml/PhotoPage.qml:247
 #: swift/RawVibes/Editor/Inspector.swift:332
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:186
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:205
 msgid "Capture sharpening"
 msgstr "Nitidezza di cattura"
 
-#: gtk/src/main.rs:3204 qt/qml/PhotoPage.qml:248
+#: gtk/src/main.rs:3236 qt/qml/PhotoPage.qml:248
 #: swift/RawVibes/Editor/Inspector.swift:333
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:186
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:205
 msgid "Capture radius"
 msgstr "Raggio di cattura"
 
-#: gtk/src/main.rs:3205 qt/qml/PhotoPage.qml:249
+#: gtk/src/main.rs:3237 qt/qml/PhotoPage.qml:249
 #: swift/RawVibes/Editor/Inspector.swift:334
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:186
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:205
 msgid "Sharpening"
 msgstr "Nitidezza"
 
-#: gtk/src/main.rs:3206 qt/qml/PhotoPage.qml:250
+#: gtk/src/main.rs:3238 qt/qml/PhotoPage.qml:250
 #: swift/RawVibes/Editor/Inspector.swift:335
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:187
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:206
 msgid "Sharpening radius"
 msgstr "Raggio nitidezza"
 
-#: gtk/src/main.rs:3207 qt/qml/PhotoPage.qml:251
+#: gtk/src/main.rs:3239 qt/qml/PhotoPage.qml:251
 #: swift/RawVibes/Editor/Inspector.swift:336
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:187
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:206
 msgid "Sharpening threshold"
 msgstr "Soglia nitidezza"
 
-#: gtk/src/main.rs:3215 gtk/src/main.rs:3236 qt/qml/PhotoPage.qml:137
+#: gtk/src/main.rs:3247 gtk/src/main.rs:3268 qt/qml/PhotoPage.qml:137
 #: qt/qml/PhotoPage.qml:146 swift/RawVibes/Editor/Inspector.swift:269
 #: swift/RawVibes/Editor/Inspector.swift:275
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:168
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:187
 msgid "Distortion"
 msgstr "Distorsione"
 
-#: gtk/src/main.rs:3216 gtk/src/main.rs:3237 qt/qml/PhotoPage.qml:138
+#: gtk/src/main.rs:3248 gtk/src/main.rs:3269 qt/qml/PhotoPage.qml:138
 #: qt/qml/PhotoPage.qml:147 swift/RawVibes/Editor/Inspector.swift:270
 #: swift/RawVibes/Editor/Inspector.swift:276
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:168
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:187
 msgid "Vignetting"
 msgstr "Vignettatura"
 
-#: gtk/src/main.rs:3228 qt/qml/PhotoPage.qml:140
+#: gtk/src/main.rs:3260 qt/qml/PhotoPage.qml:140
 #: swift/RawVibes/Editor/Inspector.swift:271
 msgid "Chromatic aberration"
 msgstr "Aberrazione cromatica"
 
-#: gtk/src/main.rs:3228 qt/qml/PhotoPage.qml:140
+#: gtk/src/main.rs:3260 qt/qml/PhotoPage.qml:140
 #: swift/RawVibes/Editor/Inspector.swift:271
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Controls.kt:193
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Controls.kt:196
 msgid "The profile's lateral CA correction"
 msgstr "La correzione della CA laterale del profilo"
 
-#: gtk/src/main.rs:3233 qt/qml/PhotoPage.qml:145
+#: gtk/src/main.rs:3265 qt/qml/PhotoPage.qml:145
 #: swift/RawVibes/Editor/Inspector.swift:274
 msgid "Manual corrections"
 msgstr "Correzioni manuali"
 
-#: gtk/src/main.rs:3238 gtk/src/main.rs:3856 qt/qml/PhotoPage.qml:148
+#: gtk/src/main.rs:3270 gtk/src/main.rs:3941 qt/qml/PhotoPage.qml:148
 #: qt/qml/PhotoPage.qml:260 swift/RawVibes/Editor/Inspector.swift:277
 #: swift/RawVibes/Editor/Inspector.swift:341
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:171
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:191
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:190
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:210
 msgid "Midpoint"
 msgstr "Punto medio"
 
-#: gtk/src/main.rs:3239 qt/qml/PhotoPage.qml:149
+#: gtk/src/main.rs:3271 qt/qml/PhotoPage.qml:149
 #: swift/RawVibes/Editor/Inspector.swift:278
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:172
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:191
 msgid "Red/cyan fringe"
 msgstr "Frange rosso/ciano"
 
-#: gtk/src/main.rs:3240 qt/qml/PhotoPage.qml:150
+#: gtk/src/main.rs:3272 qt/qml/PhotoPage.qml:150
 #: swift/RawVibes/Editor/Inspector.swift:279
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:173
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:192
 msgid "Blue/yellow fringe"
 msgstr "Frange blu/giallo"
 
-#: gtk/src/main.rs:3241 qt/qml/PhotoPage.qml:151
+#: gtk/src/main.rs:3273 qt/qml/PhotoPage.qml:151
 #: swift/RawVibes/Editor/Inspector.swift:280
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:174
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:193
 msgid "Purple fringe"
 msgstr "Frange viola"
 
-#: gtk/src/main.rs:3242 qt/qml/PhotoPage.qml:152
+#: gtk/src/main.rs:3274 qt/qml/PhotoPage.qml:152
 #: swift/RawVibes/Editor/Inspector.swift:281
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:175
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:194
 msgid "Green fringe"
 msgstr "Frange verdi"
 
-#: gtk/src/main.rs:3244 qt/qml/PhotoPage.qml:154
+#: gtk/src/main.rs:3276 qt/qml/PhotoPage.qml:154
 #: swift/RawVibes/Editor/Inspector.swift:282
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Controls.kt:195
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Controls.kt:198
 msgid "Automatic chromatic aberration"
 msgstr "Aberrazione cromatica automatica"
 
-#: gtk/src/main.rs:3244 qt/qml/PhotoPage.qml:154
+#: gtk/src/main.rs:3276 qt/qml/PhotoPage.qml:154
 #: swift/RawVibes/Editor/Inspector.swift:282
 msgid "Removes red/cyan fringes"
 msgstr "Rimuove le frange rosse e ciano"
 
-#: gtk/src/main.rs:3249 qt/qml/PhotoPage.qml:131
+#: gtk/src/main.rs:3281 qt/qml/PhotoPage.qml:131
 #: swift/RawVibes/Editor/Inspector.swift:266
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:166
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:185
 msgid "Lens"
 msgstr "Obiettivo"
 
-#: gtk/src/main.rs:3290 qt/qml/CurveEditor.qml:152
+#: gtk/src/main.rs:3322 qt/qml/CurveEditor.qml:152
 #: swift/RawVibes/Editor/GradeTools.swift:318
 #: android/app/src/main/kotlin/com/niconex/rawvibes/Curves.kt:180
 msgid "Reset curve"
 msgstr "Ripristina curva"
 
-#: gtk/src/main.rs:3333 qt/qml/Mixer.qml:55
-#: swift/RawVibes/Editor/GradeTools.swift:512
-msgid ""
-"Like a colour filter on black & white film: more red brightens skin and "
-"darkens skies."
-msgstr ""
-"Come un filtro colorato sulla pellicola in bianco e nero: più rosso "
-"schiarisce la pelle e scurisce il cielo."
-
-#: gtk/src/main.rs:3343 qt/qml/Mixer.qml:19
-#: swift/RawVibes/Editor/GradeTools.swift:73
-#: swift/RawVibes/Editor/GradeTools.swift:490
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Controls.kt:258
-msgid "Black & white"
-msgstr "Bianco e nero"
-
-#: gtk/src/main.rs:3345 qt/qml/Mixer.qml:25
+#: gtk/src/main.rs:3347 qt/qml/PreserveLuminance.qml:6
 #: swift/RawVibes/Editor/GradeTools.swift:471
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Controls.kt:259
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Controls.kt:286
 msgid "Preserve luminance"
 msgstr "Mantieni la luminanza"
 
-#: gtk/src/main.rs:3346 qt/qml/Mixer.qml:25
+#: gtk/src/main.rs:3348 qt/qml/PreserveLuminance.qml:6
 #: swift/RawVibes/Editor/GradeTools.swift:471
 msgid "The mix changes colour, not brightness"
 msgstr "Il mix cambia il colore, non la luminosità"
 
-#: gtk/src/main.rs:3362 qt/qml/Mixer.qml:56
+#: gtk/src/main.rs:3383 qt/qml/Mixer.qml:36
 #: swift/RawVibes/Editor/GradeTools.swift:463
 msgid ""
 "Each output channel is a mix of the scene's red, green and blue; 100% of its "
@@ -1506,8 +1490,50 @@ msgstr ""
 "Ogni canale in uscita è un mix del rosso, del verde e del blu della scena; "
 "100% del proprio canale non cambia nulla."
 
-#: gtk/src/main.rs:3376 qt/qml/MatchPanel.qml:13
-#: swift/RawVibes/Editor/GradeTools.swift:653
+#: gtk/src/main.rs:3387 gtk/src/main.rs:3423 qt/qml/BlackAndWhite.qml:18
+#: qt/qml/GradeTools.qml:93 swift/RawVibes/Editor/GradeTools.swift:73
+#: swift/RawVibes/Editor/GradeTools.swift:484
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Controls.kt:260
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:248
+msgid "Black & white"
+msgstr "Bianco e nero"
+
+#: gtk/src/main.rs:3409 qt/qml/BlackAndWhite.qml:54
+#: swift/RawVibes/Editor/GradeTools.swift:508
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Controls.kt:278
+msgid ""
+"Like a colour filter on black & white film: more red brightens skin and "
+"darkens skies."
+msgstr ""
+"Come un filtro colorato sulla pellicola in bianco e nero: più rosso "
+"schiarisce la pelle e scurisce il cielo."
+
+#: gtk/src/main.rs:3412 qt/qml/BlackAndWhite.qml:55
+#: swift/RawVibes/Editor/GradeTools.swift:509
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Controls.kt:279
+msgid ""
+"The tools that only change colours are off. To tone the photo, use the "
+"colour wheels or the red, green and blue curves."
+msgstr ""
+"Gli strumenti che cambiano solo i colori sono disattivati. Per dare un tono "
+"alla foto, usa le ruote colore o le curve del rosso, del verde e del blu."
+
+#: gtk/src/main.rs:3422 qt/qml/GradeTools.qml:193
+#: swift/RawVibes/Editor/GradeTools.swift:118
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:276
+msgid "Channel mixer"
+msgstr "Miscelatore canali"
+
+#: gtk/src/main.rs:3449 shell/src/view.rs:623
+msgid "No filter"
+msgstr "Nessun filtro"
+
+#: gtk/src/main.rs:3449 shell/src/view.rs:623
+msgid "Orange"
+msgstr "Arancione"
+
+#: gtk/src/main.rs:3473 qt/qml/MatchPanel.qml:13
+#: swift/RawVibes/Editor/GradeTools.swift:649
 #: android/app/src/main/kotlin/com/niconex/rawvibes/Develop.kt:128
 msgid ""
 "Make this photo look like a reference: a film still, a photo you love. Tones "
@@ -1517,57 +1543,57 @@ msgstr ""
 "foto che ami. Toni e colori vengono abbinati; rifinisci il resto con gli "
 "altri strumenti."
 
-#: gtk/src/main.rs:3378 qt/qml/MatchPanel.qml:14
-#: swift/RawVibes/Editor/GradeTools.swift:655
+#: gtk/src/main.rs:3475 qt/qml/MatchPanel.qml:14
+#: swift/RawVibes/Editor/GradeTools.swift:651
 #: android/app/src/main/kotlin/com/niconex/rawvibes/Develop.kt:130
 msgid "Choose Reference…"
 msgstr "Scegli riferimento…"
 
-#: gtk/src/main.rs:3380 gtk/src/main.rs:5265 shell/src/app.rs:1440
-#: qt/qml/MatchPanel.qml:19 swift/RawVibes/Editor/GradeTools.swift:657
+#: gtk/src/main.rs:3477 gtk/src/main.rs:5351 shell/src/app.rs:1442
+#: qt/qml/MatchPanel.qml:19 swift/RawVibes/Editor/GradeTools.swift:653
 #: android/app/src/main/kotlin/com/niconex/rawvibes/Develop.kt:131
 msgid "Camera JPEG"
 msgstr "JPEG della fotocamera"
 
-#: gtk/src/main.rs:3381 qt/qml/MatchPanel.qml:20
-#: swift/RawVibes/Editor/GradeTools.swift:658
+#: gtk/src/main.rs:3478 qt/qml/MatchPanel.qml:20
+#: swift/RawVibes/Editor/GradeTools.swift:654
 msgid "As in camera: match the JPEG the camera embedded in the RAW"
 msgstr "Come in camera: allinea al JPEG che la fotocamera ha incluso nel RAW"
 
-#: gtk/src/main.rs:3396 qt/qml/MatchPanel.qml:35
-#: swift/RawVibes/Editor/GradeTools.swift:642
+#: gtk/src/main.rs:3493 qt/qml/MatchPanel.qml:35
+#: swift/RawVibes/Editor/GradeTools.swift:638
 #: android/app/src/main/kotlin/com/niconex/rawvibes/Develop.kt:119
 msgid "Reference photo"
 msgstr "Foto di riferimento"
 
-#: gtk/src/main.rs:3406 qt/qml/LensProfile.qml:23 qt/qml/MatchPanel.qml:46
-#: swift/RawVibes/Editor/GradeTools.swift:648
+#: gtk/src/main.rs:3503 qt/qml/LensProfile.qml:23 qt/qml/MatchPanel.qml:46
+#: swift/RawVibes/Editor/GradeTools.swift:644
 #: swift/RawVibes/Editor/Inspector.swift:373
 #: android/app/src/main/kotlin/com/niconex/rawvibes/Develop.kt:54
 #: android/app/src/main/kotlin/com/niconex/rawvibes/Develop.kt:123
 msgid "Change…"
 msgstr "Cambia…"
 
-#: gtk/src/main.rs:3432 qt/qml/PhotoPage.qml:47
+#: gtk/src/main.rs:3529 qt/qml/PhotoPage.qml:47
 #: swift/RawVibes/Editor/Inspector.swift:224
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Controls.kt:279
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Editor.kt:359
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Controls.kt:312
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Editor.kt:367
 msgid "HDR preview"
 msgstr "Anteprima HDR"
 
-#: gtk/src/main.rs:3433 qt/qml/PhotoPage.qml:48
+#: gtk/src/main.rs:3530 qt/qml/PhotoPage.qml:48
 #: swift/RawVibes/Editor/Inspector.swift:224
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Controls.kt:284
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Controls.kt:317
 msgid "On an HDR screen, the brighter highlights the HDR exports carry"
 msgstr "Su uno schermo HDR, le alte luci più brillanti degli export HDR"
 
-#: gtk/src/main.rs:3442 qt/qml/PhotoPage.qml:54
+#: gtk/src/main.rs:3539 qt/qml/PhotoPage.qml:54
 #: swift/RawVibes/Editor/Inspector.swift:227
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:155
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:174
 msgid "Headroom"
 msgstr "Headroom"
 
-#: gtk/src/main.rs:3448 qt/qml/PhotoPage.qml:58
+#: gtk/src/main.rs:3545 qt/qml/PhotoPage.qml:58
 #: swift/RawVibes/Editor/Inspector.swift:228
 msgid ""
 "Stops above SDR white the highlights of a RAW or log photo reach in the HDR "
@@ -1578,175 +1604,169 @@ msgstr ""
 "negli export HDR (JPEG HDR, JPEG XL, AVIF, PNG HDR). La foto SDR, il grade e "
 "la LUT restano come sono."
 
-#: gtk/src/main.rs:3480 qt/qml/Scopes.qml:20
+#: gtk/src/main.rs:3577 qt/qml/Scopes.qml:20
 #: swift/RawVibes/Editor/Inspector.swift:92
 msgid "Histogram"
 msgstr "Istogramma"
 
-#: gtk/src/main.rs:3481 qt/qml/Scopes.qml:20
+#: gtk/src/main.rs:3578 qt/qml/Scopes.qml:20
 #: swift/RawVibes/Editor/Inspector.swift:92
 msgid "Waveform"
 msgstr "Waveform"
 
-#: gtk/src/main.rs:3482 qt/qml/Scopes.qml:20
+#: gtk/src/main.rs:3579 qt/qml/Scopes.qml:20
 #: swift/RawVibes/Editor/Inspector.swift:92
 msgid "Vectorscope"
 msgstr "Vettorscopio"
 
-#: gtk/src/main.rs:3487 qt/qml/Scopes.qml:27
+#: gtk/src/main.rs:3584 qt/qml/Scopes.qml:27
 msgid "Skin tone line (K)"
 msgstr "Linea dell'incarnato (K)"
 
-#: gtk/src/main.rs:3492 gtk/src/main.rs:6762 qt/qml/Main.qml:376
+#: gtk/src/main.rs:3589 gtk/src/main.rs:6858 qt/qml/Main.qml:376
 #: swift/RawVibes/Editor/Inspector.swift:120
 msgid "Skin tone line"
 msgstr "Linea dell'incarnato"
 
-#: gtk/src/main.rs:3514 gtk/src/main.rs:4162 qt/qml/Scopes.qml:79
+#: gtk/src/main.rs:3611 gtk/src/main.rs:4248 qt/qml/Scopes.qml:79
 msgid "Drag to resize"
 msgstr "Trascina per ridimensionare"
 
-#: gtk/src/main.rs:3545 qt/qml/Sidebar.qml:58 qt/qml/Sidebar.qml:94
+#: gtk/src/main.rs:3642 qt/qml/Sidebar.qml:58 qt/qml/Sidebar.qml:94
 #: swift/RawVibes/Editor/Inspector.swift:93
 msgid "Keep scopes in view while scrolling"
 msgstr "Tieni gli scope in vista durante lo scorrimento"
 
-#: gtk/src/main.rs:3549
+#: gtk/src/main.rs:3646
 msgid "Pin scopes"
 msgstr "Fissa gli scope"
 
-#: gtk/src/main.rs:3550 qt/qml/Sidebar.qml:57 qt/qml/Sidebar.qml:93
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Editor.kt:356
+#: gtk/src/main.rs:3647 qt/qml/Sidebar.qml:57 qt/qml/Sidebar.qml:93
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Editor.kt:364
 msgid "Scopes"
 msgstr "Scope"
 
-#: gtk/src/main.rs:3555 gtk/src/main.rs:3571 qt/qml/PhotoPage.qml:34
-#: qt/qml/PhotoPage.qml:39 swift/RawVibes/Editor/GradeTools.swift:611
+#: gtk/src/main.rs:3652 gtk/src/main.rs:3668 qt/qml/PhotoPage.qml:34
+#: qt/qml/PhotoPage.qml:39 swift/RawVibes/Editor/GradeTools.swift:607
 #: swift/RawVibes/Editor/Inspector.swift:217
 #: swift/RawVibes/Editor/Inspector.swift:218
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:153
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:172
 msgid "Input profile"
 msgstr "Profilo di ingresso"
 
-#: gtk/src/main.rs:3572 qt/qml/PhotoPage.qml:45
+#: gtk/src/main.rs:3669 qt/qml/PhotoPage.qml:45
 #: swift/RawVibes/Editor/Inspector.swift:223
 msgid "HDR"
 msgstr "HDR"
 
-#: gtk/src/main.rs:3573 qt/qml/PhotoPage.qml:61
+#: gtk/src/main.rs:3670 qt/qml/PhotoPage.qml:61
 #: swift/RawVibes/Editor/Inspector.swift:231
 msgid "Not in the exported LUT"
 msgstr "Non nel LUT esportato"
 
-#: gtk/src/main.rs:3578 qt/qml/PhotoPage.qml:129
+#: gtk/src/main.rs:3675 qt/qml/PhotoPage.qml:129
 #: swift/RawVibes/Editor/Inspector.swift:265
 msgid "Geometry"
 msgstr "Geometria"
 
-#: gtk/src/main.rs:3584 qt/qml/GradePage.qml:14
+#: gtk/src/main.rs:3681 qt/qml/GradePage.qml:14
 #: swift/RawVibes/Editor/GradeTools.swift:9
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Editor.kt:255
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Editor.kt:539
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Editor.kt:263
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Editor.kt:549
 msgid "In the exported LUT"
 msgstr "Nel LUT esportato"
 
-#: gtk/src/main.rs:3590 qt/qml/GradePage.qml:36
+#: gtk/src/main.rs:3687 qt/qml/GradePage.qml:36
 #: swift/RawVibes/Editor/GradeTools.swift:17
 msgid "Reference match"
 msgstr "Abbinamento a un riferimento"
 
-#: gtk/src/main.rs:3606 qt/qml/GradeTools.qml:25
+#: gtk/src/main.rs:3703 qt/qml/GradeTools.qml:28
 #: swift/RawVibes/Editor/GradeTools.swift:37
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:210
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:229
 msgid "Warmth"
 msgstr "Calore"
 
-#: gtk/src/main.rs:3610 qt/qml/GradeTools.qml:36
+#: gtk/src/main.rs:3707 qt/qml/GradeTools.qml:39
 #: swift/RawVibes/Editor/GradeTools.swift:44
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:212
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:231
 msgid "Contrast"
 msgstr "Contrasto"
 
-#: gtk/src/main.rs:3613 qt/qml/GradeTools.qml:39
+#: gtk/src/main.rs:3710 qt/qml/GradeTools.qml:42
 #: swift/RawVibes/Editor/GradeTools.swift:47
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:212
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:231
 msgid "Whites"
 msgstr "Bianchi"
 
-#: gtk/src/main.rs:3614 qt/qml/GradeTools.qml:40
+#: gtk/src/main.rs:3711 qt/qml/GradeTools.qml:43
 #: swift/RawVibes/Editor/GradeTools.swift:48
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:212
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:231
 msgid "Blacks"
 msgstr "Neri"
 
-#: gtk/src/main.rs:3615 qt/qml/GradeTools.qml:33
+#: gtk/src/main.rs:3712 qt/qml/GradeTools.qml:36
 #: swift/RawVibes/Editor/GradeTools.swift:42
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:211
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:230
 msgid "Tone"
 msgstr "Tono"
 
-#: gtk/src/main.rs:3618 qt/qml/GradeTools.qml:187
-#: swift/RawVibes/Editor/GradeTools.swift:118
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:253
-msgid "Channel mixer"
-msgstr "Miscelatore canali"
-
-#: gtk/src/main.rs:3621 gtk/src/main.rs:3699 qt/qml/GradeTools.qml:91
-#: qt/qml/GradeTools.qml:130 swift/RawVibes/Editor/GradeTools.swift:76
+#: gtk/src/main.rs:3717 gtk/src/main.rs:3783 qt/qml/GradeTools.qml:102
+#: qt/qml/GradeTools.qml:134 swift/RawVibes/Editor/GradeTools.swift:76
 #: swift/RawVibes/Editor/GradeTools.swift:184
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:229
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:244
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:252
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:267
 msgid "Saturation"
 msgstr "Saturazione"
 
-#: gtk/src/main.rs:3622 qt/qml/GradeTools.qml:92
+#: gtk/src/main.rs:3718 qt/qml/GradeTools.qml:103
 #: swift/RawVibes/Editor/GradeTools.swift:77
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:229
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:252
 msgid "Vibrance"
 msgstr "Vividezza"
 
-#: gtk/src/main.rs:3623 gtk/src/main.rs:3699 qt/qml/GradeTools.qml:93
-#: qt/qml/GradeTools.qml:130 swift/RawVibes/Editor/GradeTools.swift:78
+#: gtk/src/main.rs:3719 gtk/src/main.rs:3783 qt/qml/GradeTools.qml:104
+#: qt/qml/GradeTools.qml:134 swift/RawVibes/Editor/GradeTools.swift:78
 #: swift/RawVibes/Editor/GradeTools.swift:184
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:229
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:244
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:252
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:267
 msgid "Hue"
 msgstr "Tonalità"
 
-#: gtk/src/main.rs:3624 qt/qml/GradeTools.qml:94
+#: gtk/src/main.rs:3720 qt/qml/GradeTools.qml:105
 #: swift/RawVibes/Editor/GradeTools.swift:79
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:229
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:252
 msgid "Shadow saturation"
 msgstr "Saturazione ombre"
 
-#: gtk/src/main.rs:3625 qt/qml/GradeTools.qml:95
+#: gtk/src/main.rs:3721 qt/qml/GradeTools.qml:106
 #: swift/RawVibes/Editor/GradeTools.swift:80
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:229
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:252
 msgid "Highlight saturation"
 msgstr "Saturazione alte luci"
 
-#: gtk/src/main.rs:3626 gtk/src/main.rs:3876 gtk/src/masks_ui.rs:131
-#: shell/src/view.rs:414 qt/qml/GradeTools.qml:89 qt/qml/PhotoPage.qml:288
+#: gtk/src/main.rs:3722 gtk/src/main.rs:3961 gtk/src/masks_ui.rs:131
+#: shell/src/view.rs:415 qt/qml/GradeTools.qml:99 qt/qml/PhotoPage.qml:288
 #: swift/RawVibes/Editor/GradeTools.swift:75
 #: swift/RawVibes/Editor/Inspector.swift:350
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:194
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:228
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:213
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:251
 msgid "Colour"
 msgstr "Colore"
 
-#: gtk/src/main.rs:3629 qt/qml/GradeTools.qml:180
+#: gtk/src/main.rs:3726 qt/qml/GradeTools.qml:186
 #: swift/RawVibes/Editor/GradeTools.swift:110
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:251
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:274
 msgid "Subtractive saturation"
 msgstr "Saturazione sottrattiva"
 
-#: gtk/src/main.rs:3630 qt/qml/GradeTools.qml:181
+#: gtk/src/main.rs:3727 qt/qml/GradeTools.qml:187
 #: swift/RawVibes/Editor/GradeTools.swift:111
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:251
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:274
 msgid "Colour density"
 msgstr "Densità del colore"
 
-#: gtk/src/main.rs:3632 qt/qml/GradeTools.qml:182
+#: gtk/src/main.rs:3730 qt/qml/GradeTools.qml:188
 #: swift/RawVibes/Editor/GradeTools.swift:114
 msgid ""
 "Film makes colour by adding dye, so richer colours are also deeper. "
@@ -1758,13 +1778,13 @@ msgstr ""
 "pigmento; la densità rende più profondi i colori saturi. I grigi non "
 "cambiano."
 
-#: gtk/src/main.rs:3634 qt/qml/GradeTools.qml:183
+#: gtk/src/main.rs:3732 qt/qml/GradeTools.qml:189
 #: swift/RawVibes/Editor/GradeTools.swift:115
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:251
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:274
 msgid "Soft light"
 msgstr "Luce soffusa"
 
-#: gtk/src/main.rs:3636 qt/qml/GradeTools.qml:184
+#: gtk/src/main.rs:3734 qt/qml/GradeTools.qml:190
 #: swift/RawVibes/Editor/GradeTools.swift:116
 msgid ""
 "Soft light deepens shadows and lifts highlights, as RawTherapee's; 30 is its "
@@ -1773,37 +1793,37 @@ msgstr ""
 "La luce soffusa scurisce le ombre e schiarisce le luci, come in RawTherapee; "
 "il suo valore predefinito è 30."
 
-#: gtk/src/main.rs:3638 qt/qml/GradeTools.qml:178
+#: gtk/src/main.rs:3736 qt/qml/GradeTools.qml:184
 #: swift/RawVibes/Editor/GradeTools.swift:108
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:250
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:273
 msgid "Film colour"
 msgstr "Colore pellicola"
 
-#: gtk/src/main.rs:3642 qt/qml/GradeTools.qml:158
+#: gtk/src/main.rs:3740 qt/qml/GradeTools.qml:164
 #: swift/RawVibes/Editor/GradeTools.swift:90
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:248
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:271
 msgid "Protection"
 msgstr "Protezione"
 
-#: gtk/src/main.rs:3643 qt/qml/GradeTools.qml:159
+#: gtk/src/main.rs:3741 qt/qml/GradeTools.qml:165
 #: swift/RawVibes/Editor/GradeTools.swift:91
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:248
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:271
 msgid "Evenness"
 msgstr "Uniformità"
 
-#: gtk/src/main.rs:3646 qt/qml/GradeTools.qml:161
+#: gtk/src/main.rs:3744 qt/qml/GradeTools.qml:167
 #: swift/RawVibes/Editor/GradeTools.swift:94
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:248
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:271
 msgid "Skin hue"
 msgstr "Tonalità dell'incarnato"
 
-#: gtk/src/main.rs:3647 qt/qml/GradeTools.qml:162
+#: gtk/src/main.rs:3745 qt/qml/GradeTools.qml:168
 #: swift/RawVibes/Editor/GradeTools.swift:95
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:248
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:271
 msgid "Hue range"
 msgstr "Ampiezza della tonalità"
 
-#: gtk/src/main.rs:3649 qt/qml/GradeTools.qml:171
+#: gtk/src/main.rs:3747 qt/qml/GradeTools.qml:177
 #: swift/RawVibes/Editor/GradeTools.swift:103
 msgid ""
 "Skin keeps the colour that warmth and tone give it, while the rest of the "
@@ -1814,9 +1834,9 @@ msgstr ""
 "grade, l'abbinamento a un riferimento e i LUT cambiano tutto intorno. "
 "L'uniformità avvicina i suoi rossi e i suoi gialli."
 
-#: gtk/src/main.rs:3652 qt/qml/GradeTools.qml:173
+#: gtk/src/main.rs:3750 qt/qml/GradeTools.qml:179
 #: swift/RawVibes/Editor/GradeTools.swift:104
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Controls.kt:217
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Controls.kt:220
 msgid ""
 "Wood and sand can share skin's hues: to leave them out, protect an AI mask "
 "of the skin instead. All it finds counts as skin, even under coloured light."
@@ -1825,7 +1845,7 @@ msgstr ""
 "proteggi invece una maschera AI della pelle. Tutto ciò che trova conta come "
 "incarnato, anche sotto luci colorate."
 
-#: gtk/src/main.rs:3654 qt/qml/GradeTools.qml:170
+#: gtk/src/main.rs:3752 qt/qml/GradeTools.qml:176
 #: swift/RawVibes/Editor/GradeTools.swift:101
 msgid ""
 "Added to the photo's own: below zero, the colour changes reach the skin here."
@@ -1833,48 +1853,48 @@ msgstr ""
 "Si aggiunge a quella della foto: sotto zero, le modifiche al colore "
 "raggiungono l'incarnato in quest'area."
 
-#: gtk/src/main.rs:3656 qt/qml/GradeTools.qml:164
+#: gtk/src/main.rs:3754 qt/qml/GradeTools.qml:170
 #: swift/RawVibes/Editor/GradeTools.swift:97
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Controls.kt:216
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Controls.kt:219
 msgid "Show the skin found"
 msgstr "Mostra l'incarnato trovato"
 
-#: gtk/src/main.rs:3657 qt/qml/GradeTools.qml:164
+#: gtk/src/main.rs:3755 qt/qml/GradeTools.qml:170
 #: swift/RawVibes/Editor/GradeTools.swift:97
 msgid "All else turns grey"
 msgstr "Tutto il resto diventa grigio"
 
-#: gtk/src/main.rs:3666 qt/qml/GradeTools.qml:156
+#: gtk/src/main.rs:3764 qt/qml/GradeTools.qml:161
 #: swift/RawVibes/Editor/GradeTools.swift:88
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:247
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:270
 msgid "Skin protection"
 msgstr "Protezione incarnato"
 
-#: gtk/src/main.rs:3707 qt/qml/GradeTools.qml:100
+#: gtk/src/main.rs:3791 qt/qml/GradeTools.qml:111
 #: swift/RawVibes/Editor/GradeTools.swift:83
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:231
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:254
 msgid "Selective colour"
 msgstr "Colori selettivi"
 
-#: gtk/src/main.rs:3714 qt/qml/GradeTools.qml:150
+#: gtk/src/main.rs:3798 qt/qml/GradeTools.qml:155
 #: swift/RawVibes/Editor/GradeTools.swift:85
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Controls.kt:232
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Controls.kt:235
 msgid "Hue vs Hue"
 msgstr "Tonalità/Tonalità"
 
-#: gtk/src/main.rs:3715 qt/qml/GradeTools.qml:150
+#: gtk/src/main.rs:3799 qt/qml/GradeTools.qml:155
 #: swift/RawVibes/Editor/GradeTools.swift:85
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Controls.kt:232
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Controls.kt:235
 msgid "Hue vs Sat"
 msgstr "Tonalità/Sat."
 
-#: gtk/src/main.rs:3716 qt/qml/GradeTools.qml:150
+#: gtk/src/main.rs:3800 qt/qml/GradeTools.qml:155
 #: swift/RawVibes/Editor/GradeTools.swift:85
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Controls.kt:232
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Controls.kt:235
 msgid "Lum vs Sat"
 msgstr "Lum./Sat."
 
-#: gtk/src/main.rs:3719 qt/qml/GradeTools.qml:151
+#: gtk/src/main.rs:3803 qt/qml/GradeTools.qml:156
 #: swift/RawVibes/Editor/GradeTools.swift:86
 #: android/app/src/main/kotlin/com/niconex/rawvibes/Curves.kt:181
 msgid ""
@@ -1884,23 +1904,23 @@ msgstr ""
 "La linea centrale non cambia nulla. Alza o abbassa una tonalità per "
 "spostarla, saturarla o desaturarla; Lum./Sat. agisce in base alla luminosità."
 
-#: gtk/src/main.rs:3723 qt/qml/GradeTools.qml:144
+#: gtk/src/main.rs:3807 qt/qml/GradeTools.qml:148
 #: swift/RawVibes/Editor/GradeTools.swift:84
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:246
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:269
 msgid "Hue curves"
 msgstr "Curve di tonalità"
 
-#: gtk/src/main.rs:3729 qt/qml/GradeTools.qml:61
+#: gtk/src/main.rs:3813 qt/qml/GradeTools.qml:64
 #: swift/RawVibes/Editor/GradeTools.swift:55
 msgid "Midtones"
 msgstr "Mezzitoni"
 
-#: gtk/src/main.rs:3729 qt/qml/GradeTools.qml:61
+#: gtk/src/main.rs:3813 qt/qml/GradeTools.qml:64
 #: swift/RawVibes/Editor/GradeTools.swift:55
 msgid "Global"
 msgstr "Globale"
 
-#: gtk/src/main.rs:3746 qt/qml/GradeTools.qml:86
+#: gtk/src/main.rs:3830 qt/qml/GradeTools.qml:89
 #: swift/RawVibes/Editor/GradeTools.swift:69
 msgid ""
 "Drag a wheel's centre towards a colour to tint that range, away from it to "
@@ -1914,110 +1934,110 @@ msgstr ""
 "coloristi: Ombre è il lift, Mezzitoni il gamma, Alte luci il gain, Globale "
 "l'offset."
 
-#: gtk/src/main.rs:3749 qt/qml/GradeTools.qml:53
+#: gtk/src/main.rs:3833 qt/qml/GradeTools.qml:56
 #: swift/RawVibes/Editor/GradeTools.swift:54
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:215
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:234
 msgid "Primary colour wheels"
 msgstr "Ruote colore primarie"
 
-#: gtk/src/main.rs:3762 qt/qml/GradeTools.qml:49
+#: gtk/src/main.rs:3846 qt/qml/GradeTools.qml:52
 #: swift/RawVibes/Editor/GradeTools.swift:52
 msgid "Click to add a point, double-click or right-click to remove it"
 msgstr "Clic per aggiungere un punto, doppio clic o clic destro per rimuoverlo"
 
-#: gtk/src/main.rs:3765 qt/qml/GradeTools.qml:43
+#: gtk/src/main.rs:3849 qt/qml/GradeTools.qml:46
 #: swift/RawVibes/Editor/GradeTools.swift:50
 #: android/app/src/main/kotlin/com/niconex/rawvibes/Curves.kt:72
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:214
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:233
 msgid "Curves"
 msgstr "Curve"
 
-#: gtk/src/main.rs:3770 qt/qml/Looks.qml:16
-#: swift/RawVibes/Editor/GradeTools.swift:528
+#: gtk/src/main.rs:3854 qt/qml/Looks.qml:16
+#: swift/RawVibes/Editor/GradeTools.swift:524
 msgid "No LUTs: the grade is exported as is."
 msgstr "Nessun LUT: il grade viene esportato così com'è."
 
-#: gtk/src/main.rs:3789 gtk/src/main.rs:6783 qt/qml/Looks.qml:47
-#: qt/qml/Main.qml:398 swift/RawVibes/Editor/GradeTools.swift:544
+#: gtk/src/main.rs:3873 gtk/src/main.rs:6879 qt/qml/Looks.qml:47
+#: qt/qml/Main.qml:398 swift/RawVibes/Editor/GradeTools.swift:540
 msgid "Browse LUTs"
 msgstr "Sfoglia LUT"
 
-#: gtk/src/main.rs:3790 qt/qml/Looks.qml:52
+#: gtk/src/main.rs:3874 qt/qml/Looks.qml:52
 msgid "Browse the LUT library on this photo (B)"
 msgstr "Sfoglia la libreria di LUT su questa foto (B)"
 
-#: gtk/src/main.rs:3797 gtk/src/main.rs:3802 qt/qml/Looks.qml:55
-#: swift/RawVibes/Editor/GradeTools.swift:546
+#: gtk/src/main.rs:3881 gtk/src/main.rs:3886 qt/qml/Looks.qml:55
+#: swift/RawVibes/Editor/GradeTools.swift:542
 msgid "Add a LUT from a file"
 msgstr "Aggiungi un LUT da file"
 
-#: gtk/src/main.rs:3811 qt/qml/LutBrowser.qml:18
+#: gtk/src/main.rs:3895 qt/qml/LutBrowser.qml:18
 #: swift/RawVibes/Editor/LutLab.swift:128
 msgid "Back to the grade (B)"
 msgstr "Torna al grade (B)"
 
-#: gtk/src/main.rs:3814
+#: gtk/src/main.rs:3898
 msgid "Back to the grade"
 msgstr "Torna al grade"
 
-#: gtk/src/main.rs:3819 gtk/src/main.rs:3833 gtk/src/main.rs:5228
+#: gtk/src/main.rs:3903 gtk/src/main.rs:3917 gtk/src/main.rs:5314
 #: qt/qml/GradePage.qml:29 qt/qml/LutBrowser.qml:19
 #: swift/RawVibes/Editor/GradeTools.swift:15
 #: swift/RawVibes/Editor/LutLab.swift:129
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:197
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:216
 msgid "LUTs"
 msgstr "LUT"
 
-#: gtk/src/main.rs:3832 qt/qml/Looks.qml:57
-#: swift/RawVibes/Editor/GradeTools.swift:550
+#: gtk/src/main.rs:3916 qt/qml/Looks.qml:57
+#: swift/RawVibes/Editor/GradeTools.swift:546
 msgid ""
 "Applied after the grade, top to bottom, and included in the exported LUT."
 msgstr ""
 "Applicati dopo il grade, dall'alto in basso, e inclusi nel LUT esportato."
 
-#: gtk/src/main.rs:3836 qt/qml/GradePage.qml:27
+#: gtk/src/main.rs:3920 qt/qml/GradePage.qml:27
 #: swift/RawVibes/Editor/GradeTools.swift:14
 msgid "Look"
 msgstr "Look"
 
-#: gtk/src/main.rs:3838 qt/qml/GradePage.qml:34
+#: gtk/src/main.rs:3922 qt/qml/GradePage.qml:34
 #: swift/RawVibes/Editor/GradeTools.swift:16
 msgid "Balance"
 msgstr "Bilanciamento"
 
-#: gtk/src/main.rs:3844 qt/qml/GradeTools.qml:31
+#: gtk/src/main.rs:3928 qt/qml/GradeTools.qml:34
 #: swift/RawVibes/Editor/GradeTools.swift:41
 msgid "Primaries"
 msgstr "Primarie"
 
-#: gtk/src/main.rs:3845 qt/qml/GradeTools.qml:98
+#: gtk/src/main.rs:3929 qt/qml/GradeTools.qml:109
 #: swift/RawVibes/Editor/GradeTools.swift:82
 msgid "Secondaries"
 msgstr "Secondarie"
 
-#: gtk/src/main.rs:3846 qt/qml/GradeTools.qml:176
+#: gtk/src/main.rs:3930 qt/qml/GradeTools.qml:182
 #: swift/RawVibes/Editor/GradeTools.swift:107
 msgid "Finishing"
 msgstr "Rifinitura"
 
-#: gtk/src/main.rs:3855 gtk/src/main.rs:3873 gtk/src/masks_ui.rs:574
+#: gtk/src/main.rs:3940 gtk/src/main.rs:3958 gtk/src/masks_ui.rs:574
 #: qt/qml/MasksPage.qml:176 qt/qml/PhotoPage.qml:260 qt/qml/PhotoPage.qml:287
 #: swift/RawVibes/Editor/Inspector.swift:340
 #: swift/RawVibes/Editor/Inspector.swift:347
 #: swift/RawVibes/Editor/MasksPage.swift:114
 #: android/app/src/main/kotlin/com/niconex/rawvibes/Masks.kt:96
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:191
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:194
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:210
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:213
 msgid "Amount"
 msgstr "Quantità"
 
-#: gtk/src/main.rs:3857 qt/qml/PhotoPage.qml:261
+#: gtk/src/main.rs:3942 qt/qml/PhotoPage.qml:261
 #: swift/RawVibes/Editor/Inspector.swift:342
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:191
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:210
 msgid "Roundness"
 msgstr "Rotondità"
 
-#: gtk/src/main.rs:3858 gtk/src/masks_ui.rs:515 gtk/src/masks_ui.rs:557
+#: gtk/src/main.rs:3943 gtk/src/masks_ui.rs:515 gtk/src/masks_ui.rs:557
 #: gtk/src/masks_ui.rs:561 qt/qml/MaskShapes.qml:94 qt/qml/MaskShapes.qml:107
 #: qt/qml/MaskShapes.qml:108 qt/qml/PhotoPage.qml:261
 #: swift/RawVibes/Editor/Inspector.swift:343
@@ -2025,116 +2045,116 @@ msgstr "Rotondità"
 #: swift/RawVibes/Editor/MasksPage.swift:328
 #: swift/RawVibes/Editor/MasksPage.swift:329
 #: android/app/src/main/kotlin/com/niconex/rawvibes/Masks.kt:99
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:191
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:210
 msgid "Feather"
 msgstr "Sfumatura"
 
-#: gtk/src/main.rs:3859 gtk/src/masks_ui.rs:616 qt/qml/MasksPage.qml:229
+#: gtk/src/main.rs:3944 gtk/src/masks_ui.rs:616 qt/qml/MasksPage.qml:229
 #: qt/qml/PhotoPage.qml:254 swift/RawVibes/Editor/Inspector.swift:338
 #: swift/RawVibes/Editor/MasksPage.swift:134
 msgid "Effects"
 msgstr "Effetti"
 
-#: gtk/src/main.rs:3860 qt/qml/PhotoPage.qml:256
+#: gtk/src/main.rs:3945 qt/qml/PhotoPage.qml:256
 #: swift/RawVibes/Editor/Inspector.swift:339
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:190
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:209
 msgid "Vignette"
 msgstr "Vignettatura"
 
-#: gtk/src/main.rs:3863 shell/src/view.rs:64
+#: gtk/src/main.rs:3948 shell/src/view.rs:64
 msgid "No grain"
 msgstr "Nessuna grana"
 
-#: gtk/src/main.rs:3867 qt/qml/PhotoPage.qml:279
+#: gtk/src/main.rs:3952 qt/qml/PhotoPage.qml:279
 #: swift/RawVibes/Editor/Inspector.swift:346
 msgid "Film"
 msgstr "Pellicola"
 
-#: gtk/src/main.rs:3875 qt/qml/PhotoPage.qml:287
+#: gtk/src/main.rs:3960 qt/qml/PhotoPage.qml:287
 #: swift/RawVibes/Editor/Inspector.swift:349
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:194
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:213
 msgid "Roughness"
 msgstr "Irregolarità"
 
-#: gtk/src/main.rs:3877 qt/qml/PhotoPage.qml:288
+#: gtk/src/main.rs:3962 qt/qml/PhotoPage.qml:288
 #: swift/RawVibes/Editor/Inspector.swift:351
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:195
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:214
 msgid "In the shadows"
 msgstr "Nelle ombre"
 
-#: gtk/src/main.rs:3878 qt/qml/PhotoPage.qml:288
+#: gtk/src/main.rs:3963 qt/qml/PhotoPage.qml:288
 #: swift/RawVibes/Editor/Inspector.swift:352
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:195
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:214
 msgid "In the highlights"
 msgstr "Nelle alte luci"
 
-#: gtk/src/main.rs:3879 gtk/src/masks_ui.rs:619 qt/qml/MasksPage.qml:231
+#: gtk/src/main.rs:3964 gtk/src/masks_ui.rs:619 qt/qml/MasksPage.qml:231
 #: qt/qml/PhotoPage.qml:272 swift/RawVibes/Editor/Inspector.swift:345
 #: swift/RawVibes/Editor/MasksPage.swift:135
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:193
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:212
 msgid "Film grain"
 msgstr "Grana pellicola"
 
-#: gtk/src/main.rs:3891 qt/qml/Sidebar.qml:107
+#: gtk/src/main.rs:3976 qt/qml/Sidebar.qml:107
 #: swift/RawVibes/Editor/Inspector.swift:39
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Editor.kt:505
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Editor.kt:514
 msgid "Reset all"
 msgstr "Ripristina tutto"
 
-#: gtk/src/main.rs:4020
+#: gtk/src/main.rs:4106
 msgid "Grade preview"
 msgstr "Anteprima del grade"
 
-#: gtk/src/main.rs:4040 qt/qml/Main.qml:161
+#: gtk/src/main.rs:4126 qt/qml/Main.qml:161
 msgid "Show clipping (C)"
 msgstr "Mostra clipping (C)"
 
-#: gtk/src/main.rs:4042 gtk/src/main.rs:6761 qt/qml/Main.qml:375
+#: gtk/src/main.rs:4128 gtk/src/main.rs:6857 qt/qml/Main.qml:375
 #: swift/RawVibes/Editor/EditorView.swift:96
 msgid "Show clipping"
 msgstr "Mostra clipping"
 
-#: gtk/src/main.rs:4047 qt/qml/Filmstrip.qml:24
+#: gtk/src/main.rs:4133 qt/qml/Filmstrip.qml:24
 msgid "All photos in the filmstrip (G)"
 msgstr "Tutte le foto della pellicola (G)"
 
-#: gtk/src/main.rs:4050 gtk/src/main.rs:6763 qt/qml/Main.qml:377
+#: gtk/src/main.rs:4136 gtk/src/main.rs:6859 qt/qml/Main.qml:377
 #: swift/RawVibes/Editor/Filmstrip.swift:15
 msgid "Grid of all photos"
 msgstr "Griglia di tutte le foto"
 
-#: gtk/src/main.rs:4065 qt/qml/PhotoCanvas.qml:248
+#: gtk/src/main.rs:4151 qt/qml/PhotoCanvas.qml:248
 #: swift/RawVibes/Editor/PhotoCanvas.swift:508
 msgid "Clipped highlights"
 msgstr "Alte luci bruciate"
 
-#: gtk/src/main.rs:4066 qt/qml/PhotoCanvas.qml:248
+#: gtk/src/main.rs:4152 qt/qml/PhotoCanvas.qml:248
 #: swift/RawVibes/Editor/PhotoCanvas.swift:509
 msgid "Crushed blacks"
 msgstr "Neri chiusi"
 
-#: gtk/src/main.rs:4067 qt/qml/PhotoCanvas.qml:248
+#: gtk/src/main.rs:4153 qt/qml/PhotoCanvas.qml:248
 #: swift/RawVibes/Editor/PhotoCanvas.swift:510
 msgid "Out of gamut"
 msgstr "Fuori gamut"
 
-#: gtk/src/main.rs:4106 qt/qml/Main.qml:284
+#: gtk/src/main.rs:4192 qt/qml/Main.qml:284
 #: swift/RawVibes/Editor/EditorView.swift:135
-#: swift/RawVibes/Editor/EditorView.swift:240
+#: swift/RawVibes/Editor/EditorView.swift:247
 msgid "Show the filmstrip"
 msgstr "Mostra la pellicola"
 
-#: gtk/src/main.rs:4106 gtk/src/main.rs:4111 gtk/src/main.rs:4112
-#: qt/qml/Main.qml:284 swift/RawVibes/Editor/EditorView.swift:240
+#: gtk/src/main.rs:4192 gtk/src/main.rs:4197 gtk/src/main.rs:4198
+#: qt/qml/Main.qml:284 swift/RawVibes/Editor/EditorView.swift:247
 msgid "Hide the filmstrip"
 msgstr "Nascondi la pellicola"
 
-#: gtk/src/main.rs:4134 qt/qml/PhotoCanvas.qml:83
+#: gtk/src/main.rs:4220 qt/qml/PhotoCanvas.qml:83
 #: swift/RawVibes/Editor/PhotoCanvas.swift:463
 msgid "Open a photo"
 msgstr "Apri una foto"
 
-#: gtk/src/main.rs:4135 qt/qml/PhotoCanvas.qml:89
+#: gtk/src/main.rs:4221 qt/qml/PhotoCanvas.qml:89
 #: swift/RawVibes/Editor/PhotoCanvas.swift:464
 msgid ""
 "Drop camera RAWs, JPEGs, TIFFs or PNGs here, or choose files. Open several "
@@ -2145,43 +2165,43 @@ msgstr ""
 "Aprine più di uno per modificarli insieme.\n"
 "Ogni grade si può esportare anche come LUT .cube."
 
-#: gtk/src/main.rs:4136 qt/qml/PhotoCanvas.qml:96
+#: gtk/src/main.rs:4222 qt/qml/PhotoCanvas.qml:96
 #: swift/RawVibes/App/Commands.swift:32
 #: swift/RawVibes/Editor/PhotoCanvas.swift:468
 msgid "Open Photo…"
 msgstr "Apri foto…"
 
-#: gtk/src/main.rs:4165 qt/qml/Main.qml:256
+#: gtk/src/main.rs:4251 qt/qml/Main.qml:256
 msgid "Resize the sidebar"
 msgstr "Ridimensiona il pannello laterale"
 
-#: gtk/src/main.rs:4231 gtk/src/main.rs:4625 qt/qml/LutBrowser.qml:31
+#: gtk/src/main.rs:4317 gtk/src/main.rs:4711 qt/qml/LutBrowser.qml:31
 #: qt/qml/PrefsDialog.qml:61 swift/RawVibes/Editor/LutLab.swift:137
 #: swift/RawVibes/Shared/PreferencesView.swift:33
 msgid "No folder"
 msgstr "Nessuna cartella"
 
-#: gtk/src/main.rs:4239 qt/qml/LutBrowser.qml:20 qt/qml/LutBrowser.qml:58
+#: gtk/src/main.rs:4325 qt/qml/LutBrowser.qml:20 qt/qml/LutBrowser.qml:58
 #: swift/RawVibes/Editor/LutLab.swift:131
-#: swift/RawVibes/Editor/LutLab.swift:165
+#: swift/RawVibes/Editor/LutLab.swift:167
 msgid "Choose LUT folder"
 msgstr "Scegli cartella LUT"
 
-#: gtk/src/main.rs:4248 qt/qml/LutBrowser.qml:24
+#: gtk/src/main.rs:4334 qt/qml/LutBrowser.qml:24
 #: swift/RawVibes/Editor/LutLab.swift:89
 msgid "Open the selected LUT in LUT Lab (to convert or combine it)"
 msgstr "Apri il LUT selezionato nel LUT Lab (per convertirlo o combinarlo)"
 
-#: gtk/src/main.rs:4257 qt/qml/LutBrowser.qml:21
+#: gtk/src/main.rs:4343 qt/qml/LutBrowser.qml:21
 msgid "Reload LUTs (F5)"
 msgstr "Ricarica i LUT (F5)"
 
-#: gtk/src/main.rs:4265 qt/qml/LutBrowser.qml:48
+#: gtk/src/main.rs:4351 qt/qml/LutBrowser.qml:48
 #: swift/RawVibes/Editor/LutLab.swift:157
 msgid "Subfolder"
 msgstr "Sottocartella"
 
-#: gtk/src/main.rs:4269 gtk/src/main.rs:6784 qt/qml/LutBrowser.qml:36
+#: gtk/src/main.rs:4355 gtk/src/main.rs:6880 qt/qml/LutBrowser.qml:36
 #: qt/qml/Main.qml:399 swift/RawVibes/App/Commands.swift:86
 #: swift/RawVibes/Editor/LutLab.swift:138
 #: android/app/src/main/kotlin/com/niconex/rawvibes/Looks.kt:88
@@ -2189,111 +2209,111 @@ msgstr "Sottocartella"
 msgid "Search LUTs"
 msgstr "Cerca LUT"
 
-#: gtk/src/main.rs:4280 qt/qml/LutBrowser.qml:56
-#: swift/RawVibes/Editor/LutLab.swift:161
+#: gtk/src/main.rs:4366 qt/qml/LutBrowser.qml:56
+#: swift/RawVibes/Editor/LutLab.swift:163
 msgid "No LUTs"
 msgstr "Nessun LUT"
 
-#: gtk/src/main.rs:4281 qt/qml/LutBrowser.qml:57
-#: swift/RawVibes/Editor/LutLab.swift:163
+#: gtk/src/main.rs:4367 qt/qml/LutBrowser.qml:57
+#: swift/RawVibes/Editor/LutLab.swift:165
 #: android/app/src/main/kotlin/com/niconex/rawvibes/Looks.kt:99
 msgid "Choose a folder with .cube files"
 msgstr "Scegli una cartella con file .cube"
 
-#: gtk/src/main.rs:4370 qt/qml/Main.qml:121
+#: gtk/src/main.rs:4456 qt/qml/Main.qml:121
 msgid "Back to the photos (Ctrl+B)"
 msgstr "Torna alle foto (Ctrl+B)"
 
-#: gtk/src/main.rs:4377 qt/qml/Main.qml:122
+#: gtk/src/main.rs:4463 qt/qml/Main.qml:122
 msgid "Open Photo (Ctrl+O)"
 msgstr "Apri foto (Ctrl+O)"
 
-#: gtk/src/main.rs:4383 qt/qml/Main.qml:124
+#: gtk/src/main.rs:4469 qt/qml/Main.qml:124
 msgid "Undo (Ctrl+Z)"
 msgstr "Annulla (Ctrl+Z)"
 
-#: gtk/src/main.rs:4384 qt/qml/Main.qml:125
+#: gtk/src/main.rs:4470 qt/qml/Main.qml:125
 msgid "Redo (Ctrl+Shift+Z)"
 msgstr "Ripeti (Ctrl+Maiusc+Z)"
 
-#: gtk/src/main.rs:4396 qt/qml/Main.qml:149
+#: gtk/src/main.rs:4482 qt/qml/Main.qml:149
 msgid "Test chart: shows what the LUT does to neutrals, hues and skin (T)"
 msgstr "Test chart: mostra cosa fa il LUT a neutri, tonalità e pelli (T)"
 
-#: gtk/src/main.rs:4406 qt/qml/Main.qml:143
+#: gtk/src/main.rs:4492 qt/qml/Main.qml:143
 #: swift/RawVibes/Editor/EditorView.swift:98
 msgid "As in camera: white balance and exposure as shot"
 msgstr "Come in camera: bilanciamento del bianco ed esposizione come scattati"
 
-#: gtk/src/main.rs:4415 qt/qml/Main.qml:223
+#: gtk/src/main.rs:4501 qt/qml/Main.qml:223
 #: swift/RawVibes/Shared/PreferencesView.swift:195
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Dialogs.kt:365
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Dialogs.kt:454
 msgid "Default"
 msgstr "Predefinito"
 
-#: gtk/src/main.rs:4416 qt/qml/Main.qml:223
+#: gtk/src/main.rs:4502 qt/qml/Main.qml:223
 #: swift/RawVibes/Shared/PreferencesView.swift:196
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Dialogs.kt:365
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Dialogs.kt:454
 msgid "Black"
 msgstr "Nero"
 
-#: gtk/src/main.rs:4417 qt/qml/Main.qml:223
+#: gtk/src/main.rs:4503 qt/qml/Main.qml:223
 #: swift/RawVibes/Shared/PreferencesView.swift:197
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Dialogs.kt:365
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Dialogs.kt:454
 msgid "White"
 msgstr "Bianco"
 
-#: gtk/src/main.rs:4418 qt/qml/Main.qml:221
+#: gtk/src/main.rs:4504 qt/qml/Main.qml:221
 #: swift/RawVibes/Shared/PreferencesView.swift:199
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Dialogs.kt:363
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Dialogs.kt:452
 msgid "Preview background"
 msgstr "Sfondo anteprima"
 
-#: gtk/src/main.rs:4420 qt/qml/Main.qml:234
+#: gtk/src/main.rs:4506 qt/qml/Main.qml:234
 #: swift/RawVibes/App/Commands.swift:56
 #: swift/RawVibes/Editor/EditorView.swift:124
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Editor.kt:349
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Editor.kt:357
 msgid "Copy Edits"
 msgstr "Copia modifiche"
 
-#: gtk/src/main.rs:4421 qt/qml/Main.qml:235
+#: gtk/src/main.rs:4507 qt/qml/Main.qml:235
 #: swift/RawVibes/App/Commands.swift:59
 #: swift/RawVibes/Editor/EditorView.swift:126
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Editor.kt:350
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Editor.kt:358
 msgid "Paste Edits"
 msgstr "Incolla modifiche"
 
-#: gtk/src/main.rs:4422 qt/qml/Main.qml:236
+#: gtk/src/main.rs:4508 qt/qml/Main.qml:236
 #: swift/RawVibes/App/Commands.swift:62
 #: swift/RawVibes/Editor/EditorView.swift:128
 msgid "Paste Edits to All Photos"
 msgstr "Incolla modifiche su tutte le foto"
 
-#: gtk/src/main.rs:4423 qt/qml/Main.qml:237
+#: gtk/src/main.rs:4509 qt/qml/Main.qml:237
 #: swift/RawVibes/App/Commands.swift:64
 #: swift/RawVibes/Editor/EditorView.swift:130
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Editor.kt:351
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Editor.kt:359
 msgid "Reset All Edits"
 msgstr "Azzera tutte le modifiche"
 
-#: gtk/src/main.rs:4426 qt/qml/Main.qml:239
+#: gtk/src/main.rs:4512 qt/qml/Main.qml:239
 #: swift/RawVibes/App/Commands.swift:44
 #: swift/RawVibes/Editor/EditorView.swift:132
 msgid "Merge Brackets to HDR…"
 msgstr "Unisci bracketing in HDR…"
 
-#: gtk/src/main.rs:4429 gtk/src/main.rs:6786 gtk/src/meta_ui.rs:145
-#: shell/src/view.rs:311 qt/qml/Main.qml:242 qt/qml/Main.qml:401
+#: gtk/src/main.rs:4515 gtk/src/main.rs:6882 gtk/src/meta_ui.rs:145
+#: shell/src/view.rs:312 qt/qml/Main.qml:242 qt/qml/Main.qml:401
 #: qt/qml/PrefsDialog.qml:11 swift/RawVibes/App/RawVibesApp.swift:139
 #: swift/RawVibes/Editor/EditorView.swift:139
 #: swift/RawVibes/Library/LibraryView.swift:106
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Dialogs.kt:352
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Editor.kt:361
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Dialogs.kt:441
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Editor.kt:369
 #: android/app/src/main/kotlin/com/niconex/rawvibes/Library.kt:101
 msgid "Preferences"
 msgstr "Preferenze"
 
-#: gtk/src/main.rs:4430 gtk/src/main.rs:6787 qt/qml/Main.qml:243
+#: gtk/src/main.rs:4516 gtk/src/main.rs:6883 qt/qml/Main.qml:243
 #: qt/qml/Main.qml:413 qt/qml/ShortcutsDialog.qml:12
 #: swift/RawVibes/App/Commands.swift:107
 #: swift/RawVibes/App/RawVibesApp.swift:46
@@ -2302,44 +2322,44 @@ msgstr "Preferenze"
 msgid "Keyboard Shortcuts"
 msgstr "Scorciatoie da tastiera"
 
-#: gtk/src/main.rs:4431 qt/qml/Main.qml:244
+#: gtk/src/main.rs:4517 qt/qml/Main.qml:244
 #: swift/RawVibes/App/Commands.swift:99
 #: swift/RawVibes/Shared/PreferencesView.swift:57
 msgid "About RawVibes"
 msgstr "Informazioni su RawVibes"
 
-#: gtk/src/main.rs:4438 qt/qml/Main.qml:210
+#: gtk/src/main.rs:4524 qt/qml/Main.qml:210
 #: swift/RawVibes/Editor/EditorView.swift:142
 msgid "Main Menu"
 msgstr "Menu principale"
 
-#: gtk/src/main.rs:4457 qt/qml/Main.qml:155
+#: gtk/src/main.rs:4543 qt/qml/Main.qml:155
 msgid "Before / after (\\)"
 msgstr "Prima / dopo (\\)"
 
-#: gtk/src/main.rs:4462 qt/qml/Main.qml:126
+#: gtk/src/main.rs:4548 qt/qml/Main.qml:126
 msgid "Copy edits (Ctrl+Shift+C)"
 msgstr "Copia modifiche (Ctrl+Maiusc+C)"
 
-#: gtk/src/main.rs:4464 qt/qml/Main.qml:127
+#: gtk/src/main.rs:4550 qt/qml/Main.qml:127
 msgid "Paste edits (Ctrl+Shift+V)"
 msgstr "Incolla modifiche (Ctrl+Maiusc+V)"
 
-#: gtk/src/main.rs:4467 qt/qml/Main.qml:130
+#: gtk/src/main.rs:4553 qt/qml/Main.qml:130
 msgid "Paste edits to every photo in the filmstrip, crops kept"
 msgstr "Incolla le modifiche su tutte le foto della pellicola, ritagli esclusi"
 
-#: gtk/src/main.rs:4473
+#: gtk/src/main.rs:4559
 msgid "Fullscreen (F11)"
 msgstr "Schermo intero (F11)"
 
-#: gtk/src/main.rs:4489 qt/qml/Main.qml:213
+#: gtk/src/main.rs:4575 qt/qml/Main.qml:213
 #: swift/RawVibes/Editor/EditorView.swift:109
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Editor.kt:343
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Editor.kt:351
 msgid "Show panel"
 msgstr "Mostra pannello"
 
-#: gtk/src/main.rs:4602 qt/qml/Main.qml:352
+#: gtk/src/main.rs:4688 qt/qml/Main.qml:352
 #: swift/RawVibes/Shared/PreferencesView.swift:130
 msgid ""
 "RAW development, colour grading and 3D .cube LUT creation, GPU accelerated "
@@ -2348,35 +2368,35 @@ msgstr ""
 "Sviluppo RAW, color grading e creazione di LUT 3D .cube, accelerato su GPU "
 "(Vulkan/Metal)."
 
-#: gtk/src/main.rs:4616 qt/qml/PrefsDialog.qml:63
+#: gtk/src/main.rs:4702 qt/qml/PrefsDialog.qml:63
 #: swift/RawVibes/Shared/PreferencesView.swift:35
 msgid "Choose folder"
 msgstr "Scegli cartella"
 
-#: gtk/src/main.rs:4624 gtk/src/main.rs:5920 qt/qml/PrefsDialog.qml:60
+#: gtk/src/main.rs:4710 gtk/src/main.rs:6011 qt/qml/PrefsDialog.qml:60
 #: swift/RawVibes/Shared/PreferencesView.swift:31
 #: android/app/src/main/kotlin/com/niconex/rawvibes/Looks.kt:118
 msgid "LUT folder"
 msgstr "Cartella LUT"
 
-#: gtk/src/main.rs:4630 qt/qml/PrefsDialog.qml:53
+#: gtk/src/main.rs:4716 qt/qml/PrefsDialog.qml:53
 #: swift/RawVibes/Shared/PreferencesView.swift:30
 msgid "LUT library"
 msgstr "Libreria LUT"
 
-#: gtk/src/main.rs:4631 qt/qml/PrefsDialog.qml:54
+#: gtk/src/main.rs:4717 qt/qml/PrefsDialog.qml:54
 #: swift/RawVibes/Shared/PreferencesView.swift:38
 msgid "LUT files in this folder and its subfolders appear in the LUT browser."
 msgstr ""
 "I file LUT di questa cartella e delle sue sottocartelle compaiono nel "
 "browser dei LUT."
 
-#: gtk/src/main.rs:4637 qt/qml/PrefsDialog.qml:66
+#: gtk/src/main.rs:4723 qt/qml/PrefsDialog.qml:66
 #: swift/RawVibes/Shared/PreferencesView.swift:44
 msgid "Preview while editing"
 msgstr "Anteprima durante le modifiche"
 
-#: gtk/src/main.rs:4639 qt/qml/PrefsDialog.qml:73
+#: gtk/src/main.rs:4725 qt/qml/PrefsDialog.qml:73
 #: swift/RawVibes/Shared/PreferencesView.swift:45
 msgid ""
 "Faster previews are softer while you drag. Automatic measures this "
@@ -2385,18 +2405,18 @@ msgstr ""
 "Le anteprime più veloci sono più morbide mentre trascini. Automatica misura "
 "la scheda grafica di questo computer e mantiene il trascinamento fluido."
 
-#: gtk/src/main.rs:4646 qt/qml/PrefsDialog.qml:65
+#: gtk/src/main.rs:4732 qt/qml/PrefsDialog.qml:65
 #: swift/RawVibes/Shared/PreferencesView.swift:40
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Dialogs.kt:384
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Dialogs.kt:473
 msgid "RAW development"
 msgstr "Sviluppo RAW"
 
-#: gtk/src/main.rs:4649 qt/qml/PrefsDialog.qml:75
+#: gtk/src/main.rs:4735 qt/qml/PrefsDialog.qml:75
 #: swift/RawVibes/Shared/PreferencesView.swift:48
 msgid "Sharpen the preview when you stop"
 msgstr "Rendi nitida l'anteprima quando ti fermi"
 
-#: gtk/src/main.rs:4651 qt/qml/PrefsDialog.qml:76
+#: gtk/src/main.rs:4737 qt/qml/PrefsDialog.qml:76
 #: swift/RawVibes/Shared/PreferencesView.swift:49
 msgid ""
 "Renders the full-quality frame after each change. Turn off on slower "
@@ -2405,15 +2425,15 @@ msgstr ""
 "Calcola il fotogramma a piena qualità dopo ogni modifica. Disattivala sui "
 "computer più lenti per mantenere la modifica reattiva."
 
-#: gtk/src/main.rs:4659 qt/qml/PrefsDialog.qml:81
+#: gtk/src/main.rs:4745 qt/qml/PrefsDialog.qml:81
 #: swift/RawVibes/Shared/PreferencesView.swift:51
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Dialogs.kt:385
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Dialogs.kt:474
 msgid "Open RAWs as in camera"
 msgstr "Apri i RAW come in camera"
 
-#: gtk/src/main.rs:4660 qt/qml/PrefsDialog.qml:82
+#: gtk/src/main.rs:4746 qt/qml/PrefsDialog.qml:82
 #: swift/RawVibes/Shared/PreferencesView.swift:51
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Dialogs.kt:386
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Dialogs.kt:475
 msgid ""
 "A RAW you have not edited yet starts from the camera's white balance and "
 "exposure."
@@ -2421,275 +2441,275 @@ msgstr ""
 "Un RAW non ancora modificato parte dal bilanciamento del bianco e "
 "dall'esposizione della fotocamera."
 
-#: gtk/src/main.rs:4667 qt/qml/PrefsDialog.qml:20
+#: gtk/src/main.rs:4753 qt/qml/PrefsDialog.qml:20
 #: swift/RawVibes/Shared/PreferencesView.swift:11
 msgid "General"
 msgstr "Generale"
 
-#: gtk/src/main.rs:5012 gtk/src/main.rs:6747 gtk/src/main.rs:7034
+#: gtk/src/main.rs:5098 gtk/src/main.rs:6843 gtk/src/main.rs:7130
 #: qt/qml/Main.qml:361 swift/RawVibes/Editor/EditorView.swift:85
 msgid "Open Photo"
 msgstr "Apri foto"
 
-#: gtk/src/main.rs:5035
+#: gtk/src/main.rs:5121
 msgid "Merge Brackets to HDR"
 msgstr "Unisci bracketing in HDR"
 
-#: gtk/src/main.rs:5045 shell/src/app.rs:1242
+#: gtk/src/main.rs:5131 shell/src/app.rs:1244
 msgid "Pick two or more RAWs of the same scene at different exposures"
 msgstr "Scegli due o più RAW della stessa scena a esposizioni diverse"
 
-#: gtk/src/main.rs:5051 shell/src/app.rs:1248
+#: gtk/src/main.rs:5137 shell/src/app.rs:1250
 #, rust-format
 msgid "Merging {} photos to HDR…"
 msgstr "Unione di {} foto in HDR…"
 
-#: gtk/src/main.rs:5059 shell/src/app.rs:1256
+#: gtk/src/main.rs:5145 shell/src/app.rs:1258
 #, rust-format
 msgid "HDR merge saved: {}"
 msgstr "Unione HDR salvata: {}"
 
-#: gtk/src/main.rs:5062 shell/src/app.rs:1259
+#: gtk/src/main.rs:5148 shell/src/app.rs:1261
 #, rust-format
 msgid "HDR merge failed: {}"
 msgstr "Unione HDR non riuscita: {}"
 
-#: gtk/src/main.rs:5081 gtk/src/main.rs:5623 shell/src/app.rs:1278
-#: shell/src/app.rs:1704
+#: gtk/src/main.rs:5167 gtk/src/main.rs:5714 shell/src/app.rs:1280
+#: shell/src/app.rs:1706
 #, rust-format
 msgid "Cannot open {}: {}"
 msgstr "Impossibile aprire {}: {}"
 
-#: gtk/src/main.rs:5181 shell/src/app.rs:1370
+#: gtk/src/main.rs:5267 shell/src/app.rs:1372
 #, rust-format
 msgid "{} LUTs of this photo are missing"
 msgstr "Mancano {} LUT di questa foto"
 
-#: gtk/src/main.rs:5199 shell/src/app.rs:1388
+#: gtk/src/main.rs:5285 shell/src/app.rs:1390
 msgid "No camera JPEG to match the tone curve to"
 msgstr "Nessun JPEG della fotocamera a cui adattare la curva tonale"
 
-#: gtk/src/main.rs:5206 shell/src/app.rs:1395
+#: gtk/src/main.rs:5292 shell/src/app.rs:1397
 msgid "Tone curve matched to the camera JPEG"
 msgstr "Curva tonale adattata al JPEG della fotocamera"
 
-#: gtk/src/main.rs:5217 shell/src/app.rs:1406
+#: gtk/src/main.rs:5303 shell/src/app.rs:1408
 #, rust-format
 msgid "The camera applied the LUT “{}” at {}%"
 msgstr "La fotocamera ha applicato il LUT “{}” al {}%"
 
-#: gtk/src/main.rs:5219 shell/src/app.rs:1408
+#: gtk/src/main.rs:5305 shell/src/app.rs:1410
 msgid "Use LUT"
 msgstr "Usa il LUT"
 
-#: gtk/src/main.rs:5222 shell/src/app.rs:1411
+#: gtk/src/main.rs:5308 shell/src/app.rs:1413
 #, rust-format
 msgid "The camera applied the LUT “{}”: not in your LUT folder"
 msgstr "La fotocamera ha applicato il LUT “{}”: non è nella tua cartella LUT"
 
-#: gtk/src/main.rs:5223 shell/src/app.rs:1412
+#: gtk/src/main.rs:5309 shell/src/app.rs:1414
 msgid "Find…"
 msgstr "Trova…"
 
-#: gtk/src/main.rs:5227
+#: gtk/src/main.rs:5313
 #, rust-format
 msgid "Find the LUT “{}”"
 msgstr "Trova il LUT “{}”"
 
-#: gtk/src/main.rs:5273 shell/src/app.rs:1448
+#: gtk/src/main.rs:5359 shell/src/app.rs:1450
 msgid "This RAW has no camera JPEG to match"
 msgstr "Questo RAW non contiene un JPEG della fotocamera da seguire"
 
-#: gtk/src/main.rs:5277 gtk/src/main.rs:5306 gtk/src/main.rs:5316
-#: shell/src/app.rs:1123
+#: gtk/src/main.rs:5363 gtk/src/main.rs:5392 gtk/src/main.rs:5402
+#: shell/src/app.rs:1125
 #, rust-format
 msgid "Cannot save the setting: {}"
 msgstr "Impossibile salvare l'impostazione: {}"
 
-#: gtk/src/main.rs:5364 shell/src/app/flows.rs:825
+#: gtk/src/main.rs:5450 shell/src/app/flows.rs:842
 #, rust-format
 msgid "Cannot read the edits saved for {}: {}"
 msgstr "Impossibile leggere le modifiche salvate per {}: {}"
 
-#: gtk/src/main.rs:5464 shell/src/app.rs:1561
+#: gtk/src/main.rs:5550 shell/src/app.rs:1563
 msgid "All edits cleared"
 msgstr "Tutte le modifiche azzerate"
 
-#: gtk/src/main.rs:5534 shell/src/app.rs:1618
+#: gtk/src/main.rs:5620 shell/src/app.rs:1620
 msgid "Edits copied"
 msgstr "Modifiche copiate"
 
-#: gtk/src/main.rs:5547 shell/src/app.rs:1630
+#: gtk/src/main.rs:5633 shell/src/app.rs:1632
 #, rust-format
 msgid "Edits pasted onto {} more photos (crops kept)"
 msgstr "Modifiche incollate su altre {} foto (ritagli invariati)"
 
-#: gtk/src/main.rs:5550 shell/src/app.rs:1633
+#: gtk/src/main.rs:5636 shell/src/app.rs:1635
 #, rust-format
 msgid "Edits pasted onto {} more photos, {} failed: {}"
 msgstr "Modifiche incollate su altre {} foto, {} non riuscite: {}"
 
-#: gtk/src/main.rs:5589
+#: gtk/src/main.rs:5680
 msgid "Choose Reference"
 msgstr "Scegli riferimento"
 
-#: gtk/src/main.rs:5674 shell/src/app.rs:1766
+#: gtk/src/main.rs:5765 shell/src/app.rs:1768
 #, rust-format
 msgid "Preset “{}” saved"
 msgstr "Preset “{}” salvato"
 
-#: gtk/src/main.rs:5675 gtk/src/main.rs:5732 shell/src/app.rs:1767
-#: shell/src/app.rs:1831
+#: gtk/src/main.rs:5766 gtk/src/main.rs:5823 shell/src/app.rs:1769
+#: shell/src/app.rs:1836
 #, rust-format
 msgid "Cannot save the preset: {}"
 msgstr "Impossibile salvare il preset: {}"
 
-#: gtk/src/main.rs:5683 shell/src/app.rs:1777
+#: gtk/src/main.rs:5774 shell/src/app.rs:1779
 #, rust-format
 msgid "Preset “{}” applied"
 msgstr "Preset “{}” applicato"
 
-#: gtk/src/main.rs:5687 shell/src/app.rs:1781
+#: gtk/src/main.rs:5778 shell/src/app.rs:1783
 #, rust-format
 msgid "Cannot read the preset: {}"
 msgstr "Impossibile leggere il preset: {}"
 
-#: gtk/src/main.rs:5693 shell/src/app.rs:1786
+#: gtk/src/main.rs:5784 shell/src/app.rs:1788
 #, rust-format
 msgid "Cannot delete the preset: {}"
 msgstr "Impossibile eliminare il preset: {}"
 
-#: gtk/src/main.rs:5697 shell/src/app.rs:1790
+#: gtk/src/main.rs:5788 shell/src/app.rs:1792
 #, rust-format
 msgid "Preset “{}” deleted"
 msgstr "Preset “{}” eliminato"
 
-#: gtk/src/main.rs:5703 shell/src/app.rs:1796
+#: gtk/src/main.rs:5794 shell/src/app.rs:1798
 #, rust-format
 msgid "Cannot restore the preset: {}"
 msgstr "Impossibile ripristinare il preset: {}"
 
-#: gtk/src/main.rs:5708
+#: gtk/src/main.rs:5799
 msgid "Import Preset"
 msgstr "Importa preset"
 
-#: gtk/src/main.rs:5715 shell/src/app.rs:1811
+#: gtk/src/main.rs:5806 shell/src/app.rs:1813
 #, rust-format
 msgid "Not a valid preset: {}"
 msgstr "Preset non valido: {}"
 
-#: gtk/src/main.rs:5720
+#: gtk/src/main.rs:5811
 msgid "Export Preset"
 msgstr "Esporta preset"
 
-#: gtk/src/main.rs:5731 shell/src/app.rs:1828
+#: gtk/src/main.rs:5822 shell/src/app.rs:1833
 #, rust-format
 msgid "Preset saved: {}"
 msgstr "Preset salvato: {}"
 
-#: gtk/src/main.rs:5761
+#: gtk/src/main.rs:5852
 #, rust-format
 msgid "Export {}"
 msgstr "Esporta {}"
 
-#: gtk/src/main.rs:5806 shell/src/app.rs:1909
+#: gtk/src/main.rs:5897 shell/src/app.rs:1919
 msgid "Open a photo to export it"
 msgstr "Apri una foto per esportarla"
 
-#: gtk/src/main.rs:5860 shell/src/app.rs:1962
+#: gtk/src/main.rs:5951 shell/src/app.rs:1972
 #, rust-format
 msgid "about {}"
 msgstr "circa {}"
 
-#: gtk/src/main.rs:5875
+#: gtk/src/main.rs:5966
 msgid "Export Photos To"
 msgstr "Esporta le foto in"
 
-#: gtk/src/main.rs:5931 shell/src/app.rs:1991
+#: gtk/src/main.rs:6022 shell/src/app.rs:2001
 #, rust-format
 msgid "Cannot save the LUT folder: {}"
 msgstr "Impossibile salvare la cartella LUT: {}"
 
-#: gtk/src/main.rs:5949 shell/src/app/flows.rs:957
+#: gtk/src/main.rs:6040 shell/src/app/flows.rs:974
 #, rust-format
 msgid "{} files skipped: {}"
 msgstr "{} file ignorati: {}"
 
-#: gtk/src/main.rs:5965 shell/src/app/flows.rs:964
+#: gtk/src/main.rs:6056 shell/src/app/flows.rs:981
 #, rust-format
 msgid "Very large library: showing the first {} LUTs"
 msgstr "Libreria molto grande: mostrati i primi {} LUT"
 
-#: gtk/src/main.rs:6005 shell/src/view.rs:171
+#: gtk/src/main.rs:6096 shell/src/view.rs:171
 msgid "All folders"
 msgstr "Tutte le cartelle"
 
-#: gtk/src/main.rs:6007 shell/src/view.rs:172
+#: gtk/src/main.rs:6098 shell/src/view.rs:172
 msgid "Main folder"
 msgstr "Cartella principale"
 
-#: gtk/src/main.rs:6113 gtk/src/main.rs:6223 shell/src/app.rs:2066
-#: shell/src/app.rs:2166
+#: gtk/src/main.rs:6209 gtk/src/main.rs:6319 shell/src/app.rs:2076
+#: shell/src/app.rs:2176
 #, rust-format
 msgid "Cannot read {}: {}"
 msgstr "Impossibile leggere {}: {}"
 
-#: gtk/src/main.rs:6193 shell/src/app.rs:2142
+#: gtk/src/main.rs:6289 shell/src/app.rs:2152
 msgid "Select a LUT in the browser first"
 msgstr "Seleziona prima un LUT nel browser"
 
-#: gtk/src/main.rs:6197
+#: gtk/src/main.rs:6293
 msgid "Add LUT"
 msgstr "Aggiungi LUT"
 
-#: gtk/src/main.rs:6198
+#: gtk/src/main.rs:6294
 msgid "LUTs (.cube, .vlt, HALD .png)"
 msgstr "LUT (.cube, .vlt, HALD .png)"
 
-#: gtk/src/main.rs:6282 shell/src/app.rs:2205
+#: gtk/src/main.rs:6378 shell/src/app.rs:2215
 msgid "The LUT folder was moved or deleted: press F5 to choose it again"
 msgstr ""
 "La cartella dei LUT è stata spostata o eliminata: premi F5 per sceglierla di "
 "nuovo"
 
-#: gtk/src/main.rs:6541 shell/src/app/flows.rs:1629
+#: gtk/src/main.rs:6637 shell/src/app/flows.rs:1646
 #, rust-format
 msgid "GPU error: {}"
 msgstr "Errore GPU: {}"
 
-#: gtk/src/main.rs:6566 shell/src/app/flows.rs:1662
+#: gtk/src/main.rs:6662 shell/src/app/flows.rs:1679
 #, rust-format
 msgid "LUT saved: {}"
 msgstr "LUT salvato: {}"
 
-#: gtk/src/main.rs:6568 gtk/src/main.rs:6599 shell/src/app/flows.rs:1665
-#: shell/src/app/flows.rs:1700
+#: gtk/src/main.rs:6664 gtk/src/main.rs:6695 shell/src/app/flows.rs:1682
+#: shell/src/app/flows.rs:1717
 #, rust-format
 msgid "Export failed: {}"
 msgstr "Esportazione fallita: {}"
 
-#: gtk/src/main.rs:6596 shell/src/app/flows.rs:1696
+#: gtk/src/main.rs:6692 shell/src/app/flows.rs:1713
 #, rust-format
 msgid "Photo saved: {}"
 msgstr "Foto salvata: {}"
 
-#: gtk/src/main.rs:6643 shell/src/app/flows.rs:1742
+#: gtk/src/main.rs:6739 shell/src/app/flows.rs:1759
 #, rust-format
 msgid "AI noise reduction unavailable: {}"
 msgstr "Riduzione rumore IA non disponibile: {}"
 
-#: gtk/src/main.rs:6663 shell/src/app/flows.rs:1761
+#: gtk/src/main.rs:6759 shell/src/app/flows.rs:1778
 msgid "Pick a grey area that is not too dark or too bright"
 msgstr "Scegli un'area grigia né troppo scura né troppo chiara"
 
-#: gtk/src/main.rs:6678 qt/qml/GradePage.qml:23
+#: gtk/src/main.rs:6774 qt/qml/GradePage.qml:23
 #: swift/RawVibes/Editor/GradeTools.swift:10
 #, rust-format
 msgid "Exported LUT input: <b>{}</b>. <a href=\"photo\">Change in Photo</a>"
 msgstr ""
 "Ingresso del LUT esportato: <b>{}</b>. <a href=\"photo\">Cambialo in Foto</a>"
 
-#: gtk/src/main.rs:6684 shell/src/view.rs:759
+#: gtk/src/main.rs:6780 shell/src/view.rs:767
 #, rust-format
 msgid ""
 "The photo's signal: RAWs are developed into {}, a JPEG or TIFF must already "
@@ -2698,7 +2718,7 @@ msgstr ""
 "Il segnale della foto: i RAW vengono sviluppati in {}, un JPEG o TIFF deve "
 "esserlo già. Il LUT esportato va da questo log a Rec.709."
 
-#: gtk/src/main.rs:6689 shell/src/view.rs:764
+#: gtk/src/main.rs:6785 shell/src/view.rs:772
 msgid ""
 "The photo's signal and the exported LUT's input. Standard: a normal picture "
 "(Rec.709), like a camera's standard picture profile."
@@ -2706,342 +2726,342 @@ msgstr ""
 "Il segnale della foto e l'ingresso del LUT esportato. Standard: un'immagine "
 "normale (Rec.709), come il profilo foto standard di una fotocamera."
 
-#: gtk/src/main.rs:6709 qt/qml/LutMenu.qml:9 qt/qml/Main.qml:200
+#: gtk/src/main.rs:6805 qt/qml/LutMenu.qml:9 qt/qml/Main.qml:200
 #: swift/RawVibes/Editor/Export.swift:73
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Controls.kt:421
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Controls.kt:456
 msgid "33³ .cube · cameras and monitors"
 msgstr "33³ .cube · fotocamere e monitor"
 
-#: gtk/src/main.rs:6710 qt/qml/LutMenu.qml:10 qt/qml/Main.qml:201
+#: gtk/src/main.rs:6806 qt/qml/LutMenu.qml:10 qt/qml/Main.qml:201
 #: swift/RawVibes/Editor/Export.swift:74
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Controls.kt:421
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Controls.kt:456
 msgid "65³ .cube · grading and editing"
 msgstr "65³ .cube · grading e montaggio"
 
-#: gtk/src/main.rs:6711 qt/qml/LutMenu.qml:11 qt/qml/Main.qml:202
+#: gtk/src/main.rs:6807 qt/qml/LutMenu.qml:11 qt/qml/Main.qml:202
 #: swift/RawVibes/Editor/Export.swift:75
 msgid "129³ .cube · maximum precision"
 msgstr "129³ .cube · massima precisione"
 
-#: gtk/src/main.rs:6712
+#: gtk/src/main.rs:6808
 msgid "LUT · .cube"
 msgstr "LUT · .cube"
 
-#: gtk/src/main.rs:6714 qt/qml/LutMenu.qml:13 qt/qml/Main.qml:204
+#: gtk/src/main.rs:6810 qt/qml/LutMenu.qml:13 qt/qml/Main.qml:204
 #: swift/RawVibes/Editor/Export.swift:77
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Controls.kt:422
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Controls.kt:457
 msgid "Panasonic VLT · 17³ .vlt"
 msgstr "Panasonic VLT · 17³ .vlt"
 
-#: gtk/src/main.rs:6715 qt/qml/LutMenu.qml:14 qt/qml/Main.qml:205
+#: gtk/src/main.rs:6811 qt/qml/LutMenu.qml:14 qt/qml/Main.qml:205
 #: swift/RawVibes/Editor/Export.swift:78
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Controls.kt:422
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Controls.kt:457
 msgid "HALD CLUT · 64³ .png"
 msgstr "HALD CLUT · 64³ .png"
 
-#: gtk/src/main.rs:6716
+#: gtk/src/main.rs:6812
 msgid "LUT · other formats"
 msgstr "LUT · altri formati"
 
-#: gtk/src/main.rs:6719 qt/qml/Main.qml:207
+#: gtk/src/main.rs:6815 qt/qml/Main.qml:207
 #: swift/RawVibes/Editor/Export.swift:62
 msgid "HALD identity · .png"
 msgstr "HALD identità · .png"
 
-#: gtk/src/main.rs:6720
+#: gtk/src/main.rs:6816
 msgid "Tools"
 msgstr "Strumenti"
 
-#: gtk/src/main.rs:6748 qt/qml/Main.qml:412
+#: gtk/src/main.rs:6844 qt/qml/Main.qml:412
 #: swift/RawVibes/App/Commands.swift:34
 #: swift/RawVibes/Editor/EditorView.swift:84
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Editor.kt:296
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Editor.kt:304
 msgid "Back to the photos"
 msgstr "Torna alle foto"
 
-#: gtk/src/main.rs:6750 qt/qml/Main.qml:363
+#: gtk/src/main.rs:6846 qt/qml/Main.qml:363
 #: swift/RawVibes/App/Commands.swift:51
 #: swift/RawVibes/Editor/EditorView.swift:90
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Editor.kt:303
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Editor.kt:311
 msgid "Redo"
 msgstr "Ripeti"
 
-#: gtk/src/main.rs:6751 qt/qml/Main.qml:364
+#: gtk/src/main.rs:6847 qt/qml/Main.qml:364
 msgid "Copy edits"
 msgstr "Copia modifiche"
 
-#: gtk/src/main.rs:6752 qt/qml/Main.qml:365
+#: gtk/src/main.rs:6848 qt/qml/Main.qml:365
 msgid "Paste edits"
 msgstr "Incolla modifiche"
 
-#: gtk/src/main.rs:6754 gtk/src/main.rs:6800 qt/qml/Main.qml:367
+#: gtk/src/main.rs:6850 gtk/src/main.rs:6896 qt/qml/Main.qml:367
 #: qt/qml/Main.qml:407 swift/RawVibes/Library/LibraryView.swift:574
 msgid "No stars"
 msgstr "Nessuna stella"
 
-#: gtk/src/main.rs:6755 qt/qml/Main.qml:368
+#: gtk/src/main.rs:6851 qt/qml/Main.qml:368
 msgid "Colour label: red, yellow, green, blue"
 msgstr "Etichetta colore: rosso, giallo, verde, blu"
 
-#: gtk/src/main.rs:6756 qt/qml/Main.qml:241 qt/qml/Main.qml:370
+#: gtk/src/main.rs:6852 qt/qml/Main.qml:241 qt/qml/Main.qml:370
 msgid "Fullscreen"
 msgstr "Schermo intero"
 
-#: gtk/src/main.rs:6757 qt/qml/Main.qml:371
+#: gtk/src/main.rs:6853 qt/qml/Main.qml:371
 #: swift/RawVibes/App/Commands.swift:38
 msgid "Export photo"
 msgstr "Esporta foto"
 
-#: gtk/src/main.rs:6758 qt/qml/Main.qml:372
+#: gtk/src/main.rs:6854 qt/qml/Main.qml:372
 #: swift/RawVibes/App/Commands.swift:38
 msgid "Export LUT · 33³ .cube"
 msgstr "Esporta LUT · .cube 33³"
 
-#: gtk/src/main.rs:6759 qt/qml/Main.qml:373
+#: gtk/src/main.rs:6855 qt/qml/Main.qml:373
 #: swift/RawVibes/Editor/EditorView.swift:95
 msgid "Before / after"
 msgstr "Prima / dopo"
 
-#: gtk/src/main.rs:6765 qt/qml/Main.qml:380
+#: gtk/src/main.rs:6861 qt/qml/Main.qml:380
 msgid "Cancel crop"
 msgstr "Annulla ritaglio"
 
-#: gtk/src/main.rs:6766 qt/qml/Main.qml:381
+#: gtk/src/main.rs:6862 qt/qml/Main.qml:381
 msgid "Apply crop"
 msgstr "Applica ritaglio"
 
-#: gtk/src/main.rs:6767 qt/qml/Main.qml:382
+#: gtk/src/main.rs:6863 qt/qml/Main.qml:382
 #: swift/RawVibes/App/Commands.swift:73
 #: swift/RawVibes/Editor/PhotoCanvas.swift:491
 msgid "Zoom to fit"
 msgstr "Adatta alla finestra"
 
-#: gtk/src/main.rs:6768 qt/qml/Main.qml:383
+#: gtk/src/main.rs:6864 qt/qml/Main.qml:383
 #: swift/RawVibes/App/Commands.swift:74
 #: swift/RawVibes/Editor/PhotoCanvas.swift:492
 msgid "Actual size"
 msgstr "Dimensione reale"
 
-#: gtk/src/main.rs:6769 qt/qml/Main.qml:384
+#: gtk/src/main.rs:6865 qt/qml/Main.qml:384
 #: swift/RawVibes/App/Commands.swift:75
 #: swift/RawVibes/Editor/PhotoCanvas.swift:489
 msgid "Zoom in"
 msgstr "Ingrandisci"
 
-#: gtk/src/main.rs:6770 qt/qml/Main.qml:385
+#: gtk/src/main.rs:6866 qt/qml/Main.qml:385
 #: swift/RawVibes/App/Commands.swift:76
 #: swift/RawVibes/Editor/PhotoCanvas.swift:483
 msgid "Zoom out"
 msgstr "Riduci"
 
-#: gtk/src/main.rs:6771 qt/qml/Main.qml:386
+#: gtk/src/main.rs:6867 qt/qml/Main.qml:386
 #: swift/RawVibes/App/Commands.swift:67
 msgid "Save preset"
 msgstr "Salva preset"
 
-#: gtk/src/main.rs:6772 qt/qml/Main.qml:387
+#: gtk/src/main.rs:6868 qt/qml/Main.qml:387
 #: swift/RawVibes/App/Commands.swift:78
 msgid "Photo view"
 msgstr "Vista Foto"
 
-#: gtk/src/main.rs:6773 qt/qml/Main.qml:388
+#: gtk/src/main.rs:6869 qt/qml/Main.qml:388
 #: swift/RawVibes/App/Commands.swift:79
 msgid "Grade view"
 msgstr "Vista Grade"
 
-#: gtk/src/main.rs:6774 qt/qml/Main.qml:389
+#: gtk/src/main.rs:6870 qt/qml/Main.qml:389
 #: swift/RawVibes/App/Commands.swift:80
 msgid "Masks view"
 msgstr "Vista Maschere"
 
-#: gtk/src/main.rs:6775 qt/qml/Main.qml:390
+#: gtk/src/main.rs:6871 qt/qml/Main.qml:390
 msgid "Show the mask overlay"
 msgstr "Mostra la maschera sulla foto"
 
-#: gtk/src/main.rs:6776 qt/qml/Main.qml:391
+#: gtk/src/main.rs:6872 qt/qml/Main.qml:391
 msgid "Rename the mask"
 msgstr "Rinomina la maschera"
 
-#: gtk/src/main.rs:6777 qt/qml/Main.qml:392
+#: gtk/src/main.rs:6873 qt/qml/Main.qml:392
 msgid "Delete the mask"
 msgstr "Elimina la maschera"
 
-#: gtk/src/main.rs:6778 qt/qml/Main.qml:393
+#: gtk/src/main.rs:6874 qt/qml/Main.qml:393
 msgid "Smaller brush"
 msgstr "Pennello più piccolo"
 
-#: gtk/src/main.rs:6779 qt/qml/Main.qml:394
+#: gtk/src/main.rs:6875 qt/qml/Main.qml:394
 msgid "Larger brush"
 msgstr "Pennello più grande"
 
-#: gtk/src/main.rs:6780 qt/qml/Main.qml:395
+#: gtk/src/main.rs:6876 qt/qml/Main.qml:395
 msgid "Brush follows edges"
 msgstr "Il pennello segue i bordi"
 
-#: gtk/src/main.rs:6781 qt/qml/Main.qml:396
+#: gtk/src/main.rs:6877 qt/qml/Main.qml:396
 #: swift/RawVibes/App/Commands.swift:81
 msgid "Metadata view"
 msgstr "Vista Metadati"
 
-#: gtk/src/main.rs:6782 qt/qml/Main.qml:397
+#: gtk/src/main.rs:6878 qt/qml/Main.qml:397
 #: swift/RawVibes/App/Commands.swift:82
 msgid "LUT Lab view"
 msgstr "Vista LUT Lab"
 
-#: gtk/src/main.rs:6785 qt/qml/Main.qml:400
+#: gtk/src/main.rs:6881 qt/qml/Main.qml:400
 #: swift/RawVibes/App/Commands.swift:93 swift/RawVibes/Editor/LutLab.swift:132
 msgid "Reload LUTs"
 msgstr "Ricarica i LUT"
 
-#: gtk/src/main.rs:6792
+#: gtk/src/main.rs:6888
 msgid "Choosing photos"
 msgstr "Scelta delle foto"
 
-#: gtk/src/main.rs:6794 qt/qml/Main.qml:402
+#: gtk/src/main.rs:6890 qt/qml/Main.qml:402
 msgid "Open a folder"
 msgstr "Apri una cartella"
 
-#: gtk/src/main.rs:6795 qt/qml/Main.qml:403
+#: gtk/src/main.rs:6891 qt/qml/Main.qml:403
 #: swift/RawVibes/Library/LibraryView.swift:56
 #: android/app/src/main/kotlin/com/niconex/rawvibes/Library.kt:97
 msgid "Folder above"
 msgstr "Cartella superiore"
 
-#: gtk/src/main.rs:6796
+#: gtk/src/main.rs:6892
 msgid "Show the photo large"
 msgstr "Mostra la foto in grande"
 
-#: gtk/src/main.rs:6797 qt/qml/Main.qml:404
+#: gtk/src/main.rs:6893 qt/qml/Main.qml:404
 msgid "Previous and next photo"
 msgstr "Foto precedente e successiva"
 
-#: gtk/src/main.rs:6801 qt/qml/Main.qml:408
+#: gtk/src/main.rs:6897 qt/qml/Main.qml:408
 msgid "Back to the grid"
 msgstr "Torna alla griglia"
 
-#: gtk/src/main.rs:6803 qt/qml/Main.qml:410
+#: gtk/src/main.rs:6899 qt/qml/Main.qml:410
 msgid "Edit the selected photos"
 msgstr "Modifica le foto selezionate"
 
-#: gtk/src/main.rs:6804 qt/qml/Main.qml:411
+#: gtk/src/main.rs:6900 qt/qml/Main.qml:411
 #: swift/RawVibes/Library/LibraryView.swift:45
 #: swift/RawVibes/Library/LibraryView.swift:79
 msgid "Read the folder again"
 msgstr "Rileggi la cartella"
 
-#: gtk/src/main.rs:6960 shell/src/app.rs:2587
+#: gtk/src/main.rs:7056 shell/src/app.rs:2597
 msgid "Photos and RAWs"
 msgstr "Foto e RAW"
 
-#: gtk/src/main.rs:6968 shell/src/app.rs:2599
+#: gtk/src/main.rs:7064 shell/src/app.rs:2609
 msgid "RawVibes presets"
 msgstr "Preset di RawVibes"
 
-#: gtk/src/main.rs:6973 shell/src/app.rs:2578
+#: gtk/src/main.rs:7069 shell/src/app.rs:2588
 msgid "Open a photo first: the match is computed on it"
 msgstr "Apri prima una foto: l'abbinamento viene calcolato su di essa"
 
-#: gtk/src/main.rs:6983 shell/src/view.rs:327
+#: gtk/src/main.rs:7079 shell/src/view.rs:328
 msgid "Fine colour film, ISO 100"
 msgstr "Colore fine, ISO 100"
 
-#: gtk/src/main.rs:6984 shell/src/view.rs:328
+#: gtk/src/main.rs:7080 shell/src/view.rs:329
 msgid "Colour film, ISO 400"
 msgstr "Colore, ISO 400"
 
-#: gtk/src/main.rs:6985 shell/src/view.rs:329
+#: gtk/src/main.rs:7081 shell/src/view.rs:330
 msgid "Fast colour film, ISO 800"
 msgstr "Colore rapida, ISO 800"
 
-#: gtk/src/main.rs:6986 shell/src/view.rs:330
+#: gtk/src/main.rs:7082 shell/src/view.rs:331
 msgid "Pushed colour film, ISO 3200"
 msgstr "Colore tirata, ISO 3200"
 
-#: gtk/src/main.rs:6987 shell/src/view.rs:331
+#: gtk/src/main.rs:7083 shell/src/view.rs:332
 msgid "Fine black & white, ISO 100"
 msgstr "Bianco e nero fine, ISO 100"
 
-#: gtk/src/main.rs:6988 shell/src/view.rs:332
+#: gtk/src/main.rs:7084 shell/src/view.rs:333
 msgid "Classic black & white, ISO 400"
 msgstr "Bianco e nero classica, ISO 400"
 
-#: gtk/src/main.rs:6989 shell/src/view.rs:333
+#: gtk/src/main.rs:7085 shell/src/view.rs:334
 msgid "Medium format"
 msgstr "Medio formato"
 
-#: gtk/src/main.rs:6990 shell/src/view.rs:334
+#: gtk/src/main.rs:7086 shell/src/view.rs:335
 msgid "Super 16 cinema"
 msgstr "Super 16 cinema"
 
-#: gtk/src/masks_ui.rs:58 shell/src/view.rs:341
+#: gtk/src/masks_ui.rs:58 shell/src/view.rs:342
 msgid "Sky"
 msgstr "Cielo"
 
-#: gtk/src/masks_ui.rs:59 shell/src/view.rs:342
+#: gtk/src/masks_ui.rs:59 shell/src/view.rs:343
 msgid "Subject"
 msgstr "Soggetto"
 
-#: gtk/src/masks_ui.rs:60 shell/src/view.rs:343
+#: gtk/src/masks_ui.rs:60 shell/src/view.rs:344
 msgid "Background"
 msgstr "Sfondo"
 
-#: gtk/src/masks_ui.rs:61 shell/src/view.rs:344
+#: gtk/src/masks_ui.rs:61 shell/src/view.rs:345
 msgid "People"
 msgstr "Persone"
 
-#: gtk/src/masks_ui.rs:62 shell/src/view.rs:345
+#: gtk/src/masks_ui.rs:62 shell/src/view.rs:346
 msgid "Faces"
 msgstr "Volti"
 
-#: gtk/src/masks_ui.rs:63 shell/src/view.rs:346
+#: gtk/src/masks_ui.rs:63 shell/src/view.rs:347
 msgid "Skin"
 msgstr "Pelle"
 
-#: gtk/src/masks_ui.rs:64 shell/src/view.rs:347
+#: gtk/src/masks_ui.rs:64 shell/src/view.rs:348
 msgid "Hair"
 msgstr "Capelli"
 
-#: gtk/src/masks_ui.rs:65 shell/src/view.rs:348
+#: gtk/src/masks_ui.rs:65 shell/src/view.rs:349
 msgid "Eyes"
 msgstr "Occhi"
 
-#: gtk/src/masks_ui.rs:66 shell/src/view.rs:349
+#: gtk/src/masks_ui.rs:66 shell/src/view.rs:350
 msgid "Lips"
 msgstr "Labbra"
 
-#: gtk/src/masks_ui.rs:67 shell/src/view.rs:350
+#: gtk/src/masks_ui.rs:67 shell/src/view.rs:351
 msgid "Clothes"
 msgstr "Vestiti"
 
-#: gtk/src/masks_ui.rs:68 shell/src/view.rs:351
+#: gtk/src/masks_ui.rs:68 shell/src/view.rs:352
 msgid "Vegetation"
 msgstr "Vegetazione"
 
-#: gtk/src/masks_ui.rs:69 shell/src/view.rs:352
+#: gtk/src/masks_ui.rs:69 shell/src/view.rs:353
 msgid "Water"
 msgstr "Acqua"
 
-#: gtk/src/masks_ui.rs:70 shell/src/view.rs:353
+#: gtk/src/masks_ui.rs:70 shell/src/view.rs:354
 msgid "Buildings"
 msgstr "Edifici"
 
-#: gtk/src/masks_ui.rs:71 shell/src/view.rs:354
+#: gtk/src/masks_ui.rs:71 shell/src/view.rs:355
 msgid "Mountains"
 msgstr "Montagne"
 
-#: gtk/src/masks_ui.rs:72 shell/src/view.rs:355
+#: gtk/src/masks_ui.rs:72 shell/src/view.rs:356
 msgid "Ground"
 msgstr "Terreno"
 
-#: gtk/src/masks_ui.rs:73 shell/src/view.rs:356
+#: gtk/src/masks_ui.rs:73 shell/src/view.rs:357
 msgid "Animals"
 msgstr "Animali"
 
-#: gtk/src/masks_ui.rs:74 shell/src/view.rs:357
+#: gtk/src/masks_ui.rs:74 shell/src/view.rs:358
 msgid "Vehicles"
 msgstr "Veicoli"
 
-#: gtk/src/masks_ui.rs:75 shell/src/view.rs:358
+#: gtk/src/masks_ui.rs:75 shell/src/view.rs:359
 msgid "Snow"
 msgstr "Neve"
 
@@ -3055,23 +3075,23 @@ msgstr ""
 "con licenza <a href=\"{}\">{}</a>. Le foto non lasciano mai questo "
 "dispositivo."
 
-#: gtk/src/masks_ui.rs:96 gtk/src/masks_ui.rs:118 shell/src/view.rs:379
-#: shell/src/view.rs:401
+#: gtk/src/masks_ui.rs:96 gtk/src/masks_ui.rs:118 shell/src/view.rs:380
+#: shell/src/view.rs:402
 #, rust-format
 msgid "Downloading {}…"
 msgstr "Scarico {}…"
 
-#: gtk/src/masks_ui.rs:97 shell/src/view.rs:380
+#: gtk/src/masks_ui.rs:97 shell/src/view.rs:381
 #, rust-format
 msgid "Looking for: {}…"
 msgstr "Cerco: {}…"
 
-#: gtk/src/masks_ui.rs:98 shell/src/view.rs:381
+#: gtk/src/masks_ui.rs:98 shell/src/view.rs:382
 #, rust-format
 msgid "Not found in this photo: {}"
 msgstr "Non trovato in questa foto: {}"
 
-#: gtk/src/masks_ui.rs:99 shell/src/view.rs:382
+#: gtk/src/masks_ui.rs:99 shell/src/view.rs:383
 #, rust-format
 msgid "AI masks unavailable: {}"
 msgstr "Maschere IA non disponibili: {}"
@@ -3086,72 +3106,72 @@ msgstr ""
 "sola, gratis con licenza <a href=\"{}\">{}</a>. Le foto non lasciano mai "
 "questo dispositivo."
 
-#: gtk/src/masks_ui.rs:117 shell/src/view.rs:400
+#: gtk/src/masks_ui.rs:117 shell/src/view.rs:401
 #, rust-format
 msgid "{} could not be downloaded: {}"
 msgstr "Impossibile scaricare {}: {}"
 
-#: gtk/src/masks_ui.rs:119 shell/src/view.rs:402
+#: gtk/src/masks_ui.rs:119 shell/src/view.rs:403
 msgid "Deblurring… You can go on editing."
 msgstr "Correzione della sfocatura… Puoi continuare a modificare."
 
-#: gtk/src/masks_ui.rs:120 shell/src/view.rs:403
+#: gtk/src/masks_ui.rs:120 shell/src/view.rs:404
 #, rust-format
 msgid "Deblurring unavailable: {}"
 msgstr "Correzione della sfocatura non disponibile: {}"
 
-#: gtk/src/masks_ui.rs:127 shell/src/view.rs:410
+#: gtk/src/masks_ui.rs:127 shell/src/view.rs:411
 msgid "Linear"
 msgstr "Lineare"
 
-#: gtk/src/masks_ui.rs:128 shell/src/view.rs:411
+#: gtk/src/masks_ui.rs:128 shell/src/view.rs:412
 msgid "Radial"
 msgstr "Radiale"
 
-#: gtk/src/masks_ui.rs:129 shell/src/view.rs:412
+#: gtk/src/masks_ui.rs:129 shell/src/view.rs:413
 msgid "Brush"
 msgstr "Pennello"
 
-#: gtk/src/masks_ui.rs:130 shell/src/view.rs:413
+#: gtk/src/masks_ui.rs:130 shell/src/view.rs:414
 msgid "Tones"
 msgstr "Toni"
 
-#: gtk/src/masks_ui.rs:138 shell/src/view.rs:421
+#: gtk/src/masks_ui.rs:138 shell/src/view.rs:422
 msgid ""
 "Linear gradient: drag on the photo from where it acts to where it fades out"
 msgstr "Gradiente lineare: trascina sulla foto da dove agisce a dove svanisce"
 
-#: gtk/src/masks_ui.rs:139 shell/src/view.rs:422
+#: gtk/src/masks_ui.rs:139 shell/src/view.rs:423
 msgid "Radial gradient: drag on the photo from the centre out"
 msgstr "Gradiente radiale: trascina sulla foto dal centro verso l'esterno"
 
-#: gtk/src/masks_ui.rs:140 shell/src/view.rs:423
+#: gtk/src/masks_ui.rs:140 shell/src/view.rs:424
 msgid "Brush: paint where the mask acts"
 msgstr "Pennello: dipingi dove agisce la maschera"
 
-#: gtk/src/masks_ui.rs:141 shell/src/view.rs:424
+#: gtk/src/masks_ui.rs:141 shell/src/view.rs:425
 msgid "Tones: acts on the shadows, midtones or highlights"
 msgstr "Toni: agisce su ombre, mezzitoni o alte luci"
 
-#: gtk/src/masks_ui.rs:142 shell/src/view.rs:425
+#: gtk/src/masks_ui.rs:142 shell/src/view.rs:426
 msgid "Colour: click a colour on the photo to act on it"
 msgstr "Colore: clicca un colore sulla foto per agire su quello"
 
-#: gtk/src/masks_ui.rs:143 shell/src/view.rs:426
+#: gtk/src/masks_ui.rs:143 shell/src/view.rs:427
 #, rust-format
 msgid "{}: found in the photo by AI"
 msgstr "{}: trovato nella foto dall'IA"
 
-#: gtk/src/masks_ui.rs:153 shell/src/view.rs:432
-#: swift/RawVibes/Editor/LutLab.swift:225
+#: gtk/src/masks_ui.rs:153 shell/src/view.rs:433
+#: swift/RawVibes/Editor/LutLab.swift:228
 msgid "Add"
 msgstr "Aggiungi"
 
-#: gtk/src/masks_ui.rs:154 shell/src/view.rs:433
+#: gtk/src/masks_ui.rs:154 shell/src/view.rs:434
 msgid "Subtract"
 msgstr "Sottrai"
 
-#: gtk/src/masks_ui.rs:155 shell/src/view.rs:434
+#: gtk/src/masks_ui.rs:155 shell/src/view.rs:435
 msgid "Intersect"
 msgstr "Interseca"
 
@@ -3173,15 +3193,16 @@ msgstr "Scarica"
 #: swift/RawVibes/Shared/DialogHost.swift:28
 #: swift/RawVibes/Shared/DialogHost.swift:35
 #: android/app/src/main/kotlin/com/niconex/rawvibes/Ai.kt:71
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Dialogs.kt:182
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Dialogs.kt:194
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Dialogs.kt:241
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Dialogs.kt:195
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Dialogs.kt:207
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Dialogs.kt:274
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Dialogs.kt:321
 msgid "Cancel"
 msgstr "Annulla"
 
 #: gtk/src/masks_ui.rs:379 qt/qml/MasksPage.qml:58
 #: swift/RawVibes/Editor/MasksPage.swift:50
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Editor.kt:345
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Editor.kt:353
 #: android/app/src/main/kotlin/com/niconex/rawvibes/Masks.kt:197
 #: android/app/src/main/kotlin/com/niconex/rawvibes/Masks.kt:256
 msgid "More"
@@ -3362,7 +3383,7 @@ msgstr "Azzera le regolazioni"
 
 #: gtk/src/masks_ui.rs:606 qt/qml/MasksPage.qml:209
 #: swift/RawVibes/Editor/MasksPage.swift:127
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:258
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:281
 msgid "Presence and noise"
 msgstr "Presenza e rumore"
 
@@ -3515,12 +3536,12 @@ msgstr "Parole chiave"
 msgid "Add keywords…"
 msgstr "Aggiungi parole chiave…"
 
-#: gtk/src/meta_ui.rs:147 shell/src/view.rs:308
+#: gtk/src/meta_ui.rs:147 shell/src/view.rs:309
 #, rust-format
 msgid "On export: <b>{}</b> — {}. <a href=\"prefs\">{}</a>"
 msgstr "All'export: <b>{}</b> — {}. <a href=\"prefs\">{}</a>"
 
-#: gtk/src/meta_ui.rs:158 shell/src/view.rs:799
+#: gtk/src/meta_ui.rs:158 shell/src/view.rs:807
 msgid "Recorded"
 msgstr "Registrato"
 
@@ -3562,7 +3583,7 @@ msgstr "Importa…"
 #: qt/qml/Presets.qml:23 swift/RawVibes/Editor/Export.swift:212
 #: swift/RawVibes/Editor/Export.swift:230
 #: swift/RawVibes/Editor/Export.swift:232
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:205
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:224
 msgid "Presets"
 msgstr "Preset"
 
@@ -3577,13 +3598,13 @@ msgstr "Elimina {}"
 
 #: gtk/src/presets_ui.rs:109 qt/qml/Dialogs.qml:91
 #: swift/RawVibes/Shared/DialogHost.swift:34
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Dialogs.kt:170
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Dialogs.kt:180
 msgid "Preset name"
 msgstr "Nome del preset"
 
 #: gtk/src/presets_ui.rs:111 qt/qml/Dialogs.qml:83
 #: swift/RawVibes/Shared/DialogHost.swift:33
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Dialogs.kt:170
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Dialogs.kt:180
 msgid "Save Preset"
 msgstr "Salva preset"
 
@@ -3597,7 +3618,8 @@ msgstr ""
 "qualsiasi foto."
 
 #: gtk/src/presets_ui.rs:117 swift/RawVibes/Shared/DialogHost.swift:36
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Dialogs.kt:193
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Dialogs.kt:206
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Dialogs.kt:272
 msgid "Save"
 msgstr "Salva"
 
@@ -3605,7 +3627,7 @@ msgstr "Salva"
 msgid "Replace Preset?"
 msgstr "Sostituire il preset?"
 
-#: gtk/src/presets_ui.rs:137 shell/src/app.rs:1745
+#: gtk/src/presets_ui.rs:137 shell/src/app.rs:1747
 #, rust-format
 msgid ""
 "A preset named “{}” already exists. Replacing it overwrites its settings."
@@ -3618,7 +3640,7 @@ msgid "Replace"
 msgstr "Sostituisci"
 
 #: gtk/src/widgets.rs:46
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Controls.kt:151
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Controls.kt:154
 #, rust-format
 msgid "Reset {}"
 msgstr "Ripristina {}"
@@ -3644,12 +3666,16 @@ msgstr "Adatta (Ctrl+0)"
 msgid "Actual size (Ctrl+1)"
 msgstr "Dimensione reale (Ctrl+1)"
 
-#: shell/src/app.rs:2264
+#: shell/src/app.rs:1830
+msgid "Another photo was opened meanwhile: nothing exported"
+msgstr "Nel frattempo è stata aperta un'altra foto: niente esportato"
+
+#: shell/src/app.rs:2274
 #, rust-format
 msgid "{} could not be deleted: {}"
 msgstr "Impossibile eliminare {}: {}"
 
-#: shell/src/view.rs:372
+#: shell/src/view.rs:373
 #, rust-format
 msgid ""
 "This mask needs the {} network: {} MB to download once, free under the <a "
@@ -3659,7 +3685,7 @@ msgstr ""
 "con licenza <a href=\"{}\">{}</a>. Le foto non lasciano mai questo "
 "dispositivo."
 
-#: shell/src/view.rs:393
+#: shell/src/view.rs:394
 #, rust-format
 msgid ""
 "Deblurring needs the {} network: {} MB to download once, free under the <a "
@@ -3678,7 +3704,7 @@ msgid "Space"
 msgstr "Spazio"
 
 #: qt/qml/Toasts.qml:50 qt/qml/WindowButtons.qml:17
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Dialogs.kt:353
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Dialogs.kt:442
 #: android/app/src/main/kotlin/com/niconex/rawvibes/Looks.kt:89
 msgid "Close"
 msgstr "Chiudi"
@@ -3728,27 +3754,15 @@ msgid "Collapsed"
 msgstr "Compresso"
 
 #: swift/RawVibes/Editor/EditorView.swift:109
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Editor.kt:343
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Editor.kt:351
 msgid "Hide panel"
 msgstr "Nascondi pannello"
 
-#: swift/RawVibes/Editor/EditorView.swift:269
-#: swift/RawVibes/Editor/EditorView.swift:270
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Editor.kt:309
+#: swift/RawVibes/Editor/EditorView.swift:276
+#: swift/RawVibes/Editor/EditorView.swift:277
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Editor.kt:317
 msgid "Hold to see the original"
 msgstr "Tieni premuto per vedere l'originale"
-
-#: swift/RawVibes/Editor/Export.swift:27 swift/RawVibes/Editor/Export.swift:32
-msgid "Exporting…"
-msgstr "Esportazione…"
-
-#: swift/RawVibes/Editor/Export.swift:160
-msgid "Continue in the background"
-msgstr "Continua in background"
-
-#: swift/RawVibes/Editor/Export.swift:218
-msgid "Apply"
-msgstr "Applica"
 
 #: swift/RawVibes/Editor/Exported.swift:28
 msgid "Photos exported"
@@ -3799,7 +3813,7 @@ msgstr ""
 #: swift/RawVibes/Editor/Exported.swift:91
 #: swift/RawVibes/Editor/Inspector.swift:299
 #: swift/RawVibes/Shared/Components.swift:61
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Editor.kt:507
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Editor.kt:516
 msgid "Done"
 msgstr "Fine"
 
@@ -3809,21 +3823,17 @@ msgstr ""
 "RawVibes non può aggiungere a Foto: consentilo in Impostazioni › App › "
 "RawVibes."
 
-#: swift/RawVibes/Editor/GradeTools.swift:483
-msgid "Orange"
-msgstr "Arancione"
+#: swift/RawVibes/Editor/Export.swift:27 swift/RawVibes/Editor/Export.swift:32
+msgid "Exporting…"
+msgstr "Esportazione…"
 
-#: swift/RawVibes/Editor/GradeTools.swift:496
-msgid "No filter"
-msgstr "Nessun filtro"
+#: swift/RawVibes/Editor/Export.swift:160
+msgid "Continue in the background"
+msgstr "Continua in background"
 
-#: swift/RawVibes/Editor/GradeTools.swift:513
-msgid ""
-"The tools that only change colours are off. To tone the photo, use the "
-"colour wheels or the red, green and blue curves."
-msgstr ""
-"Gli strumenti che cambiano solo i colori sono disattivati. Per dare un tono "
-"alla foto, usa le ruote colore o le curve del rosso, del verde e del blu."
+#: swift/RawVibes/Editor/Export.swift:218
+msgid "Apply"
+msgstr "Applica"
 
 #: swift/RawVibes/Editor/LutLab.swift:48
 #: android/app/src/main/kotlin/com/niconex/rawvibes/Lab.kt:68
@@ -3894,22 +3904,22 @@ msgid "Appearance"
 msgstr "Aspetto"
 
 #: swift/RawVibes/Shared/PreferencesView.swift:22
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Dialogs.kt:359
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Dialogs.kt:448
 msgid "Theme"
 msgstr "Tema"
 
 #: swift/RawVibes/Shared/PreferencesView.swift:23
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Dialogs.kt:360
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Dialogs.kt:449
 msgid "System"
 msgstr "Sistema"
 
 #: swift/RawVibes/Shared/PreferencesView.swift:24
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Dialogs.kt:360
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Dialogs.kt:449
 msgid "Light"
 msgstr "Chiaro"
 
 #: swift/RawVibes/Shared/PreferencesView.swift:25
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Dialogs.kt:360
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Dialogs.kt:449
 msgid "Dark"
 msgstr "Scuro"
 
@@ -3922,11 +3932,12 @@ msgid "Source code"
 msgstr "Codice sorgente"
 
 #: swift/RawVibes/Shared/PreferencesView.swift:70
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Dialogs.kt:249
 msgid "File name"
 msgstr "Nome del file"
 
 #: swift/RawVibes/Shared/PreferencesView.swift:140
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Dialogs.kt:394
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Dialogs.kt:483
 msgid "AI models"
 msgstr "Modelli AI"
 
@@ -3957,48 +3968,48 @@ msgstr ""
 msgid "Delete {}?"
 msgstr "Eliminare {}?"
 
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Controls.kt:170
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Controls.kt:173
 msgid "Pick a neutral grey on the photo"
 msgstr "Scegli un grigio neutro sulla foto"
 
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Controls.kt:173
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Controls.kt:176
 msgid "Tap something that should be neutral grey."
 msgstr "Tocca qualcosa che dovrebbe essere grigio neutro."
 
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Controls.kt:175
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Editor.kt:348
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Controls.kt:178
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Editor.kt:356
 msgid "As in camera"
 msgstr "Come in macchina"
 
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Controls.kt:185
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Controls.kt:188
 msgid "Level a line"
 msgstr "Raddrizza su una linea"
 
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Controls.kt:188
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Controls.kt:191
 msgid "Drag along a horizon or an edge."
 msgstr "Trascina lungo un orizzonte o un bordo."
 
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Controls.kt:254
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Controls.kt:257
 msgid "Drag towards a colour to tint that range; double tap to reset."
 msgstr ""
 "Trascina verso un colore per tingere quella zona; doppio tocco per azzerare."
 
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Controls.kt:282
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Controls.kt:315
 msgid "Needs Android 14 or later. The HDR exports work all the same."
 msgstr "Serve Android 14 o successivo. Gli export HDR funzionano comunque."
 
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Controls.kt:283
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Controls.kt:316
 msgid ""
 "This screen cannot show HDR in an app. The HDR exports work all the same."
 msgstr ""
 "Questo schermo non può mostrare l'HDR nelle app. Gli export HDR funzionano "
 "comunque."
 
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Controls.kt:285
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Controls.kt:318
 msgid "Only RAW and log photos have highlights brighter than white."
 msgstr "Solo le foto RAW e log hanno alte luci più brillanti del bianco."
 
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Controls.kt:286
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Controls.kt:319
 msgid ""
 "The screen has no room above white now: lower its brightness, or turn the "
 "battery saver off."
@@ -4006,11 +4017,11 @@ msgstr ""
 "Ora lo schermo non ha margine sopra il bianco: abbassa la luminosità o "
 "disattiva il risparmio energetico."
 
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Controls.kt:287
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Controls.kt:320
 msgid "Highlights up to {}× brighter than white on this screen now."
 msgstr "Alte luci fino a {}× più brillanti del bianco su questo schermo, ora."
 
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Controls.kt:326
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Controls.kt:359
 msgid "On"
 msgstr "Attivo"
 
@@ -4018,19 +4029,35 @@ msgstr "Attivo"
 msgid "No lens profile"
 msgstr "Nessun profilo obiettivo"
 
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Dialogs.kt:152
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Dialogs.kt:164
 msgid "Choose a folder on the phone's storage or its SD card."
 msgstr "Scegli una cartella nella memoria del telefono o nella sua scheda SD."
 
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Dialogs.kt:236
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Dialogs.kt:252
+msgid "This folder already has a file with this name."
+msgstr "In questa cartella c'è già un file con questo nome."
+
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Dialogs.kt:257
+msgid "Save in"
+msgstr "Salva in"
+
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Dialogs.kt:262
+msgid "Other folder…"
+msgstr "Altra cartella…"
+
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Dialogs.kt:265
+msgid "RawVibes cannot save in that folder: choose another."
+msgstr "RawVibes non può salvare in quella cartella: scegline un'altra."
+
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Dialogs.kt:316
 msgid "Or the grade as a LUT"
 msgstr "Oppure la correzione come LUT"
 
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Dialogs.kt:387
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Dialogs.kt:476
 msgid "Full screen resolution"
 msgstr "Risoluzione piena dello schermo"
 
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Dialogs.kt:388
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Dialogs.kt:477
 msgid ""
 "Off, the photo is drawn lighter than the screen: faster, and the export is "
 "always full size."
@@ -4038,23 +4065,23 @@ msgstr ""
 "Se disattivato, la foto è disegnata più leggera dello schermo: più veloce, e "
 "l'esportazione resta sempre a piena dimensione."
 
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Dialogs.kt:390
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Dialogs.kt:479
 msgid "While a slider moves"
 msgstr "Mentre un cursore si muove"
 
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Dialogs.kt:392
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Dialogs.kt:481
 msgid "Full quality when you let go"
 msgstr "Qualità piena quando lasci"
 
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Editor.kt:357
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Editor.kt:365
 msgid "Clipping warning"
 msgstr "Avviso di clipping"
 
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Editor.kt:512
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Editor.kt:522
 msgid "Or drag across the photo; up or down picks another slider."
 msgstr "Oppure trascina sulla foto; in su o in giù scegli un altro cursore."
 
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Editor.kt:513
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Editor.kt:523
 msgid "Or drag across the photo."
 msgstr "Oppure trascina sulla foto."
 
@@ -4090,8 +4117,8 @@ msgid "Allow access to your files, then share the LUTs again."
 msgstr "Consenti l'accesso ai file, poi condividi di nuovo le LUT."
 
 #: android/app/src/main/kotlin/com/niconex/rawvibes/MainActivity.kt:315
-msgid "Saved in Pictures/RawVibes"
-msgstr "Salvata in Immagini/RawVibes"
+msgid "Saved in {}"
+msgstr "Salvato in {}"
 
 #: android/app/src/main/kotlin/com/niconex/rawvibes/MainActivity.kt:315
 msgid "Share"
@@ -4133,17 +4160,20 @@ msgstr "Nuova maschera"
 msgid "Next scope"
 msgstr "Strumento successivo"
 
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:169
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:188
 msgid "Manual distortion"
 msgstr "Distorsione manuale"
 
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:170
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:189
 msgid "Manual vignetting"
 msgstr "Vignettatura manuale"
 
-#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:206
+#: android/app/src/main/kotlin/com/niconex/rawvibes/Tools.kt:225
 msgid "Reference"
 msgstr "Riferimento"
+
+#~ msgid "Saved in Pictures/RawVibes"
+#~ msgstr "Salvata in Immagini/RawVibes"
 
 #~ msgid "Saved in RawVibes › Exports, in the Files app."
 #~ msgstr "Salvato in RawVibes › Exports, nell'app File."

@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Exports shared from Pictures/RawVibes. -->
+<!-- Exports shared from the folder they were saved in: the phone's storage, or an SD card's (/storage/1234-ABCD). -->
 <paths>
     <external-path name="storage" path="." />
+    <root-path name="cards" path="storage/" />
 </paths>

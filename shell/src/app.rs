@@ -341,6 +341,8 @@ pub enum Msg {
     PresetImported(PathBuf),
     PresetExport,
     PresetExportTo(PathBuf),
+    /// An export's file chosen: written only if the photo it was asked for is still the one open.
+    IfStillOpen(Option<PathBuf>, Box<Msg>),
     ExportPhoto(Option<PhotoFormat>),
     ExportSettings(PhotoFormat, u8, bool),
     HdrPreview(bool),
@@ -1812,6 +1814,7 @@ impl App {
             },
             Msg::PresetExport => {
                 let stem = self.path.as_deref().and_then(stem_label).unwrap_or_else(|| "preset".into());
+                let photo = self.path.clone();
                 self.ask(
                     "save",
                     serde_json::json!({
@@ -1820,9 +1823,11 @@ impl App {
                         "name": preset::file_name(&stem),
 
                     }),
-                    |a| a.path().map(Msg::PresetExportTo),
+                    move |a| Some(Msg::IfStillOpen(photo, Box::new(Msg::PresetExportTo(a.path()?)))),
                 );
             }
+            Msg::IfStillOpen(photo, msg) if photo == self.path => self.input(*msg),
+            Msg::IfStillOpen(..) => self.toast(&gettext("Another photo was opened meanwhile: nothing exported")),
             Msg::PresetExportTo(path) => match self.current_preset(stem_label(&path).unwrap_or_default()).save(&path) {
                 Ok(()) => {
                     self.toast(&gettext!("Preset saved: {}", file_label(&path)));
@@ -1873,7 +1878,12 @@ impl App {
                     "name": format!("{stem}.{}", format.ext()),
                     "folder": settings::folder(settings::LUT_FOLDER),
                 });
-                self.ask("save", options, move |a| Some(Msg::ExportTo(format, size, what, a.path()?)));
+                let photo = self.path.clone();
+                self.ask("save", options, move |a| {
+                    let msg = Msg::ExportTo(format, size, what, a.path()?);
+                    // LUT Lab's and the identity are no photo's.
+                    Some(if what == What::Grade { Msg::IfStillOpen(photo, Box::new(msg)) } else { msg })
+                });
             }
             Msg::ExportTo(format, size, what, path) => {
                 let title = stem_label(&path).unwrap_or_default();
@@ -2673,17 +2683,38 @@ mod tests {
         app.update(Msg::SkinShow(true));
         let s = crate::view::state(&app);
         assert!(["mixerMono", "grey", "mixerFree"].iter().all(|k| s[k] == true));
+        assert!(s["mixerWorks"] == false);
         // Nor is the skin shown on a grey photo.
         assert!(s["skinShow"] == false);
         app.update(Msg::Off(mixer, true));
         let s = crate::view::state(&app);
         assert!(s["mixerMono"] == true && s["grey"] == false && s["skinShow"] == true);
+        // A mask's mix acts then; the photo's does not.
+        assert!(s["mixerWorks"] == true);
+        app.ui.tab = "grade".into();
+        assert!(crate::view::state(&app)["mixerWorks"] == false);
+    }
+
+    /// An export's answer that comes once another photo is open writes nothing.
+    #[test]
+    fn an_export_is_of_the_photo_it_was_asked_for() {
+        let mut app = App::new(Arc::new(Deaf));
+        app.queue.clear();
+        app.path = Some("/b.jpg".into());
+        let to = std::env::temp_dir().join(format!("rawvibes-late-{}.vlt", std::process::id()));
+        for (photo, written) in [("/a.jpg", false), ("/b.jpg", true)] {
+            app.update(Msg::IfStillOpen(Some(photo.into()), Box::new(Msg::PresetExportTo(to.clone()))));
+            while let Some(msg) = app.queue.pop_front() {
+                app.update(msg);
+            }
+            assert_eq!(to.exists(), written);
+        }
+        std::fs::remove_file(to).unwrap();
     }
 
     /// A look whose LUT cannot be read stays in the sidecar through an edit, undo and paste; a reset clears it.
     #[test]
     fn missing_looks_stay_in_the_sidecar() {
-        assert!(s["mixerWorks"] == false);
         let dir = std::env::temp_dir().join(format!("rawvibes-missing-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let photo = dir.join("P1.RW2");

@@ -39,7 +39,7 @@ ColumnLayout {
             }
             Label {
                 text: sec.title
-                color: sec.off ? Theme.faint : Theme.text
+                color: sec.off || !sec.available ? Theme.faint : Theme.text
                 font.pixelSize: Theme.heading
                 font.weight: Font.DemiBold
                 Layout.fillWidth: true

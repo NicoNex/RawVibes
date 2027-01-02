@@ -10,6 +10,9 @@ ColumnLayout {
     id: tools
     readonly property var s: Store.s
     property bool mask: false
+    readonly property bool mono: s.mixerMono === true
+    // The colour tools come after the conversion, and act on nothing but colour.
+    readonly property bool coloured: s.grey !== true
     spacing: 4
 
     // Reads Store, not the page: an inline component is a type of its own, outside the page's scope.
@@ -86,8 +89,16 @@ ColumnLayout {
         Caption { text: Store.tr("Drag a wheel's centre towards a colour to tint that range, away from it to remove it; Luma brightens or darkens it. Global moves the whole image. Double-click a wheel to reset it. For colourists: Shadows is lift, Midtones gamma, Highlights gain, Global offset.") }
     }
     Section {
+        visible: !tools.mask
+        title: Store.tr("Black & white")
+        // One part of the grade with the mixer, and so one eye: on the section of the two that acts.
+        eye: tools.mono ? "g:Mixer" : ""
+        BlackAndWhite { Layout.fillWidth: true }
+    }
+    Section {
         title: Store.tr("Colour")
         eye: tools.mask ? "" : "g:Color"
+        available: tools.coloured
         Param { label: Store.tr("Saturation"); key: "saturation" }
         Param { label: Store.tr("Vibrance"); key: "vibrance" }
         Param { label: Store.tr("Hue"); key: "hue"; from: -180; to: 180 }
@@ -99,25 +110,18 @@ ColumnLayout {
     Section {
         title: Store.tr("Selective colour")
         eye: tools.mask ? "" : "g:Selective"
+        available: tools.coloured
         Row {
             Layout.alignment: Qt.AlignHCenter
             spacing: 6
             Repeater {
                 model: 8
-                AbstractButton {
-                    id: bandBtn
+                Swatch {
                     required property int index
-                    readonly property var band: (Store.c.bands || [])[index] || { swatch: "transparent" }
-                    width: 22; height: 22
+                    name: (Store.c.bandNames || [])[index] || ""
+                    swatchColor: ((Store.c.bands || [])[index] || { swatch: "transparent" }).swatch
                     checked: index === tools.s.band
-                    Accessible.name: (Store.c.bandNames || [])[index] || ""
-                    ToolTip.visible: hovered; ToolTip.text: Accessible.name; ToolTip.delay: 500
                     onClicked: Store.cmd("band", { i: index })
-                    background: Rectangle {
-                        radius: width / 2; color: bandBtn.band.swatch
-                        border.color: bandBtn.checked ? Theme.text : (bandBtn.visualFocus ? Theme.accent : "transparent")
-                        border.width: 2
-                    }
                 }
             }
         }
@@ -143,6 +147,7 @@ ColumnLayout {
     Section {
         title: Store.tr("Hue curves")
         eye: tools.mask ? "" : "g:HueCurves"
+        available: tools.coloured
         open: false
         CurveEditor {
             Layout.fillWidth: true
@@ -155,6 +160,7 @@ ColumnLayout {
     Section {
         title: Store.tr("Skin protection")
         eye: tools.mask ? "" : "g:Skin"
+        available: tools.coloured
         Param { label: Store.tr("Protection"); key: "skin"; from: tools.mask ? -100 : 0 }
         Param { label: Store.tr("Evenness"); key: "skin_even"; from: tools.mask ? -100 : 0 }
         // Which hues are skin is the photo's.
@@ -177,15 +183,17 @@ ColumnLayout {
     Section {
         title: Store.tr("Film colour")
         eye: tools.mask ? "" : "g:Film"
-        Param { label: Store.tr("Subtractive saturation"); key: "film_sat"; track: ["#8a8580", "#b34a3c", "#5a1f2a"] }
-        Param { label: Store.tr("Colour density"); key: "film_density"; from: 0; track: ["#d9774f", "#7a2c22"] }
+        Param { label: Store.tr("Subtractive saturation"); key: "film_sat"; enabled: tools.coloured; track: ["#8a8580", "#b34a3c", "#5a1f2a"] }
+        Param { label: Store.tr("Colour density"); key: "film_density"; enabled: tools.coloured; from: 0; track: ["#d9774f", "#7a2c22"] }
         Caption { text: Store.tr("Film makes colour by adding dye, so richer colours are also deeper. Subtractive saturation saturates the way dye does; density deepens saturated colours. Greys are untouched.") }
         Param { label: Store.tr("Soft light"); key: "soft_light"; from: 0 }
         Caption { text: Store.tr("Soft light deepens shadows and lifts highlights, as RawTherapee's; 30 is its default.") }
     }
     Section {
         title: Store.tr("Channel mixer")
-        eye: tools.mask ? "" : "g:Mixer"
+        eye: tools.mask || tools.mono ? "" : "g:Mixer"
+        // A mask's mix still acts with black & white switched off by its eye.
+        available: tools.mask ? tools.coloured : !tools.mono
         open: false
         Mixer { Layout.fillWidth: true; mask: tools.mask }
     }

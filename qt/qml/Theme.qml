@@ -18,6 +18,8 @@ QtObject {
     // White balance tracks: cool to warm, green to magenta.
     readonly property var temperatureTrack: ["#4f86e8", "#e8e8e8", "#f2b84b"]
     readonly property var tintTrack: ["#4cbf5a", "#e8e8e8", "#d85bd0"]
+    // How much red, green or blue a mix takes.
+    readonly property var mixTracks: [["#1b1b1b", "#e5534b"], ["#1b1b1b", "#57c46a"], ["#1b1b1b", "#5b8def"]]
 
     readonly property int radius: 6
     readonly property int radiusLarge: 10   // cards, toasts

@@ -6,16 +6,16 @@ func symbol(_ icon: String) -> String {
     case "rawvibes-linear": "square.bottomhalf.filled"
     case "rawvibes-radial": "smallcircle.filled.circle"
     case "rawvibes-brush": "paintbrush.pointed"
-    case "rawvibes-tones": "circle.lefthalf.filled"
+    case "rawvibes-tones": "sun.lefthalf.filled"
     case "rawvibes-color": "eyedropper"
     case "rawvibes-sky": "cloud.sun"
     case "rawvibes-background": "mountain.2"
     case "rawvibes-people": "person.2"
-    case "rawvibes-subject": "person.crop.square"
+    case "rawvibes-subject": "dot.viewfinder"
     case "rawvibes-ai": "sparkles"
     case "list-add": "plus.circle"
     case "rawvibes-subtract": "minus.circle"
-    case "rawvibes-intersect": "circle.circle"
+    case "rawvibes-intersect": "square.on.square.intersection.dashed"
     default: "circle.dashed"
     }
 }
@@ -24,6 +24,8 @@ func symbol(_ icon: String) -> String {
 /// masks, the selected one's shapes and adjustments.
 struct MasksPage: View {
     @Environment(Engine.self) private var engine
+    /// The mask to rename once it is the selected one.
+    @State private var renaming: Int?
 
     private func edit(_ e: Any) { engine.cmd("mask", ["edit": e]) }
     /// Takes the tool for shape `k`, to make a new mask ("New") or a part of the selected one.
@@ -60,9 +62,14 @@ struct MasksPage: View {
                     MaskRow(icon: e["icon"].key, name: e["name"].string ?? "", ai: e["ai"].bool, current: f["selected"].int == i, dim: off) {
                         edit(["Select": i])
                     } trailing: {
-                        Button(off ? tr("Switch on") : tr("Switch off"), systemImage: off ? "eye.slash" : "eye") { edit(["On": [i, off]]) }
+                        IconButton(off ? tr("Switch on") : tr("Switch off"), systemImage: off ? "eye.slash" : "eye") { edit(["On": [i, off]]) }
                     }
                     .contextMenu {
+                        Button(tr("Rename"), systemImage: "pencil") {
+                            if f["selected"].int == i { return engine.renameMask += 1 }
+                            renaming = i
+                            edit(["Select": i])
+                        }
                         Button(tr("Duplicate"), systemImage: "plus.square.on.square") { edit(["Duplicate": i]) }
                         Button(tr("Delete (Del)"), systemImage: "trash", role: .destructive) { edit(["Delete": i]) }
                     }
@@ -80,22 +87,28 @@ struct MasksPage: View {
                             .background(f["tint"].int == i ? AnyShapeStyle(.fill.secondary) : AnyShapeStyle(.clear), in: .circle)
                     }
                     .buttonStyle(.plain)
+                    .help(tips[safe: i] ?? "")
                     .accessibilityLabel(tips[safe: i] ?? "")
                     .accessibilityAddTraits(f["tint"].int == i ? .isSelected : [])
                 }
                 let hidden = f["show"] == .bool(false)
-                Button(tr("Show the overlay (O)"), systemImage: hidden ? "eye.slash" : "eye") { edit(["Show": hidden]) }
-                    .labelStyle(.iconOnly).buttonStyle(.borderless)
+                IconButton(tr("Show the overlay (O)"), systemImage: hidden ? "eye.slash" : "eye") { edit(["Show": hidden]) }
+                    .buttonStyle(.borderless)
             }
+        }
+        // Each mask has a name field of its own: the keyboard goes to the new one, now there.
+        .onChange(of: f["selected"].int) { _, i in
+            if i != nil, i == renaming { engine.renameMask += 1 }
+            renaming = nil
         }
         if has {
             HStack {
-                CommitField(title: tr("Mask name"), value: f["name"].string ?? "") { edit(["Rename": $0.trimmingCharacters(in: .whitespaces)]) }
+                CommitField(title: tr("Mask name"), value: f["name"].string ?? "", focusOn: engine.renameMask) { edit(["Rename": $0.trimmingCharacters(in: .whitespaces)]) }
                     // A field per mask: text typed for one never lands on the next one selected.
                     .id(f["selected"].int)
                     .font(.headline)
-                Button(tr("Reset the adjustments"), systemImage: "arrow.uturn.backward") { edit("ResetAdjust") }
-                    .labelStyle(.iconOnly).buttonStyle(.borderless)
+                IconButton(tr("Reset the adjustments"), systemImage: "arrow.uturn.backward") { edit("ResetAdjust") }
+                    .buttonStyle(.borderless)
             }
             .padding(.horizontal, 6)
             ValueSlider(label: tr("Amount"), value: f["amount"].double ?? 100, range: 0...100, neutral: 100) { edit(["Amount": $0]) }
@@ -138,7 +151,17 @@ struct MasksPage: View {
     }
 
     private func hint(_ f: JSON) -> String? {
-        switch f["armed"].string {
+        #if os(iOS)
+        return switch f["armed"].string {
+        case "Linear": tr("Drag on the photo from where the mask acts to where it fades out.")
+        case "Radial": tr("Drag on the photo from the centre out.")
+        case "Color": tr("Tap the colour on the photo.")
+        case _ where f["list"].array.isEmpty: tr("Edit only a part of the photo: pick a shape and draw it on the photo.")
+        case _ where f["painting"].bool: tr("Paint on the photo with one finger; two move and zoom it.")
+        default: nil
+        }
+        #else
+        return switch f["armed"].string {
         case "Linear": tr("Drag on the photo from where the mask acts to where it fades out. Shift keeps it straight.")
         case "Radial": tr("Drag on the photo from the centre out. Shift makes a circle.")
         case "Color": tr("Click the colour on the photo.")
@@ -148,6 +171,7 @@ struct MasksPage: View {
         case _ where f["painting"].bool: tr("Paint on the photo. Alt erases, [ and ] change the size, Ctrl+wheel too.")
         default: nil
         }
+        #endif
     }
 }
 
@@ -228,7 +252,7 @@ private struct MaskRow<Trailing: View>: View {
                 .accessibilityAction(.default, pick)
             if ai { Image(systemName: "sparkle").font(.caption2).foregroundStyle(.purple) }
             Spacer()
-            trailing.labelStyle(.iconOnly).buttonStyle(.borderless)
+            trailing.buttonStyle(.borderless)
         }
         .padding(.horizontal, 10)
         .frame(minHeight: 40)
@@ -259,13 +283,13 @@ private struct MaskShapes: View {
                     } trailing: {
                         // The first shape starts the mask; each after it says how it combines, and can go.
                         if i > 0 {
-                            Button(tr("{}: click to change", e["modeName"].key), systemImage: symbol(e["modeIcon"].key)) {
+                            IconButton(tr("{}: click to change", e["modeName"].key), systemImage: symbol(e["modeIcon"].key)) {
                                 edit(["PartMode": [i, e["modeNext"].any]])
                             }
                         }
-                        Button(tr("Invert"), systemImage: e["invert"].bool ? "circle.righthalf.filled" : "circle.lefthalf.filled") { edit(["PartInvert": [i, !e["invert"].bool]]) }
+                        IconButton(tr("Invert"), systemImage: e["invert"].bool ? "circle.righthalf.filled" : "circle.lefthalf.filled") { edit(["PartInvert": [i, !e["invert"].bool]]) }
                         if parts.count > 1 {
-                            Button(tr("Remove from the mask"), systemImage: "trash", role: .destructive) { edit(["PartRemove": i]) }
+                            IconButton(tr("Remove from the mask"), systemImage: "trash", role: .destructive) { edit(["PartRemove": i]) }
                         }
                     }
                 }

@@ -31,6 +31,9 @@ struct GradeTools: View {
     private static let filmDensity = ["#d9774f", "#7a2c22"].map(Color.init(hex:))
 
     var body: some View {
+        let mono = engine.s["mixerMono"].bool
+        // The colour tools come after the conversion, and act on nothing but colour.
+        let grey = engine.s["grey"].bool
         ToolSection(tr("Warmth"), eye: eye("g:WhiteBalance")) {
             ParamSlider(tr("Temperature"), "temperature", track: Color.temperatureTrack)
             ParamSlider(tr("Tint"), "tint", track: Color.tintTrack)
@@ -65,7 +68,11 @@ struct GradeTools: View {
             }
             Caption(tr("Drag a wheel's centre towards a colour to tint that range, away from it to remove it; Luma brightens or darkens it. Global moves the whole image. Double-click a wheel to reset it. For colourists: Shadows is lift, Midtones gamma, Highlights gain, Global offset."))
         }
-        ToolSection(tr("Colour"), eye: eye("g:Color")) {
+        if !mask {
+            // One part of the grade with the mixer, and so one eye: on the section of the two that acts.
+            ToolSection(tr("Black & white"), eye: mono ? "g:Mixer" : "") { BlackAndWhite() }
+        }
+        ToolSection(tr("Colour"), eye: eye("g:Color"), available: !grey) {
             ParamSlider(tr("Saturation"), "saturation")
             ParamSlider(tr("Vibrance"), "vibrance")
             ParamSlider(tr("Hue"), "hue", range: -180...180)
@@ -73,12 +80,12 @@ struct GradeTools: View {
             ParamSlider(tr("Highlight saturation"), "sat_highlights")
         }
         PhaseLabel(text: tr("Secondaries"))
-        ToolSection(tr("Selective colour"), eye: eye("g:Selective")) { Selective() }
-        ToolSection(tr("Hue curves"), eye: eye("g:HueCurves"), open: false) {
+        ToolSection(tr("Selective colour"), eye: eye("g:Selective"), available: !grey) { Selective() }
+        ToolSection(tr("Hue curves"), eye: eye("g:HueCurves"), open: false, available: !grey) {
             CurveEditor(first: 4, last: 6, names: [tr("Hue vs Hue"), tr("Hue vs Sat"), tr("Lum vs Sat")],
                         hint: tr("The middle line is no change. Pull a hue up or down to shift it, saturate or desaturate it; Lum vs Sat works by brightness."))
         }
-        ToolSection(tr("Skin protection"), eye: eye("g:Skin")) {
+        ToolSection(tr("Skin protection"), eye: eye("g:Skin"), available: !grey) {
             let amount: ClosedRange<Double> = mask ? -100...100 : 0...100
             ParamSlider(tr("Protection"), "skin", range: amount)
             ParamSlider(tr("Evenness"), "skin_even", range: amount)
@@ -99,13 +106,16 @@ struct GradeTools: View {
         }
         PhaseLabel(text: tr("Finishing"))
         ToolSection(tr("Film colour"), eye: eye("g:Film")) {
-            ParamSlider(tr("Subtractive saturation"), "film_sat", track: Self.filmSat)
-            ParamSlider(tr("Colour density"), "film_density", range: 0...100, track: Self.filmDensity)
+            Group {
+                ParamSlider(tr("Subtractive saturation"), "film_sat", track: Self.filmSat)
+                ParamSlider(tr("Colour density"), "film_density", range: 0...100, track: Self.filmDensity)
+            }
+            .disabled(grey)
             Caption(tr("Film makes colour by adding dye, so richer colours are also deeper. Subtractive saturation saturates the way dye does; density deepens saturated colours. Greys are untouched."))
             ParamSlider(tr("Soft light"), "soft_light", range: 0...100)
             Caption(tr("Soft light deepens shadows and lifts highlights, as RawTherapee's; 30 is its default."))
         }
-        ToolSection(tr("Channel mixer"), eye: eye("g:Mixer"), open: false) { Mixer(mask: mask) }
+        ToolSection(tr("Channel mixer"), eye: mono ? "" : eye("g:Mixer"), open: false, available: !mono) { Mixer(mask: mask) }
     }
 }
 
@@ -130,6 +140,29 @@ struct ParamSlider: View {
     }
 }
 
+/// One colour of a row to pick from, ringed while picked; its share of the row takes the tap.
+private struct Swatch: View {
+    let name: String
+    let hex: String
+    let on: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Circle()
+                .fill(Color(hex: hex))
+                .frame(width: 26, height: 26)
+                .overlay { Circle().strokeBorder(.primary, lineWidth: on ? 2.5 : 0).padding(-4) }
+                .frame(maxWidth: .infinity, minHeight: hitSide(36))
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .help(name)
+        .accessibilityLabel(name)
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
+
 /// The eight hue bands: pick one, then its hue, saturation and luminance.
 private struct Selective: View {
     @Environment(Engine.self) private var engine
@@ -137,26 +170,15 @@ private struct Selective: View {
     var body: some View {
         let band = engine.s["band"].int ?? 0
         let bands = engine.c["bands"]
-        HStack(spacing: 10) {
+        HStack(spacing: 0) {
             ForEach(0..<8, id: \.self) { i in
-                Button {
+                Swatch(name: engine.c["bandNames"][i].string ?? "", hex: bands[i]["swatch"].string ?? "#888888", on: i == band) {
                     engine.cmd("band", ["i": i])
-                } label: {
-                    Circle()
-                        .fill(Color(hex: bands[i]["swatch"].string ?? "#888888"))
-                        .frame(width: 26, height: 26)
-                        .overlay { Circle().strokeBorder(.primary, lineWidth: i == band ? 2.5 : 0).padding(-4) }
-                        .frame(width: 34, height: 34)
-                        .contentShape(.circle)
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel(engine.c["bandNames"][i].string ?? "")
-                .accessibilityAddTraits(i == band ? .isSelected : [])
             }
         }
-        .frame(maxWidth: .infinity)
         .animation(.snappy, value: band)
-        .sensoryFeedback(.selection, trigger: band)
+        .sensoryFeedback(.tick, trigger: band)
         Text(engine.c["bandNames"][band].string ?? "").font(.caption.weight(.semibold)).foregroundStyle(.secondary).frame(maxWidth: .infinity)
         let hue = engine.s["hue"]
         ForEach(Array([(tr("Hue"), "hue"), (tr("Saturation"), "sat"), (tr("Luminance"), "lum")].enumerated()), id: \.offset) { k, row in
@@ -214,6 +236,8 @@ struct ColorWheel: View {
                     }
             )
         }
+        // Felt at the centre, which is no colour, and at the rim.
+        .sensoryFeedback(.alignment, trigger: dragging.map { hypot($0.x, $0.y) }.map { $0 < 0.03 || $0 > 0.999 } ?? false) { _, there in there }
         .aspectRatio(1, contentMode: .fit)
         .accessibilityElement()
         .accessibilityLabel(name)
@@ -252,6 +276,10 @@ struct CurveEditor: View {
         return p.isEmpty ? neutral(ch) : p
     }
     private func colour(_ ch: Int) -> Color { ch < 4 ? Self.rgb[ch] : Self.rgb[0] }
+    private var onNeutral: Bool {
+        guard let p = dragged.flatMap({ pts?[safe: $0] }), let a = neutral(ch).first, let b = neutral(ch).last else { return false }
+        return abs(p[1] - (a[1] + (b[1] - a[1]) * p[0])) < 0.008
+    }
     private func send(_ p: [[Double]]) { engine.cmd("curve", ["ch": ch, "points": p]) }
 
     var body: some View {
@@ -276,7 +304,13 @@ struct CurveEditor: View {
                                 if tap.ended(v) { remove(at: v.location, curves, sx: sx, sy: sy) }
                             }
                     )
+                    .accessibilityLabel(tr("Curve editor"))
+                    #if os(macOS)
+                    .overlay { RightClick { remove(at: $0, curves, sx: sx, sy: sy) } }
+                    #endif
             }
+            // Felt where the dragged point meets the line of no change.
+            .sensoryFeedback(.alignment, trigger: onNeutral) { _, on in on }
             // A drag the system cancels does not end.
             .onChange(of: held) { if !held { (pts, dragged) = (nil, nil) } }
             .frame(height: 240)
@@ -387,35 +421,97 @@ struct CurveEditor: View {
     }
 }
 
-/// Channel mixer (`Mixer.qml`): each output channel a mix of the scene's red, green and blue, or black & white
-/// weighted like a colour filter on film.
+#if os(macOS)
+/// Where the right button is pressed; every other event goes to what lies under it.
+private struct RightClick: NSViewRepresentable {
+    let action: (CGPoint) -> Void
+
+    func makeNSView(context: Context) -> View { View() }
+    func updateNSView(_ view: View, context: Context) { view.action = action }
+
+    final class View: NSView {
+        var action: (CGPoint) -> Void = { _ in }
+        override var isFlipped: Bool { true }
+        override func hitTest(_ point: NSPoint) -> NSView? {
+            NSApp.currentEvent?.type == .rightMouseDown ? super.hitTest(point) : nil
+        }
+        override func rightMouseDown(with e: NSEvent) { action(convert(e.locationInWindow, from: nil)) }
+    }
+}
+#endif
+
+/// The red, green and blue a mix reads, dark to full.
+private let mixTracks = [["#1b1b1b", "#e5534b"], ["#1b1b1b", "#57c46a"], ["#1b1b1b", "#5b8def"]].map { $0.map(Color.init(hex:)) }
+
+/// Channel mixer (`Mixer.qml`): each output channel a mix of the scene's red, green and blue.
 private struct Mixer: View {
-    private static let tracks = [["#1b1b1b", "#e5534b"], ["#1b1b1b", "#57c46a"], ["#1b1b1b", "#5b8def"]].map { $0.map(Color.init(hex:)) }
     @Environment(Engine.self) private var engine
     let mask: Bool
     @State private var row = 0
 
     var body: some View {
-        let s = engine.s
-        let mono = s["mixerMono"].bool
         let names = [tr("Red"), tr("Green"), tr("Blue")]
-        let luma = engine.c["luma"].doubles
-        if !mask {
-            SwitchRow(title: tr("Black & white"), on: mono) { engine.cmd("mixerMono", ["on": $0]) }
-            SwitchRow(title: tr("Preserve luminance"), subtitle: tr("The mix changes colour, not brightness"), on: !s["mixerFree"].bool) {
-                engine.cmd("mixerFree", ["on": !$0])
-            }
-        }
-        if !mono { Segments(names: names, index: row) { row = $0 } }
+        if !mask { PreserveLuminance() }
+        Segments(names: names, index: row) { row = $0 }
         ForEach(0..<3, id: \.self) { i in
-            // Output rows start at 100% of their own channel; black & white at the luminance weights.
-            let coeff = mono ? 9 + i : row * 3 + i
-            let base = mono ? ((luma[safe: i] ?? 0) * 1000).rounded() / 10 : (row == i ? 100 : 0)
-            ValueSlider(label: names[i], value: base + (s["mixer"][coeff].double ?? 0), range: -200...200, neutral: base,
-                        track: Self.tracks[i]) { engine.cmd("mixer", ["i": coeff, "v": $0 - base]) }
+            // Output rows start at 100% of their own channel.
+            let coeff = row * 3 + i
+            let base: Double = row == i ? 100 : 0
+            ValueSlider(label: names[i], value: base + (engine.s["mixer"][coeff].double ?? 0), range: -200...200, neutral: base,
+                        track: mixTracks[i]) { engine.cmd("mixer", ["i": coeff, "v": $0 - base]) }
         }
-        Caption(mono ? tr("Like a colour filter on black & white film: more red brightens skin and darkens skies.")
-                     : tr("Each output channel is a mix of the scene's red, green and blue; 100% of its own channel is no change."))
+        Caption(tr("Each output channel is a mix of the scene's red, green and blue; 100% of its own channel is no change."))
+    }
+}
+
+/// One switch of the engine's, for the colour mix and for black & white.
+private struct PreserveLuminance: View {
+    @Environment(Engine.self) private var engine
+    var body: some View {
+        SwitchRow(title: tr("Preserve luminance"), subtitle: tr("The mix changes colour, not brightness"), on: !engine.s["mixerFree"].bool) {
+            engine.cmd("mixerFree", ["on": !$0])
+        }
+    }
+}
+
+/// Black & white: how much of the scene's red, green and blue makes the grey, as a colour filter before the film did.
+private struct BlackAndWhite: View {
+    @Environment(Engine.self) private var engine
+
+    /// The classic filters, as the weights of red, green and blue in percent. Each adds up to 100: none brightens a grey.
+    private static let filters: [(name: String, hex: String, weights: [Double])] = [
+        (tr("Yellow"), "#f4dc4e", [34, 66, 0]), (tr("Orange"), "#ff9f3b", [50, 50, 0]), (tr("Red"), "#e5534b", [100, 0, 0]),
+        (tr("Green"), "#57c46a", [0, 100, 0]), (tr("Blue"), "#5b8def", [0, 0, 100]),
+    ]
+
+    var body: some View {
+        let s = engine.s
+        let on = s["mixerMono"].bool
+        SwitchRow(title: tr("Black & white"), on: on) { engine.cmd("mixerMono", ["on": $0]) }
+        if on {
+            let names = [tr("Red"), tr("Green"), tr("Blue")]
+            // The engine keeps the distance from the luminance weights, which are no filter.
+            let base = (0..<3).map { ((engine.c["luma"][$0].double ?? 0) * 1000).rounded() / 10 }
+            let weights = (0..<3).map { base[$0] + (s["mixer"][9 + $0].double ?? 0) }
+            let choices = [(name: tr("No filter"), hex: "#8a8a8a", weights: base)] + Self.filters
+            let chosen = choices.firstIndex { zip($0.weights, weights).allSatisfy { abs($0 - $1) < 0.05 } }
+            HStack(spacing: 0) {
+                ForEach(Array(choices.enumerated()), id: \.offset) { n, f in
+                    Swatch(name: f.name, hex: f.hex, on: n == chosen) {
+                        for i in f.weights.indices { engine.cmd("mixer", ["i": 9 + i, "v": f.weights[i] - base[i]]) }
+                    }
+                }
+            }
+            .sensoryFeedback(.tick, trigger: chosen) { _, now in now != nil }
+            ForEach(0..<3, id: \.self) { i in
+                ValueSlider(label: names[i], value: weights[i], range: -200...200, neutral: base[i], track: mixTracks[i]) {
+                    engine.cmd("mixer", ["i": 9 + i, "v": $0 - base[i]])
+                }
+            }
+            PreserveLuminance()
+            Caption(tr("Like a colour filter on black & white film: more red brightens skin and darkens skies."))
+            Caption(tr("The tools that only change colours are off. To tone the photo, use the colour wheels or the red, green and blue curves."))
+        }
     }
 }
 
@@ -447,8 +543,7 @@ extension Looks {
         HStack {
             Button(tr("Browse LUTs"), systemImage: "square.grid.3x3") { engine.cmd("browse", ["on": !engine.s["browsing"].bool]) }
                 .buttonStyle(.bordered)
-            Button(tr("Add a LUT from a file"), systemImage: "doc.badge.plus") { engine.cmd("layerAdd", ["which": "look", "kind": "file"]) }
-                .labelStyle(.iconOnly)
+            IconButton(tr("Add a LUT from a file"), systemImage: "doc.badge.plus") { engine.cmd("layerAdd", ["which": "look", "kind": "file"]) }
                 .buttonStyle(.bordered)
         }
         .frame(maxWidth: .infinity)
@@ -496,11 +591,10 @@ struct LayerRow: View {
                 Text(entry["title"].string ?? "").lineLimit(1).truncationMode(.middle)
                 Spacer(minLength: 4)
                 Group {
-                    Button(tr("Move up"), systemImage: "chevron.up") { send("layerMove", ["up": true]) }.disabled(row == 0)
-                    Button(tr("Move down"), systemImage: "chevron.down") { send("layerMove", ["up": false]) }.disabled(row >= count - 1)
-                    Button(tr("Remove"), systemImage: "trash", role: .destructive) { send("layerRemove") }
+                    IconButton(tr("Move up"), systemImage: "chevron.up") { send("layerMove", ["up": true]) }.disabled(row == 0)
+                    IconButton(tr("Move down"), systemImage: "chevron.down") { send("layerMove", ["up": false]) }.disabled(row >= count - 1)
+                    IconButton(tr("Remove"), systemImage: "trash", role: .destructive) { send("layerRemove") }
                 }
-                .labelStyle(.iconOnly)
                 .buttonStyle(.borderless)
             }
             Group {
@@ -561,6 +655,7 @@ struct MatchPanel: View {
                 Button(tr("Choose Reference…")) { engine.cmd("matchChoose") }.buttonStyle(.bordered)
                 if s["raw"].bool {
                     Button(tr("Camera JPEG")) { engine.cmd("matchCamera") }.buttonStyle(.borderless)
+                        .help(tr("As in camera: match the JPEG the camera embedded in the RAW"))
                 }
             }
             .frame(maxWidth: .infinity)

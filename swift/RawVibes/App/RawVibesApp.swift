@@ -9,7 +9,21 @@ struct RawVibesApp: App {
     #endif
 
     /// Before any view asks for a translation: `tr` keeps what it gets.
-    init() { Engine.shared.start() }
+    init() {
+        Engine.shared.start()
+        Self.runAsked()
+    }
+
+    /// Debugging aid: `RAWVIBES_DO=<command>:<json>;…` runs commands, each a second after the one before: what it opens has
+    /// time to load. Here, once: a view's task would run them again each time the view is remade.
+    private static func runAsked() {
+        for (i, c) in (ProcessInfo.processInfo.environment["RAWVIBES_DO"] ?? "").split(separator: ";").enumerated() {
+            let p = c.split(separator: ":", maxSplits: 1).map(String.init)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2 + Double(i)) {
+                Engine.shared.cmd(p[0], JSON.parse(p.count > 1 ? p[1] : "{}").any as? [String: Any] ?? [:])
+            }
+        }
+    }
 
     var body: some Scene {
         WindowGroup {
@@ -29,6 +43,12 @@ struct RawVibesApp: App {
         Settings {
             PreferencesView().environment(engine).frame(width: 520)
         }
+        Window(tr("Keyboard Shortcuts"), id: ShortcutsView.id) {
+            ShortcutsView().frame(minWidth: 420, idealWidth: 460, minHeight: 400, idealHeight: 640)
+        }
+        .defaultLaunchBehavior(.suppressed)
+        .restorationBehavior(.disabled)
+        .commandsRemoved()
         #endif
     }
 }
@@ -45,19 +65,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 
     /// Debugging aid, as Qt's `--shot`: `RAWVIBES_SHOT=<file.png>` saves the window after `RAWVIBES_WAIT` seconds
-    /// (default 6), then quits; `RAWVIBES_DO=<command>:<json>;…` runs commands first, a second apart, and `RAWVIBES_PANEL=<height>`
+    /// (default 6), then quits; `RAWVIBES_DO` (`runAsked`) runs commands first, and `RAWVIBES_PANEL=<height>`
     /// saves the inspector alone, that tall, instead of the window (or its sheet). No screen recording needed.
     func applicationDidFinishLaunching(_ notification: Notification) {
         let env = ProcessInfo.processInfo.environment
         guard let shot = env["RAWVIBES_SHOT"] else { return }
         let wait = Double(env["RAWVIBES_WAIT"] ?? "") ?? 6
-        // Each command a second after the one before: what it opens has time to load.
-        for (i, c) in (env["RAWVIBES_DO"] ?? "").split(separator: ";").enumerated() {
-            let p = c.split(separator: ":", maxSplits: 1).map(String.init)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 2 + Double(i)) {
-                Engine.shared.cmd(p[0], JSON.parse(p.count > 1 ? p[1] : "{}").any as? [String: Any] ?? [:])
-            }
-        }
         // Laid out a while before it is saved, for what it loads to arrive.
         let panel: NSView? = Double(env["RAWVIBES_PANEL"] ?? "").map { tall in
             let panel = NSHostingView(rootView: Inspector().environment(Engine.shared))
@@ -80,7 +93,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Photos opened from the Finder, or dropped on the Dock icon.
     func application(_ application: NSApplication, open urls: [URL]) {
-        Engine.shared.cmd("rollAdd", ["paths": urls.map(\.path)])
+        Engine.shared.open(urls)
     }
 }
 #endif
@@ -117,10 +130,16 @@ struct Root: View {
         .animation(.smooth(duration: 0.35), value: engine.s["library"].bool)
         .overlay(alignment: .bottom) { ToastStack() }
         .modifier(DialogHost())
+        .modifier(ExportSheets())
         .onChange(of: appearance, initial: true) { applyAppearance() }
         #if os(iOS)
         // The iPad locking itself would suspend a long export.
         .onChange(of: engine.s["export"]["busy"].bool) { _, busy in UIApplication.shared.isIdleTimerDisabled = busy }
+        // Here, not in the editor: the library opens them too.
+        .sheet(isPresented: Bindable(engine).showPrefs) { DoneSheet(title: tr("Preferences")) { PreferencesView() }.modifier(FilePicker()) }
+        .sheet(isPresented: Bindable(engine).showShortcuts) { DoneSheet(title: tr("Keyboard Shortcuts")) { ShortcutsView() } }
+        // A LUT folder from the first start: there to be found, and filled, in the Files app too.
+        .task { LutImport.folder() }
         #endif
         .task {
             // Started with no photos: back to where it was closed (Qt does the same after 500 ms, for the Finder's).
@@ -131,8 +150,7 @@ struct Root: View {
             }
         }
         .onOpenURL { url in
-            Access.keep([url])
-            engine.cmd("rollAdd", ["paths": [url.path]])
+            engine.open([url])
         }
     }
 }

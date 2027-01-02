@@ -42,9 +42,12 @@ struct ValueSlider: View {
     @State private var typing = false
     @State private var typed = ""
     @Environment(\.isEnabled) private var enabled
+    @Environment(\.sectionDimmed) private var dimmed
 
     private var rest: Double { neutral ?? (range.lowerBound < 0 && range.upperBound > 0 ? 0 : range.lowerBound) }
     private var shown: Double { dragging ?? value }
+    /// Where a drag is felt: back at neutral, or at either end.
+    private var detent: Double? { dragging.flatMap { v in [rest, range.lowerBound, range.upperBound].first { abs(v - $0) < step / 2 } } }
     private var step: Double { decimals > 0 ? pow(10, -Double(decimals)) : 1 }
     private func text(_ v: Double) -> String { v.formatted(.number.precision(.fractionLength(decimals))) + unit }
     private func fraction(_ v: Double) -> Double { (v - range.lowerBound) / (range.upperBound - range.lowerBound) }
@@ -135,14 +138,22 @@ struct ValueSlider: View {
                 )
                 #else
                 // Only a sideways finger moves the value: one going up or down scrolls the tools.
-                .gesture(SidewaysPan { slide(to: $0 / w) } ended: { letGo() })
+                .gesture(SidewaysPan(enabled: enabled) { slide(to: $0 / w) } ended: { letGo() })
                 #endif
                 .simultaneousGesture(TapGesture(count: 2).onEnded { send(rest) })
             }
             .frame(height: 28)
-            .sensoryFeedback(.alignment, trigger: dragging.map { abs($0 - rest) < step / 2 } ?? false) { _, near in near }
+            .sensoryFeedback(.alignment, trigger: detent) { _, at in at != nil }
         }
-        .opacity(enabled ? 1 : 0.4)
+        .opacity(enabled || dimmed ? 1 : 0.4)
+        // By Tab only, where the system moves the keyboard among controls: a click leaves it to the photo's shortcuts.
+        .focusable(enabled, interactions: .activate)
+        .onKeyPress(keys: [.leftArrow, .rightArrow]) { k in
+            // A two-hundredth of the range: 1 on most sliders, 50 K.
+            let by = max(step, (range.upperBound - range.lowerBound) / 200)
+            send(value + (k.key == .rightArrow ? by : -by))
+            return .handled
+        }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(label)
         .accessibilityValue(text(value))
@@ -155,7 +166,7 @@ struct ValueSlider: View {
 }
 
 /// A collapsible group of controls (`qt/qml/Section.qml`). `eye` names the part it switches off
-/// (`command.rs` `off_key`): switched off, its controls dim and the photo shows it neutral.
+/// (`command.rs` `off_key`): switched off, its controls dim and stop, and the photo shows it neutral.
 struct ToolSection<Content: View, Header: View>: View {
     let title: String
     var eye = ""
@@ -193,13 +204,13 @@ struct ToolSection<Content: View, Header: View>: View {
                 Spacer()
                 header
                 if !eye.isEmpty {
-                    Button(off ? tr("Enable section") : tr("Disable section"), systemImage: off ? "eye.slash" : "eye") {
+                    IconButton(off ? tr("Enable section") : tr("Disable section"), systemImage: off ? "eye.slash" : "eye") {
                         engine.cmd("off", ["key": eye, "off": !off])
                     }
-                    .labelStyle(.iconOnly)
                     .buttonStyle(.borderless)
                     .contentTransition(.symbolEffect(.replace))
                     .frame(width: 32, height: 32)
+                    .sensoryFeedback(.tick, trigger: off)
                 }
             }
             .frame(minHeight: 40)
@@ -208,7 +219,10 @@ struct ToolSection<Content: View, Header: View>: View {
             if open {
                 VStack(alignment: .leading, spacing: 10) { content }
                     .padding(.bottom, 12)
-                    .opacity(off ? 0.45 : 1)
+                    .environment(\.sectionDimmed, off || !available)
+                    .opacity(off || !available ? 0.45 : 1)
+                    // What looks off takes no touch: a change here would show nothing on the photo.
+                    .disabled(off)
                     .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
@@ -219,14 +233,18 @@ struct ToolSection<Content: View, Header: View>: View {
     }
 }
 
+extension EnvironmentValues {
+    /// The section dims as a whole: a slider in it does not dim again.
+    @Entry fileprivate var sectionDimmed = false
+}
+
 /// A step of the work, over the sections that make it ("Light and colour", "Detail"…).
 struct PhaseLabel: View {
     let text: String
     var body: some View {
-        Text(text.uppercased())
-            .font(.caption.weight(.semibold))
+        Text(text)
+            .font(.subheadline.weight(.semibold))
             .foregroundStyle(.secondary)
-            .tracking(0.6)
             .padding(.top, 10)
             .padding(.leading, 4)
     }
@@ -299,18 +317,19 @@ struct Segments: View {
 /// A pan that starts only when the finger first moves more sideways than up or down, so a scroll
 /// begun on a slider is the scroll view's. `moved` gets the finger's x in the view.
 struct SidewaysPan: UIGestureRecognizerRepresentable {
+    /// Told outright: `.disabled` stops SwiftUI's gestures, not UIKit's, and a greyed slider still moved.
+    let enabled: Bool
     let moved: (CGFloat) -> Void
     let ended: () -> Void
-
-    init(_ moved: @escaping (CGFloat) -> Void, ended: @escaping () -> Void) {
-        (self.moved, self.ended) = (moved, ended)
-    }
 
     func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
         let pan = UIPanGestureRecognizer()
         pan.delegate = context.coordinator
+        pan.isEnabled = enabled
         return pan
     }
+
+    func updateUIGestureRecognizer(_ pan: UIPanGestureRecognizer, context: Context) { pan.isEnabled = enabled }
 
     func makeCoordinator(converter: CoordinateSpaceConverter) -> Sideways { Sideways() }
 

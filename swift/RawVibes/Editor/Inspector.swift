@@ -9,7 +9,7 @@ struct Inspector: View {
 
     private static let tabs: [(key: String, name: String, icon: String)] = [
         ("photo", "Photo", "camera.aperture"), ("grade", "Grade", "paintpalette"), ("masks", "Masks", "circle.dashed.rectangle"),
-        ("meta", "Metadata", "tag"), ("lab", "LUT Lab", "cube.transparent"),
+        ("meta", "Metadata", "tag"), ("lab", "LUT Lab", "flask"),
     ]
 
     var body: some View {
@@ -90,8 +90,7 @@ struct Scopes: View {
         VStack(spacing: 6) {
             HStack {
                 Segments(names: [tr("Histogram"), tr("Waveform"), tr("Vectorscope")], index: kind) { kind = $0 }
-                Button(tr("Keep scopes in view while scrolling"), systemImage: pinned ? "pin.fill" : "pin") { pinned.toggle() }
-                    .labelStyle(.iconOnly)
+                IconButton(tr("Keep scopes in view while scrolling"), systemImage: pinned ? "pin.fill" : "pin") { pinned.toggle() }
                     .buttonStyle(.borderless)
                     .frame(width: hitSide(28), height: hitSide(28))
                     .contentShape(.rect)
@@ -118,8 +117,7 @@ struct Scopes: View {
             // The vectorscope's skin tone line, in its corner: beside the selector it made the row too wide.
             .overlay(alignment: .topTrailing) {
                 if kind == 2 {
-                    Button(tr("Skin tone line"), systemImage: "person.crop.circle") { engine.cmd("skin", ["on": !engine.s["skin"].bool]) }
-                        .labelStyle(.iconOnly)
+                    IconButton(tr("Skin tone line"), systemImage: "person.crop.circle") { engine.cmd("skin", ["on": !engine.s["skin"].bool]) }
                         .symbolVariant(engine.s["skin"].bool ? .fill : .none)
                         .buttonStyle(.borderless)
                         .foregroundStyle(.white.opacity(0.85))
@@ -231,12 +229,13 @@ struct PhotoPage: View {
         }
         // As the Grade tab's note on top: one heading per step, the LUT note in small print over them.
         Caption(tr("Not in the exported LUT")).padding(.leading, 4).padding(.top, 10)
+        // Why the sections under it are dimmed; once loaded, as only then is it known.
+        if s["hasPhoto"].bool, !raw, s["canvas"].string == "image" { Caption(tr("RAW development: open a RAW file to use it")).padding(.leading, 4) }
         PhaseLabel(text: tr("Light and colour"))
         ToolSection(tr("White balance"), eye: "d:WhiteBalance", available: raw) {
             HStack {
                 ChoiceMenu(title: tr("White balance preset"), names: engine.c["wbPresets"].strings, index: dev["wbRow"].int ?? 0) { engine.cmd("wbPreset", ["i": $0]) }
-                Button(tr("Pick a neutral grey on the photo (Escape cancels)"), systemImage: "eyedropper") { engine.cmd("pick", ["on": !s["picker"].bool]) }
-                    .labelStyle(.iconOnly)
+                IconButton(tr("Pick a neutral grey on the photo (Escape cancels)"), systemImage: "eyedropper") { engine.cmd("pick", ["on": !s["picker"].bool]) }
                     .symbolVariant(s["picker"].bool ? .fill : .none)
                     .buttonStyle(.bordered)
                     .tint(s["picker"].bool ? .accentColor : nil)
@@ -245,14 +244,14 @@ struct PhotoPage: View {
                         neutral: ws[0].double, unit: " K", track: Color.temperatureTrack) { engine.cmd("kelvin", ["v": $0]) }
             ValueSlider(label: tr("Tint"), value: dev["tint"].double ?? 0, neutral: ws[1].double, track: Color.tintTrack) { engine.cmd("tint", ["v": $0]) }
         } header: {
-            Button(tr("As in camera: white balance as shot"), systemImage: "camera") { engine.cmd("asShot") }
-                .labelStyle(.iconOnly).buttonStyle(.borderless)
+            IconButton(tr("As in camera: white balance as shot"), systemImage: "camera") { engine.cmd("asShot") }
+                .buttonStyle(.borderless)
         }
         ToolSection(tr("Exposure"), eye: "d:Exposure", available: raw) {
             ValueSlider(label: tr("Exposure"), value: dev["exposure"].double ?? 0, range: -3...3, decimals: 2, unit: " EV") { engine.cmd("rawExposure", ["v": $0]) }
         } header: {
-            Button(tr("As in camera: the exposure the camera asks for"), systemImage: "camera") { engine.cmd("cameraExposure") }
-                .labelStyle(.iconOnly).buttonStyle(.borderless)
+            IconButton(tr("As in camera: the exposure the camera asks for"), systemImage: "camera") { engine.cmd("cameraExposure") }
+                .buttonStyle(.borderless)
         }
         ToolSection(tr("Shadows and highlights"), eye: "d:Tones", available: raw) {
             d(tr("Highlights"), "highlights")
@@ -285,14 +284,14 @@ struct PhotoPage: View {
         ToolSection(tr("Crop"), eye: "crop", available: s["hasPhoto"].bool && !s["chart"].bool) {
             HStack {
                 ChoiceMenu(title: tr("Aspect ratio"), names: engine.c["ratios"].strings, index: s["crop"]["ratio"].int ?? 0) { engine.cmd("cropRatio", ["i": $0]) }
-                Button(tr("Swap orientation"), systemImage: "rotate.right") { engine.cmd("cropSwap") }
-                    .labelStyle(.iconOnly).buttonStyle(.bordered)
+                IconButton(tr("Swap orientation"), systemImage: "rectangle.portrait.rotate") { engine.cmd("cropSwap") }
+                    .buttonStyle(.bordered)
                     .disabled(!s["crop"]["swappable"].bool)
             }
             HStack(alignment: .bottom) {
                 ValueSlider(label: tr("Straighten"), value: s["crop"]["angle"].double ?? 0, range: -45...45, decimals: 1, unit: "°") { engine.cmd("cropAngle", ["v": $0]) }
-                Button(tr("Straighten along a line: drag over a horizon or an edge"), systemImage: "line.diagonal") { engine.cmd("level", ["on": !s["crop"]["levelling"].bool]) }
-                    .labelStyle(.iconOnly).buttonStyle(.bordered)
+                IconButton(tr("Straighten along a line: drag over a horizon or an edge"), systemImage: "level") { engine.cmd("level", ["on": !s["crop"]["levelling"].bool]) }
+                    .buttonStyle(.bordered)
                     .tint(s["crop"]["levelling"].bool ? .accentColor : nil)
             }
             HStack {
@@ -310,8 +309,8 @@ struct PhotoPage: View {
             if dev["aiBusy"].bool && ai {
                 HStack {
                     ProgressView(value: dev["aiFraction"].double ?? 0) { Text(tr("Denoising…")).font(.caption) }
-                    Button(tr("Stop and use classic noise reduction"), systemImage: "stop.circle") { engine.cmd("nrAi", ["on": false]) }
-                        .labelStyle(.iconOnly).buttonStyle(.borderless)
+                    IconButton(tr("Stop and use classic noise reduction"), systemImage: "stop.circle") { engine.cmd("nrAi", ["on": false]) }
+                        .buttonStyle(.borderless)
                 }
             }
             if let msg = dev["aiMsg"].string { Caption(msg).foregroundStyle(.tint) }

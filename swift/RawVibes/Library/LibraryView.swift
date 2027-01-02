@@ -37,12 +37,23 @@ struct LibraryView: View {
             #endif
             .navigationSubtitle(started ? lib["count"].string ?? "" : "")
             .toolbar { if started { toolbar } }
+            // Not on the toolbar menus' items: the Mac hears those only while their menu is open.
+            .background {
+                if started {
+                    Group {
+                        Button(tr("Select all")) { act("All") }.keyboardShortcut("a")
+                        Button(tr("Read the folder again")) { act("Reload") }.keyboardShortcut("r")
+                    }
+                    .opacity(0)
+                    .accessibilityHidden(true)
+                }
+            }
         }
     }
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
         ToolbarItemGroup(placement: .navigation) {
-            Button(tr("Folder above"), systemImage: "chevron.backward") { act("Up") }
+            IconButton(tr("Folder above"), systemImage: "arrow.up") { act("Up") }
                 .disabled(lib["crumbs"].array.count < 2)
                 .keyboardShortcut(.upArrow, modifiers: .option)
             Menu {
@@ -54,14 +65,12 @@ struct LibraryView: View {
             } label: {
                 Label(tr("Open Folder…"), systemImage: "folder")
             }
+            .help(tr("Open Folder…"))
             .keyboardShortcut("o")
             ImportFromPhotos()
         }
         ToolbarItemGroup(placement: .primaryAction) {
             Menu {
-                Picker(tr("Show"), selection: Binding(get: { lib["order"]["kind"].string ?? "All" }, set: { act(["Kind": $0]) })) {
-                    ForEach(engine.c["libraryKinds"].array, id: \.self["key"].key) { k in Text(k["name"].string ?? "").tag(k["key"].key) }
-                }
                 Picker(tr("Sort by"), selection: Binding(get: { lib["order"]["sort"].string ?? "Name" }, set: { act(["Sort": $0]) })) {
                     ForEach(engine.c["librarySorts"].array, id: \.self["key"].key) { k in Text(k["name"].string ?? "").tag(k["key"].key) }
                 }
@@ -71,26 +80,32 @@ struct LibraryView: View {
             } label: {
                 Label(tr("Sort by"), systemImage: "arrow.up.arrow.down")
             }
+            .help(tr("Sort by"))
             Menu {
                 Button(tr("Select all"), systemImage: "checkmark.circle") { act("All") }
-                    .keyboardShortcut("a")
                 Button(tr("Select none"), systemImage: "circle") { act("Clear") }
                     .disabled((lib["selected"].int ?? 0) == 0)
             } label: {
-                Label(tr("Select"), systemImage: "checkmark.circle")
+                Label(tr("Select"), systemImage: "checklist")
             }
+            .help(tr("Select"))
         }
         // Photos' zoom: smaller or larger tiles.
         ToolbarItem(placement: .primaryAction) {
             ControlGroup {
-                Button(tr("Smaller"), systemImage: "minus.magnifyingglass") { resize(-1) }
+                IconButton(tr("Smaller"), systemImage: "minus.magnifyingglass") { resize(-1) }
                     .disabled(tile <= Self.sizes.first!)
                     .keyboardShortcut("-")
-                Button(tr("Larger"), systemImage: "plus.magnifyingglass") { resize(1) }
+                IconButton(tr("Larger"), systemImage: "plus.magnifyingglass") { resize(1) }
                     .disabled(tile >= Self.sizes.last!)
                     .keyboardShortcut("+")
             }
         }
+        #if os(iOS)
+        ToolbarItem(placement: .primaryAction) {
+            Button(tr("Preferences"), systemImage: "gearshape") { engine.showPrefs = true }
+        }
+        #endif
         ToolbarSpacer(.fixed, placement: .primaryAction)
         ToolbarItem(placement: .primaryAction) {
             Button(lib["editLabel"].string ?? tr("Edit")) { engine.cmd("libraryEdit") }
@@ -143,52 +158,197 @@ private struct LibraryGrid: View {
     /// The photos on screen, by place: their range tells the editor which thumbnails to read.
     @State private var inSight = Set<Int>()
     @State private var seenSent = (0, 0)
+    @State private var geometry = GridGeometry()
+    /// Where the arrow keys are, among the folders then the photos; its ring shows once they are used.
+    @State private var cursor: Int?
+    @State private var ring = false
+    @FocusState private var focused: Bool
+    #if os(macOS)
+    /// The rectangle dragged over the grid, in its content: where it began, where it is.
+    @State private var band: (from: CGPoint, to: CGPoint)?
+    /// The pointer, in the part in sight.
+    @State private var pointer = CGPoint.zero
+    @State private var banded: [Int]?
+    @GestureState private var dragging = false
+    #endif
+
+    private var folders: [JSON] { engine.library["folders"].array }
 
     var body: some View {
         let lib = engine.library
         let picked = Set(lib["picked"].array.compactMap(\.int))
-        let folders = lib["folders"].array
+        let folders = folders
         let photos = engine.libraryPhotos
+        let kinds = engine.c["libraryKinds"].array
+        let kind = kinds.firstIndex { $0["key"] == lib["order"]["kind"] } ?? 0
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: tile), spacing: 16)], spacing: 20) {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: tile), spacing: GridGeometry.gap.width)], spacing: GridGeometry.gap.height) {
                     // By path: the photos' places (0, 1, …) are their ids, for scrolling to them.
-                    ForEach(folders, id: \.self["path"].key) { f in
-                        FolderTile(name: f["name"].string ?? "", path: f["path"].string ?? "") { act(["Open": f["path"].string ?? ""]) }
+                    ForEach(Array(folders.enumerated()), id: \.element["path"].key) { n, f in
+                        FolderTile(name: f["name"].string ?? "", path: f["path"].string ?? "", current: ring && cursor == n) {
+                            act(["Open": f["path"].string ?? ""])
+                        }
+                        .id(f["path"].key)
                     }
                     ForEach(Array(photos.enumerated()), id: \.element["id"].key) { i, p in
+                        let place = folders.count + i
                         PhotoTile(
-                            id: p["id"].key, name: p["name"].string ?? "", rating: p["rating"].int ?? 0,
-                            picked: picked.contains(i),
+                            id: p["id"].key, name: p["name"].string ?? "", format: p["format"].string ?? "", rating: p["rating"].int ?? 0,
+                            picked: picked.contains(i), current: ring && cursor == place,
                             open: { act(["Preview": i]) },
-                            toggle: { range in act(range ? ["Range": i] : ["Toggle": i]) },
-                            rate: { n in engine.cmd("libraryRate", ["at": i, "n": n, "toggle": true]) }
+                            toggle: { range in
+                                clicked(place)
+                                act(range ? ["Range": i] : ["Toggle": i])
+                            },
+                            rate: { n in engine.cmd("libraryRate", ["at": i, "n": n, "toggle": true]) },
+                            rested: { act(["Hover": i]) }
                         )
                         .id(i)
                         .onAppear { inSight.insert(i); sendSeen() }
                         .onDisappear { inSight.remove(i); sendSeen() }
+                        #if os(macOS)
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("grid")) } action: { geometry.photo = (place, $0) }
+                        #endif
                     }
                 }
+                .coordinateSpace(.named("grid"))
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("sight")) } action: { frame in
+                    geometry.grid = frame
+                    #if os(macOS)
+                    if band != nil { stretch() }
+                    #endif
+                }
+                #if os(macOS)
+                .overlay(alignment: .topLeading) {
+                    if let box = bandBox {
+                        Rectangle().fill(Color.accentColor.opacity(0.2))
+                            .overlay { Rectangle().strokeBorder(Color.accentColor) }
+                            .frame(width: box.width, height: box.height)
+                            .offset(x: box.minX, y: box.minY)
+                            .allowsHitTesting(false)
+                    }
+                }
+                #endif
                 .padding(.horizontal, 20)
                 .padding(.vertical, 12)
             }
+            #if os(macOS)
+            // Beside the tiles' own clicks, which a drag is not.
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 6, coordinateSpace: .named("sight"))
+                    .updating($dragging) { _, on, _ in on = true }
+                    .onChanged { v in
+                        pointer = v.location
+                        if band == nil {
+                            let from = geometry.content(v.startLocation)
+                            band = (from, from)
+                        }
+                        stretch()
+                    }
+            )
+            // Not `onEnded`, which a cancelled drag never calls.
+            .onChange(of: dragging) { if !dragging { endBand() } }
+            .onDisappear(perform: endBand)
+            .task(id: dragging) {
+                while dragging, !Task.isCancelled {
+                    scrollAtEdge(proxy)
+                    try? await Task.sleep(for: .milliseconds(150))
+                }
+            }
+            #endif
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { geometry.height = $0 }
+            .coordinateSpace(.named("sight"))
             .overlay {
                 if lib["loading"].bool && photos.isEmpty {
                     ProgressView().controlSize(.large)
                 } else if photos.isEmpty && folders.isEmpty {
-                    ContentUnavailableView(
-                        lib["error"].isNull ? tr("No photos here") : tr("Cannot read this folder"),
-                        systemImage: "photo.on.rectangle.angled",
-                        description: Text(lib["error"].string ?? "")
-                    )
+                    if lib["error"].isNull && kind > 0 {
+                        ContentUnavailableView {
+                            Label(tr("No photos of this kind here"), systemImage: "photo.on.rectangle.angled")
+                        } actions: {
+                            Button(tr("All photos")) { act(["Kind": kinds[0]["key"].key]) }
+                        }
+                    } else {
+                        ContentUnavailableView(
+                            lib["error"].isNull ? tr("No photos here") : tr("Cannot read this folder"),
+                            systemImage: "photo.on.rectangle.angled",
+                            description: Text(lib["error"].string ?? "")
+                        )
+                    }
                 }
+            }
+            .safeAreaBar(edge: .top) {
+                // Where there is something to filter, or to show again.
+                if !photos.isEmpty || kind > 0 {
+                    Segments(names: kinds.map { $0["name"].string ?? "" }, index: kind) { act(["Kind": kinds[$0]["key"].key]) }
+                        .accessibilityLabel(tr("Show"))
+                        .frame(maxWidth: 420)
+                        .padding(.horizontal, 20)
+                        .padding(.vertical, 8)
+                        .frame(maxWidth: .infinity)
+                }
+            }
+            .focusable()
+            .focusEffectDisabled()
+            .focused($focused)
+            .onAppear { focused = true }
+            .onKeyPress(phases: [.down, .repeat]) { keys($0, proxy) }
+            // Sorted, filtered or read again, the keys stay on their tile, or on none if it is gone.
+            .onChange(of: [folders, photos]) { old, new in
+                func keys(_ tiles: [[JSON]]) -> [String] { tiles[0].map { $0["path"].key } + tiles[1].map { $0["id"].key } }
+                guard let was = cursor.flatMap({ keys(old)[safe: $0] }) else { return }
+                cursor = keys(new).firstIndex(of: was)
             }
             // The photo last seen large, or in the editor; the grid may come after it was asked for.
             .onChange(of: lib["reveal"][1].int, initial: true) {
                 guard (lib["reveal"][1].int ?? 0) > 0, let at = lib["reveal"][0].int else { return }
+                cursor = folders.count + at
                 withAnimation(.smooth) { proxy.scrollTo(at, anchor: .center) }
             }
         }
+    }
+
+    /// The keys go on from the tile clicked, without their ring.
+    private func clicked(_ place: Int) { (cursor, ring, focused) = (place, false, true) }
+
+    private func keys(_ key: KeyPress, _ proxy: ScrollViewProxy) -> KeyPress.Result {
+        let count = folders.count + engine.libraryPhotos.count
+        guard key.modifiers.isDisjoint(with: [.command, .option, .control]), count > 0 else { return .ignored }
+        let cols = geometry.columns(tile)
+        let at = cursor.map { min($0, count - 1) }
+        let photo = at.flatMap { $0 >= folders.count ? $0 - folders.count : nil }
+        let by: Int
+        switch key.key {
+        case .leftArrow: by = -1
+        case .rightArrow: by = 1
+        case .upArrow: by = -cols
+        case .downArrow: by = cols
+        case .return:
+            guard let at else { return .ignored }
+            act(photo.map { ["Preview": $0] } ?? ["Open": folders[at]["path"].string ?? ""])
+            return .handled
+        case .space:
+            guard let photo else { return .ignored }
+            act(["Toggle": photo])
+            return .handled
+        default:
+            guard let photo, let n = Int(key.characters), (0...5).contains(n) else { return .ignored }
+            engine.cmd("libraryRate", ["at": photo, "n": n, "toggle": false])
+            return .handled
+        }
+        var to = at.map { $0 + by } ?? 0
+        // Down from the last full row: the last photo, in the row under it.
+        if to >= count, let at, to / cols > at / cols, (count - 1) / cols > at / cols { to = count - 1 }
+        if (0..<count).contains(to) { cursor = to }
+        ring = true
+        if let cursor { scroll(proxy, to: cursor) }
+        return .handled
+    }
+
+    /// Just enough for the tile at `place` to be in sight.
+    private func scroll(_ proxy: ScrollViewProxy, to place: Int) {
+        if place < folders.count { proxy.scrollTo(folders[place]["path"].key) } else { proxy.scrollTo(place - folders.count) }
     }
 
     /// What is in sight, a few rows more on either side; sent only when it changes.
@@ -199,11 +359,90 @@ private struct LibraryGrid: View {
         seenSent = range
         engine.cmd("librarySeen", ["from": range.0, "to": range.1])
     }
+
+    #if os(macOS)
+    private var bandBox: CGRect? {
+        band.map { CGRect(x: min($0.from.x, $0.to.x), y: min($0.from.y, $0.to.y), width: abs($0.from.x - $0.to.x), height: abs($0.from.y - $0.to.y)) }
+    }
+
+    /// The rectangle to the pointer, moved or scrolled under, and the photos in it; sent only when they change.
+    private func stretch() {
+        band?.to = geometry.content(pointer)
+        guard let box = bandBox else { return }
+        let (before, photos) = (folders.count, engine.libraryPhotos.indices)
+        let inside = geometry.places(in: box, tile).map { $0 - before }.filter(photos.contains)
+        guard inside != banded else { return }
+        banded = inside
+        act(["Band": inside])
+    }
+
+    private func endBand() {
+        guard band != nil else { return }
+        (band, banded) = (nil, nil)
+        act(["Band": NSNull()])
+    }
+
+    /// The pointer near the top or the bottom while dragging: on to the next row there.
+    private func scrollAtEdge(_ proxy: ScrollViewProxy) {
+        let up = pointer.y < 40
+        guard band != nil, up || pointer.y > geometry.height - 40 else { return }
+        let edge = geometry.content(CGPoint(x: 0, y: up ? 0 : geometry.height)).y
+        let past = GridGeometry.gap.height + 1
+        guard let row = geometry.row(at: edge + (up ? -past : past), tile) else { return }
+        let last = folders.count + engine.libraryPhotos.count - 1
+        withAnimation(.linear(duration: 0.15)) { scroll(proxy, to: max(0, min(last, row * geometry.columns(tile)))) }
+    }
+    #endif
+}
+
+/// Where the grid's tiles are. Not observed: read by the keys and the pointer, while scrolling changes it all the time.
+private final class GridGeometry {
+    /// Between columns, and between rows.
+    static let gap = CGSize(width: 16, height: 20)
+    /// The grid in the part in sight: its origin says how far it is scrolled.
+    var grid = CGRect.zero
+    /// The height of the part in sight.
+    var height: CGFloat = 0
+    /// A photo's place among folders and photos, and its frame in the grid. All photos are as large, so one tells where
+    /// every other is, those not laid out included.
+    var photo: (place: Int, frame: CGRect)?
+
+    /// As many as `GridItem(.adaptive)` makes.
+    func columns(_ tile: Double) -> Int { adaptiveColumns(grid.width, minimum: tile, gap: Self.gap.width) }
+
+    /// A point in sight, in the grid.
+    func content(_ p: CGPoint) -> CGPoint { CGPoint(x: p.x - grid.minX, y: p.y - grid.minY) }
+
+    func row(at y: CGFloat, _ tile: Double) -> Int? {
+        photo.map { $0.place / columns(tile) + Int(((y - $0.frame.minY) / ($0.frame.height + Self.gap.height)).rounded(.down)) }
+    }
+
+    /// The places whose tiles `box` touches.
+    func places(in box: CGRect, _ tile: Double) -> [Int] {
+        guard let photo, let top = row(at: box.minY, tile), let bottom = row(at: box.maxY, tile), bottom >= 0 else { return [] }
+        let cols = columns(tile)
+        let (w, h) = (photo.frame.width + Self.gap.width, photo.frame.height + Self.gap.height)
+        return (max(0, top)...bottom).flatMap { r in
+            (0..<cols).filter { c in
+                photo.frame.offsetBy(dx: CGFloat(c - photo.place % cols) * w, dy: CGFloat(r - photo.place / cols) * h).intersects(box)
+            }
+            .map { r * cols + $0 }
+        }
+    }
+}
+
+/// Around the tile the arrow keys are on.
+private struct CursorRing: ViewModifier {
+    let on: Bool
+    func body(content: Content) -> some View {
+        content.overlay { if on { RoundedRectangle(cornerRadius: Tile.radius + 4).strokeBorder(.primary.opacity(0.7), lineWidth: 2).padding(-5) } }
+    }
 }
 
 private struct FolderTile: View {
     let name: String
     let path: String
+    let current: Bool
     let open: () -> Void
     @State private var hover = false
 
@@ -220,6 +459,7 @@ private struct FolderTile: View {
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
+        .modifier(CursorRing(on: current))
         .onHover { hover = $0 }
         .help(path)
     }
@@ -257,11 +497,16 @@ enum Tile {
 private struct PhotoTile: View {
     let id: String
     let name: String
+    let format: String
     let rating: Int
     let picked: Bool
+    /// The arrow keys are on it.
+    let current: Bool
     let open: () -> Void
     let toggle: (_ range: Bool) -> Void
     let rate: (Int) -> Void
+    /// The pointer stayed on it: its large copy is read ahead of the click.
+    let rested: () -> Void
     @State private var hover = false
     #if os(macOS)
     private static let hovers = true, starHit: CGFloat = 14
@@ -279,6 +524,15 @@ private struct PhotoTile: View {
                 .overlay {
                     RoundedRectangle(cornerRadius: Tile.radius)
                         .strokeBorder(picked ? Color.accentColor : Color.primary.opacity(hover ? 0.25 : 0.08), lineWidth: picked ? 3 : 1)
+                }
+                // RAWs in the accent colour, the others muted: told apart at a glance.
+                .overlay(alignment: .topLeading) {
+                    if !format.isEmpty {
+                        Text(format).font(.caption2.weight(.bold)).foregroundStyle(.white)
+                            .padding(.horizontal, 6).padding(.vertical, 2)
+                            .background(format == "RAW" ? Color.accentColor : .black.opacity(0.6), in: .rect(cornerRadius: 5))
+                            .padding(8)
+                    }
                 }
                 .shadow(color: .black.opacity(hover ? 0.35 : 0.18), radius: hover ? 8 : 3, y: hover ? 4 : 1)
                 .overlay(alignment: .topTrailing) {
@@ -306,7 +560,12 @@ private struct PhotoTile: View {
             }
             .frame(maxWidth: .infinity)
         }
+        .modifier(CursorRing(on: current))
         .onHover { hover = $0 }
+        .task(id: hover) {
+            guard hover, (try? await Task.sleep(for: .milliseconds(150))) != nil else { return }
+            rested()
+        }
         .animation(.easeOut(duration: 0.15), value: hover)
         .contextMenu {
             Button(picked ? tr("Select none") : tr("Select"), systemImage: picked ? "circle" : "checkmark.circle") { toggle(false) }
@@ -317,7 +576,7 @@ private struct PhotoTile: View {
             }
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(name + (picked ? ", " + tr("Selected") : ""))
+        .accessibilityLabel("\(name), \(format)" + (picked ? ", " + tr("Selected") : ""))
     }
 }
 
@@ -367,13 +626,13 @@ private struct LargePhoto: View {
                     HStack(spacing: 16) {
                         Button(tr("Grid"), systemImage: "square.grid.2x2") { act(["Preview": NSNull()]) }
                             .keyboardShortcut(.escape, modifiers: [])
-                        Button(tr("Previous photo"), systemImage: "chevron.left") { act(["Step": -1]) }
-                            .labelStyle(.iconOnly).disabled(at == 0)
+                        IconButton(tr("Previous photo"), systemImage: "chevron.left") { act(["Step": -1]) }
+                            .disabled(at == 0)
                             .keyboardShortcut(.leftArrow, modifiers: [])
                         Text("\(large["name"].string ?? "")   \(at + 1) / \(count)")
                             .font(.callout.monospacedDigit()).lineLimit(1)
-                        Button(tr("Next photo"), systemImage: "chevron.right") { act(["Step": 1]) }
-                            .labelStyle(.iconOnly).disabled(at + 1 >= count)
+                        IconButton(tr("Next photo"), systemImage: "chevron.right") { act(["Step": 1]) }
+                            .disabled(at + 1 >= count)
                             .keyboardShortcut(.rightArrow, modifiers: [])
                         Stars(rating: large["rating"].int ?? 0) { n in engine.cmd("libraryRate", ["at": at, "n": n, "toggle": true]) }
                         Button(picked ? tr("Selected") : tr("Select"), systemImage: picked ? "checkmark.circle.fill" : "plus.circle") { act("ToggleShown") }
@@ -418,7 +677,7 @@ struct ImportFromPhotos: View {
         // The label's closure is Sendable: it gets values, not the view's state.
         let (title, busy) = (tr("Import from Photos"), importing)
         PhotosPicker(selection: $items, matching: .images, preferredItemEncoding: .current) {
-            Label(title, systemImage: busy ? "arrow.down.circle" : "photo.badge.plus")
+            Label(title, systemImage: busy ? "arrow.down.circle" : "photo.on.rectangle.angled")
                 .symbolEffect(.pulse, isActive: busy)
         }
         .controlSize(prominent ? .large : .regular)

@@ -45,6 +45,16 @@ struct LabPage: View {
             Text(summary).font(.caption).padding(10).frame(maxWidth: .infinity, alignment: .leading)
                 .background(.fill.tertiary, in: .rect(cornerRadius: 10))
         }
+        Text(tr("3 · Export")).font(.headline).padding(.top, 10)
+        Menu {
+            LutFormats(what: "lab")
+        } label: {
+            Label(tr("Export LUT"), systemImage: "square.and.arrow.up").frame(maxWidth: .infinity)
+        }
+        .menuStyle(.button)
+        .buttonStyle(.borderedProminent)
+        .controlSize(.large)
+        .disabled(layers.isEmpty)
     }
 
     private func add(_ kind: String) { engine.cmd("layerAdd", ["which": "lab", "kind": kind]) }
@@ -83,32 +93,72 @@ struct LabCanvas: View {
 struct LutBrowser: View {
     @Environment(Engine.self) private var engine
     @State private var search = ""
+    private enum Place { case search, grid }
+    @FocusState private var focus: Place?
+    @State private var columns = 1
+    nonisolated private static let card: CGFloat = 112, gap: CGFloat = 8
+
+    /// The arrows select the next card, Return adds the selected one.
+    private func key(_ k: KeyEquivalent, _ proxy: ScrollViewProxy) -> KeyPress.Result {
+        let cards = engine.galleryShown
+        let at = cards.firstIndex { $0.at == engine.s["selected"].int }
+        if k == .return {
+            guard let at else { return .ignored }
+            engine.cmd("commit", ["i": cards[at].at])
+            return .handled
+        }
+        let by = switch k {
+        case .leftArrow: -1
+        case .rightArrow: 1
+        case .upArrow: -columns
+        default: columns
+        }
+        let next = at.map { $0 + by } ?? 0
+        guard let card = cards[safe: next] else { return .handled }
+        engine.cmd("selectLut", ["i": card.at])
+        proxy.scrollTo(card.at)
+        return .handled
+    }
 
     var body: some View {
         let s = engine.s
         let cards = engine.galleryShown
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Button(tr("Back to the grade (B)"), systemImage: "chevron.backward") { engine.cmd("browse", ["on": false]) }
+                IconButton(tr("Back to the grade (B)"), systemImage: "chevron.backward") { engine.cmd("browse", ["on": false]) }
                 Text(tr("LUTs")).font(.headline)
                 Spacer()
-                Button(tr("Choose LUT folder"), systemImage: "folder") { engine.cmd("chooseFolder") }
-                Button(tr("Reload LUTs"), systemImage: "arrow.clockwise") { engine.cmd("reload") }
-                Button(openInLab, systemImage: "flask") { engine.cmd("openInLab") }
+                IconButton(tr("Choose LUT folder"), systemImage: "folder") { engine.cmd("chooseFolder") }
+                IconButton(tr("Reload LUTs"), systemImage: "arrow.clockwise") { engine.cmd("reload") }
+                IconButton(openInLab, systemImage: "flask") { engine.cmd("openInLab") }
                     .disabled(s["selected"].isNull)
             }
-            .labelStyle(.iconOnly)
             .buttonStyle(.borderless)
             Caption(s["lutFolder"].string.map { URL(filePath: $0).lastPathComponent } ?? tr("No folder")).lineLimit(1)
             TextField(tr("Search LUTs"), text: $search)
                 .textFieldStyle(.roundedBorder)
                 .onChange(of: search) { engine.cmd("search", ["text": search]) }
                 // The field starts empty each time: so does the search.
-                .onAppear { engine.cmd("search", ["text": ""]) }
+                .onAppear {
+                    engine.cmd("search", ["text": ""])
+                    #if os(macOS)
+                    // Once the field is in the window. Not on iPad, whose keyboard would cover the LUTs.
+                    DispatchQueue.main.async { focus = .search }
+                    #endif
+                }
+                .focused($focus, equals: .search)
+                .onKeyPress(.downArrow) {
+                    guard let first = cards.first else { return .ignored }
+                    if s["selected"].isNull { engine.cmd("selectLut", ["i": first.at]) }
+                    focus = .grid
+                    return .handled
+                }
             if s["groups"].array.count > 2 {
                 ChoiceMenu(title: tr("Subfolder"), names: s["groups"].strings, index: s["groupIndex"].int ?? 0) { engine.cmd("group", ["i": $0]) }
             }
-            if cards.isEmpty {
+            if cards.isEmpty && !search.isEmpty {
+                ContentUnavailableView.search(text: search)
+            } else if cards.isEmpty {
                 ContentUnavailableView {
                     Label(tr("No LUTs"), systemImage: "cube.transparent")
                 } description: {
@@ -117,13 +167,23 @@ struct LutBrowser: View {
                     Button(tr("Choose LUT folder")) { engine.cmd("chooseFolder") }.buttonStyle(.borderedProminent)
                 }
             } else {
-                ScrollView {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 112), spacing: 8)], spacing: 8) {
-                        ForEach(cards, id: \.at) { i, card in
-                            LutCard(i: i, card: card, selected: s["selected"].int == i, previewed: s["candidate"].int == i)
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: Self.card), spacing: Self.gap)], spacing: Self.gap) {
+                            ForEach(cards, id: \.at) { i, card in
+                                LutCard(i: i, card: card, selected: s["selected"].int == i, previewed: s["candidate"].int == i)
+                            }
                         }
+                        // As many as the adaptive grid fits: Up and Down go by a row.
+                        .onGeometryChange(for: Int.self) { adaptiveColumns($0.size.width, minimum: Self.card, gap: Self.gap) } action: { columns = $0 }
                     }
+                    .focusable()
+                    .focusEffectDisabled()
+                    .focused($focus, equals: .grid)
+                    .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow, .return]) { key($0.key, proxy) }
                 }
+                // A card clicked: the keys go on from it.
+                .onChange(of: s["selected"].int) { _, i in if i != nil { focus = .grid } }
                 .onHover { if !$0 { engine.cmd("hover") } }
             }
             // The applied looks under the grid, so a LUT added by mistake goes without leaving the browser.
@@ -132,6 +192,7 @@ struct LutBrowser: View {
                     .frame(maxHeight: 280)
             }
         }
+        .frame(maxHeight: .infinity, alignment: .top)
     }
 }
 

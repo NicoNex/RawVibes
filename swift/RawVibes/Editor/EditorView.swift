@@ -73,47 +73,47 @@ struct EditorView: View {
             .focusEffectDisabled()
             .onKeyPress(phases: .down) { key in keys(key) }
             .onAppear { canvasFocus = true }
-            .sheet(isPresented: Binding(get: { s["export"]["open"].bool }, set: { if !$0 { engine.cmd("exportClosed") } })) {
-                ExportSheet().modifier(FilePicker())
-            }
-            #if os(iOS)
-            .sheet(isPresented: Bindable(engine).showPrefs) { NavigationStack { PreferencesView() }.modifier(FilePicker()) }
-            #endif
+            // The LUT browser and the tabs' fields take the keyboard, and leave it to nothing when they go.
+            .onChange(of: s["browsing"].bool) { _, browsing in if !browsing { canvasFocus = true } }
+            .onChange(of: s["tab"].string) { canvasFocus = true }
         }
     }
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
         ToolbarItemGroup(placement: .navigation) {
-            Button(tr("Back to the photos"), systemImage: "chevron.backward") { engine.cmd("libraryShow") }
-            Button(tr("Open Photo"), systemImage: "plus") { engine.cmd("open") }
+            IconButton(tr("Back to the photos"), systemImage: "chevron.backward") { engine.cmd("libraryShow") }
+            IconButton(tr("Open Photo"), systemImage: "photo.badge.plus") { engine.cmd("open") }
         }
         ToolbarItemGroup(placement: .primaryAction) {
-            Button(tr("Undo"), systemImage: "arrow.uturn.backward") { engine.cmd("undo") }
+            IconButton(tr("Undo"), systemImage: "arrow.uturn.backward") { engine.cmd("undo") }
                 .disabled(!s["undo"].bool)
-            Button(tr("Redo"), systemImage: "arrow.uturn.forward") { engine.cmd("redo") }
+            IconButton(tr("Redo"), systemImage: "arrow.uturn.forward") { engine.cmd("redo") }
                 .disabled(!s["redo"].bool)
         }
         ToolbarSpacer(.fixed, placement: .primaryAction)
         ToolbarItemGroup(placement: .primaryAction) {
             toggle(tr("Before / after"), "rectangle.split.2x1", "compare")
-            toggle(tr("Show clipping"), "exclamationmark.triangle", "overlay")
-            toggle(tr("Test chart"), "squareshape.split.3x3", "chart")
-            Button(tr("As in camera: white balance and exposure as shot"), systemImage: "camera") { engine.cmd("asInCamera") }
+            toggle(tr("Show clipping"), "sun.max.trianglebadge.exclamationmark", "overlay")
+            toggle(tr("Test chart"), "swatchpalette", "chart")
+            IconButton(tr("As in camera: white balance and exposure as shot"), systemImage: "camera") { engine.cmd("asInCamera") }
                 .disabled(!s["raw"].bool)
         }
         ToolbarSpacer(.fixed, placement: .primaryAction)
         ToolbarItem(placement: .primaryAction) { PresetsMenu() }
+        // Apart from the others: grouped with them, iPadOS drops its colour.
+        ToolbarSpacer(.fixed, placement: .primaryAction)
         ToolbarItem(placement: .primaryAction) { ExportMenu() }
-        ToolbarItem(placement: .primaryAction) { moreMenu }
-        ToolbarItem(placement: .primaryAction) {
-            Button(inspector ? tr("Hide panel") : tr("Show panel"), systemImage: "sidebar.trailing") { withAnimation { inspector.toggle() } }
+        ToolbarSpacer(.fixed, placement: .primaryAction)
+        ToolbarItemGroup(placement: .primaryAction) {
+            moreMenu
+            IconButton(inspector ? tr("Hide panel") : tr("Show panel"), systemImage: "sidebar.trailing") { withAnimation { inspector.toggle() } }
                 .keyboardShortcut("i", modifiers: [.command, .option])
         }
     }
 
     private func toggle(_ title: String, _ icon: String, _ key: String) -> some View {
         let on = s[key].bool
-        return Button(title, systemImage: icon) { engine.cmd(key, ["on": !on]) }
+        return IconButton(title, systemImage: icon) { engine.cmd(key, ["on": !on]) }
             .symbolVariant(on ? .fill : .none)
             .tint(on ? .accentColor : nil)
             .accessibilityAddTraits(on ? .isSelected : [])
@@ -129,12 +129,13 @@ struct EditorView: View {
                 .disabled(!s["clipboard"].bool || engine.roll.count < 2)
             Button(tr("Reset All Edits"), systemImage: "arrow.counterclockwise", role: .destructive) { engine.cmd("resetAll") }
             Divider()
-            Button(tr("Merge Brackets to HDR…"), systemImage: "camera.aperture") { engine.cmd("mergeHdr") }
+            Button(tr("Merge Brackets to HDR…"), systemImage: "square.3.layers.3d.down.right") { engine.cmd("mergeHdr") }
             Divider()
             BackgroundPicker()
             Toggle(isOn: $showStrip) { Label(tr("Show the filmstrip"), systemImage: "film") }
             #if os(iOS)
             Divider()
+            Button(tr("Keyboard Shortcuts"), systemImage: "keyboard") { engine.showShortcuts = true }
             Button(tr("Preferences"), systemImage: "gearshape") { engine.showPrefs = true }
             #endif
         } label: {
@@ -144,7 +145,15 @@ struct EditorView: View {
 
     /// The single-key shortcuts of `Main.qml`: stars, labels, the views. Only while no field has the keyboard.
     private func keys(_ key: KeyPress) -> KeyPress.Result {
-        guard key.modifiers.subtracting(.shift).isEmpty else { return .ignored }
+        // Heard here before the field in the tools that has the keyboard. F2 and ⌦ come with "function" held: only these count.
+        if typingField() != nil {
+            guard key.key == .escape else { return .ignored }
+            // Out of the field; from the LUTs' search, out of the browser too.
+            canvasFocus = true
+            if s["browsing"].bool { engine.cmd("escape") }
+            return .handled
+        }
+        guard key.modifiers.isDisjoint(with: [.command, .option, .control]) else { return .ignored }
         let c = key.characters.lowercased()
         let masks = s["tab"].string == "masks"
         switch c {
@@ -165,7 +174,8 @@ struct EditorView: View {
             switch key.key {
             case .escape: engine.cmd("escape")
             case .return where s["crop"]["editing"].bool: engine.cmd("cropEdit", ["on": false])
-            case .delete where masks: engine.cmd("mask", ["edit": "DeleteSelected"])
+            case .delete where masks, KeyEquivalent("\u{7F}") where masks, .deleteForward where masks: engine.cmd("mask", ["edit": "DeleteSelected"])
+            case KeyEquivalent("\u{F705}") where masks: engine.renameMask += 1  // F2
             default: return .ignored
             }
         }
@@ -226,6 +236,7 @@ private struct StatusBar: View {
         HStack {
             Marks()
             Spacer()
+            if engine.s["hasPhoto"].bool && !engine.s["chart"].bool { HoldOriginal() }
             if zoom && engine.s["canvas"].string == "image" && !engine.s["chart"].bool { ZoomBar() }
             if !engine.roll.isEmpty {
                 Divider().frame(height: 16).padding(.horizontal, 4)
@@ -242,6 +253,45 @@ private struct StatusBar: View {
         }
         .padding(.leading, 14)
         .padding(.trailing, 14 + inset)
+    }
+}
+
+/// Held, the photo as it was; let go, as it is now.
+private struct HoldOriginal: View {
+    @Environment(Engine.self) private var engine
+    @GestureState private var held = false
+    /// The before/after split as it was, to put back.
+    @State private var was: (on: Bool, at: Double)?
+
+    var body: some View {
+        Image(systemName: held ? "eye.fill" : "eye")
+            .foregroundStyle(held ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+            .frame(width: hitSide(30), height: hitSide(28))
+            .contentShape(.rect)
+            .gesture(DragGesture(minimumDistance: 0).updating($held) { _, held, _ in held = true })
+            .sensoryFeedback(.tick, trigger: held)
+            // Not the gesture's end, which a cancelled one never has.
+            .onChange(of: held) { held ? show() : hide() }
+            .onDisappear(perform: hide)
+            .help(tr("Hold to see the original"))
+            .accessibilityLabel(tr("Hold to see the original"))
+            .accessibilityAddTraits(.isButton)
+            // VoiceOver cannot hold: one activation shows it, the next puts it back.
+            .accessibilityAction { was == nil ? show() : hide() }
+    }
+
+    private func show() {
+        was = (engine.s["compare"].bool, engine.s["split"].double ?? 0.5)
+        engine.cmd("compare", ["on": true])
+        // The split only moves while comparing; all the way right, the whole photo is the one before.
+        engine.cmd("split", ["x": 1])
+    }
+
+    private func hide() {
+        guard let was else { return }
+        engine.cmd("split", ["x": was.at])
+        engine.cmd("compare", ["on": was.on])
+        self.was = nil
     }
 }
 

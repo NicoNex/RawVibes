@@ -1,34 +1,66 @@
 import SwiftUI
 
+extension Engine {
+    var inLab: Bool { s["tab"].string == "lab" }
+    var canExport: Bool { inLab ? !s["lab"].array.isEmpty : s["hasSource"].bool }
+
+    /// What Export does by itself: the photo, or in the LUT Lab the Lab's LUT.
+    func export() {
+        if inLab {
+            cmd("exportLut", ["format": "cube", "size": 33, "what": "lab"])
+        } else {
+            cmd("exportPhoto")
+        }
+    }
+}
+
 /// Export: the photo, or a LUT of the grade (`Main.qml` export menu, `LutMenu.qml`); in the LUT Lab, the Lab's LUT.
+/// While a photo is exported out of sight, how far it is, and its sheet back.
 struct ExportMenu: View {
     @Environment(Engine.self) private var engine
 
     var body: some View {
         let s = engine.s
-        let lab = s["tab"].string == "lab"
-        Menu {
-            if !lab {
+        if s["export"]["busy"].bool {
+            Button { engine.cmd("exportPhoto") } label: {
+                Label {
+                    Text(tr("Exporting…"))
+                } icon: {
+                    ProgressView(value: s["export"]["progress"].double ?? 0).progressViewStyle(.circular).controlSize(.small)
+                }
+            }
+            .help(tr("Exporting…"))
+        } else {
+            menu
+                .help(tr("Export"))
+                .disabled(!engine.canExport)
+        }
+    }
+
+    private var menu: some View {
+        #if os(iOS)
+        // A tap opens it: with a first action of its own, the LUTs were behind a long press nobody finds.
+        Menu { items } label: { label }
+            .buttonStyle(.borderedProminent)
+        #else
+        Menu { items } label: { label } primaryAction: { engine.export() }
+        #endif
+    }
+
+    private var label: some View { Label(tr("Export"), systemImage: "square.and.arrow.up") }
+
+    @ViewBuilder private var items: some View {
+        if engine.inLab {
+            LutFormats(what: "lab")
+        } else {
+            Section(tr("Photo")) {
                 ForEach(engine.c["formats"].array, id: \.self["tag"].key) { f in
                     Button((f["name"].string ?? "") + "…") { engine.cmd("exportPhoto", ["format": f["tag"].key]) }
                 }
-                Divider()
             }
-            LutFormats(what: lab ? "lab" : "grade")
-            if !lab {
-                Divider()
-                Button(tr("HALD identity · .png") + "…") { engine.cmd("exportLut", ["format": "png", "size": 64, "what": "identity"]) }
-            }
-        } label: {
-            Label(tr("Export"), systemImage: "square.and.arrow.up")
-        } primaryAction: {
-            if lab {
-                engine.cmd("exportLut", ["format": "cube", "size": 33, "what": "lab"])
-            } else {
-                engine.cmd("exportPhoto")
-            }
+            Section(tr("The grade as a LUT")) { LutFormats(what: "grade") }
+            Section { Button(tr("HALD identity · .png") + "…") { engine.cmd("exportLut", ["format": "png", "size": 64, "what": "identity"]) } }
         }
-        .disabled(lab ? s["lab"].array.isEmpty : !s["hasSource"].bool)
     }
 }
 
@@ -92,6 +124,11 @@ struct ExportSheet: View {
                     Text(tr("Full resolution of the crop, with every edit, in sRGB."))
                 }
                 .disabled(busy)
+                Section {
+                    SuffixField()
+                    MetadataPolicy()
+                }
+                .disabled(busy)
                 if (e["roll"].int ?? 0) > 1 {
                     Section {
                         Toggle(isOn: Binding(get: { e["all"].bool }, set: { settings(e["format"].key, e["quality"].int ?? 90, $0) })) {
@@ -116,17 +153,52 @@ struct ExportSheet: View {
             #endif
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    if !busy { Button(tr("Cancel")) { engine.cmd("exportClosed") } }
+                    if !busy {
+                        Button(tr("Cancel")) { engine.cmd("exportClosed") }
+                    } else if !e["all"].bool {
+                        // Several go through the editor itself, one after the other: no working there meanwhile.
+                        Button(tr("Continue in the background")) { engine.cmd("exportHidden") }
+                    }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(busy ? tr("Stop") : tr("Export…")) { engine.cmd("exportGo") }
+                    #if os(iOS)
+                    // No dialog follows on iPad, as the ellipsis would say, unless a folder for several photos.
+                    let go = e["all"].bool ? tr("Export…") : tr("Export")
+                    #else
+                    let go = tr("Export…")
+                    #endif
+                    Button(busy ? tr("Stop") : go) { engine.cmd("exportGo") }
                 }
             }
             .animation(.smooth, value: busy)
         }
-        .frame(minWidth: 440, minHeight: 380)
-        .presentationDetents([.medium, .large])
+        .frame(minWidth: 440, minHeight: 460)
+        .presentationDetents([.large])
         .interactiveDismissDisabled(busy)
+    }
+}
+
+/// The export's sheet and, on iPadOS, what it wrote: one sheet, as two in a row lose the second, asked for while the
+/// first still closes. On the root: an export sent to the background may end in the library.
+struct ExportSheets: ViewModifier {
+    @Environment(Engine.self) private var engine
+
+    func body(content: Content) -> some View {
+        content.sheet(isPresented: Binding(get: { engine.exported != nil || engine.s["export"]["open"].bool }, set: { if !$0 { close() } })) {
+            #if os(iOS)
+            if let url = engine.exported {
+                ExportedView(url: url)
+            } else {
+                ExportSheet().modifier(FilePicker())
+            }
+            #else
+            ExportSheet().modifier(FilePicker())
+            #endif
+        }
+    }
+
+    private func close() {
+        if engine.exported != nil { engine.exported = nil } else { engine.cmd("exportClosed") }
     }
 }
 
@@ -143,7 +215,7 @@ struct PresetsMenu: View {
                 }
                 ForEach(presets, id: \.self["path"].key) { p in
                     Menu(p["name"].string ?? "") {
-                        Button(tr("Apply"), systemImage: "wand.and.stars") { engine.cmd("presetApply", ["path": p["path"].key]) }
+                        Button(tr("Apply"), systemImage: "checkmark") { engine.cmd("presetApply", ["path": p["path"].key]) }
                         Button(tr("Remove"), systemImage: "trash", role: .destructive) { engine.cmd("presetDelete", ["path": p["path"].key]) }
                     } primaryAction: {
                         engine.cmd("presetApply", ["path": p["path"].key])
@@ -151,11 +223,12 @@ struct PresetsMenu: View {
                 }
             }
             Divider()
-            Button(tr("Save Current Grade…"), systemImage: "plus.square.on.square") { engine.cmd("presetSave") }
+            Button(tr("Save Current Grade…"), systemImage: "plus") { engine.cmd("presetSave") }
             Button(tr("Import…"), systemImage: "square.and.arrow.down") { engine.cmd("presetImport") }
             Button(tr("Export…"), systemImage: "square.and.arrow.up") { engine.cmd("presetExport") }
         } label: {
-            Label(tr("Presets"), systemImage: "wand.and.stars")
+            Label(tr("Presets"), systemImage: "camera.filters")
         }
+        .help(tr("Presets"))
     }
 }

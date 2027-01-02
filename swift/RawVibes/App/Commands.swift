@@ -5,6 +5,9 @@ import SwiftUI
 /// steal typing from a text field.
 struct EditorCommands: Commands {
     let engine: Engine
+    #if os(macOS)
+    @Environment(\.openWindow) private var openWindow
+    #endif
 
     private var s: Doc { engine.s }
     private var inEditor: Bool { !s["library"].bool }
@@ -13,12 +16,10 @@ struct EditorCommands: Commands {
     /// A text field being typed in undoes (or redoes) its own typing; `true` says there is one.
     private func textField(redo: Bool) -> Bool {
         #if os(macOS)
-        guard NSApp.keyWindow?.firstResponder is NSText else { return false }
+        guard typingField() != nil else { return false }
         return NSApp.sendAction(Selector(redo ? "redo:" : "undo:"), to: nil, from: nil)
         #else
-        UIResponder.first = nil
-        UIApplication.shared.sendAction(#selector(UIResponder.noteFirst), to: nil, from: nil, for: nil)
-        guard let field = UIResponder.first, field is UITextInput else { return false }
+        guard let field = typingField() else { return false }
         if let typing = field.undoManager {
             if redo, typing.canRedo { typing.redo() } else if !redo, typing.canUndo { typing.undo() }
         }
@@ -34,12 +35,12 @@ struct EditorCommands: Commands {
                 .keyboardShortcut("b")
                 .disabled(!inEditor)
             Divider()
-            Button(tr("Export photo") + "…") { cmd("exportPhoto") }
+            Button((engine.inLab ? tr("Export LUT · 33³ .cube") : tr("Export photo")) + "…") { engine.export() }
                 .keyboardShortcut("e")
-                .disabled(!inEditor || !s["hasSource"].bool)
-            Button(tr("Export LUT · 33³ .cube") + "…") { cmd("exportLut", ["format": "cube", "size": 33, "what": "grade"]) }
+                .disabled(!inEditor || !engine.canExport)
+            Button(tr("The grade as a LUT") + " · 33³ .cube…") { cmd("exportLut", ["format": "cube", "size": 33, "what": "grade"]) }
                 .keyboardShortcut("e", modifiers: [.command, .shift])
-                .disabled(!inEditor)
+                .disabled(!inEditor || !s["hasSource"].bool)
             Button(tr("Merge Brackets to HDR…")) { cmd("mergeHdr") }
                 .disabled(!inEditor)
         }
@@ -88,7 +89,29 @@ struct EditorCommands: Commands {
             }
             .keyboardShortcut("f")
             .disabled(!inEditor)
+            // In the library Cmd+R reads the folder again.
             Button(tr("Reload LUTs")) { cmd("reload") }
+                .keyboardShortcut("r")
+                .disabled(!inEditor)
+        }
+        #if os(macOS)
+        CommandGroup(replacing: .appInfo) {
+            Button(tr("About RawVibes")) {
+                NSApp.orderFrontStandardAboutPanel(options: [.credits: NSAttributedString(
+                    string: About.text + "\nGPL-3.0-or-later\n" + About.site.absoluteString,
+                    attributes: [.font: NSFont.systemFont(ofSize: NSFont.smallSystemFontSize), .foregroundColor: NSColor.labelColor])])
+            }
+        }
+        #endif
+        CommandGroup(replacing: .help) {
+            Button(tr("Keyboard Shortcuts")) {
+                #if os(macOS)
+                openWindow(id: ShortcutsView.id)
+                #else
+                engine.showShortcuts = true
+                #endif
+            }
+            .keyboardShortcut("?")
         }
     }
 }
@@ -98,5 +121,17 @@ extension UIResponder {
     /// The first responder, once an action sent to it has called `noteFirst`.
     fileprivate static weak var first: UIResponder?
     @objc fileprivate func noteFirst() { UIResponder.first = self }
+}
+#endif
+
+#if os(macOS)
+/// The text field being typed in, if any.
+func typingField() -> NSText? { NSApp.keyWindow?.firstResponder as? NSText }
+#else
+/// The text field being typed in, if any.
+func typingField() -> UIResponder? {
+    UIResponder.first = nil
+    UIApplication.shared.sendAction(#selector(UIResponder.noteFirst), to: nil, from: nil, for: nil)
+    return UIResponder.first.flatMap { $0 is UITextInput ? $0 : nil }
 }
 #endif

@@ -46,9 +46,6 @@ struct DialogHost: ViewModifier {
                 if r.kind == "presetName" { name = r.options["name"].string ?? "" }
                 if r.kind == "save" { save(r) }
             }
-            .sheet(item: Binding(get: { engine.exported.map(Shared.init) }, set: { engine.exported = $0?.url })) { file in
-                ShareFile(url: file.url)
-            }
     }
 
     private func save(_ r: DialogRequest) {
@@ -63,7 +60,7 @@ struct DialogHost: ViewModifier {
             if response == .OK, let url = panel.url { engine.answer(r.id, paths: [url]) } else { engine.answer(r.id, cancelled: true) }
         }
         #else
-        // Into the app's own folder, never over an earlier export; Rust says when it is written (`written`), then the share sheet.
+        // Into the app's own folder, never over an earlier export; Rust says when it is written (`written`), then `ExportedView`.
         engine.answer(r.id, paths: [Access.freeURL(in: Access.ownFolder("Exports"), name: name)])
         #endif
     }
@@ -106,34 +103,5 @@ struct FilePicker: ViewModifier {
                 if let r = req { engine.answer(r.id, cancelled: true) }
             }
             .fileDialogDefaultDirectory(req?.options["folder"].string.map { URL(filePath: $0) })
-    }
-}
-
-private struct Shared: Identifiable {
-    let url: URL
-    var id: URL { url }
-}
-
-/// A written file: share it (to Photos, AirDrop, another app), or find it in the Files app.
-private struct ShareFile: View {
-    let url: URL
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        VStack(spacing: 18) {
-            Image(systemName: "checkmark.circle.fill")
-                .font(.system(size: 48))
-                .foregroundStyle(.green)
-                .symbolEffect(.bounce, options: .nonRepeating)
-            Text(url.lastPathComponent).font(.headline).lineLimit(2).multilineTextAlignment(.center)
-            Text(tr("Saved in RawVibes › Exports, in the Files app.")).font(.callout).foregroundStyle(.secondary)
-            HStack {
-                Button(tr("Done")) { dismiss() }.buttonStyle(.bordered)
-                ShareLink(item: url) { Label(tr("Share"), systemImage: "square.and.arrow.up") }
-                    .buttonStyle(.borderedProminent)
-            }
-        }
-        .padding(28)
-        .presentationDetents([.medium])
     }
 }

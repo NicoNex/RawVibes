@@ -270,12 +270,16 @@ impl App {
         let Some(b) = self.batch.as_mut() else { return };
         let Some(path) = b.left.pop() else {
             let done = b.total - b.failed.len();
+            // iPadOS: the folder's path is the system's, long and never shown in the Files app.
+            let dir = if cfg!(target_os = "ios") { file_label(&b.dir) } else { b.dir.display().to_string() };
+            let written = (done > 0).then(|| b.dir.clone());
             let toast = if b.failed.is_empty() {
-                gettext!("{} photos exported to {}", done, b.dir.display())
+                gettext!("{} photos exported to {}", done, dir)
             } else {
                 gettext!("{} photos exported, {} failed: {}", done, b.failed.len(), b.failed.join("; "))
             };
             self.batch_end(&toast);
+            self.written = written;
             self.ui.export.open = false;
             return;
         };

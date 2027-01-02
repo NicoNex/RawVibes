@@ -11,8 +11,8 @@ struct Filmstrip: View {
         HStack(spacing: 10) {
             // Its three tools in one column, alike: add, all at once, filter.
             VStack(spacing: 4) {
-                Button(tr("Add photos to grade together"), systemImage: "plus") { engine.cmd("open") }
-                Button(tr("Grid of all photos"), systemImage: engine.s["grid"].bool ? "square.grid.2x2.fill" : "square.grid.2x2") {
+                IconButton(tr("Add photos to grade together"), systemImage: "plus") { engine.cmd("open") }
+                IconButton(tr("Grid of all photos"), systemImage: engine.s["grid"].bool ? "square.grid.2x2.fill" : "square.grid.2x2") {
                     engine.cmd("grid", ["on": !engine.s["grid"].bool])
                 }
                 .disabled(engine.roll.count < 2)
@@ -26,8 +26,9 @@ struct Filmstrip: View {
                 }
                 .menuStyle(.button)
                 .menuIndicator(.hidden)
+                .labelStyle(.iconOnly)
+                .help(tr("Show only some photos: by stars or colour label"))
             }
-            .labelStyle(.iconOnly)
             .buttonStyle(.borderless)
             .imageScale(.large)
             .frame(width: 28, alignment: .leading)
@@ -95,6 +96,7 @@ struct RollCard: View {
         .scaleEffect(active ? 1 : 0.97)
         .animation(.spring(duration: 0.3), value: active)
         .contentShape(.rect)
+        .help(card["name"].string ?? "")
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(active ? [.isButton, .isSelected] : .isButton)
     }

@@ -569,7 +569,7 @@ pub struct Published {
     pub live: Option<String>,
     pub toasts: Vec<(String, String, i32)>,
     pub dialogs: Vec<(String, String)>,
-    /// A file an export just wrote (photo or LUT): its path, as a JSON string.
+    /// What an export just wrote (a photo, a LUT, a preset, or a batch's folder): its path, as a JSON string.
     pub written: Option<String>,
 }
 
@@ -1301,7 +1301,10 @@ impl App {
                 self.feed_roll();
             }
             Msg::RollSelect(i) => {
-                if Some(i) != self.active {
+                if let Some(b) = self.batch.as_mut() {
+                    // The batch opens its own photos, one by one: this one opens once it ends.
+                    b.back = self.roll.get(i).map(|it| it.path.clone());
+                } else if Some(i) != self.active {
                     self.load_active(i);
                 }
             }
@@ -1653,6 +1656,8 @@ impl App {
             Msg::RestoreGrade(_, grade) => self.apply_grade(*grade),
             Msg::MixerMono(on) => {
                 self.grade.params.mixer_mono = if on { 1.0 } else { 0.0 };
+                // With the mixer's eye left off, the photo would stay in colour.
+                self.off.retain(|&p| !on || p != Off::Grade(Stage::Mixer));
                 self.render();
             }
             Msg::MixerFree(free) => {
@@ -1819,7 +1824,10 @@ impl App {
                 );
             }
             Msg::PresetExportTo(path) => match self.current_preset(stem_label(&path).unwrap_or_default()).save(&path) {
-                Ok(()) => self.toast(&gettext!("Preset saved: {}", path.display())),
+                Ok(()) => {
+                    self.toast(&gettext!("Preset saved: {}", file_label(&path)));
+                    self.written = Some(path);
+                }
                 Err(e) => self.toast(&gettext!("Cannot save the preset: {}", e)),
             },
             Msg::DialogAnswer(id, a) => {
@@ -1856,6 +1864,8 @@ impl App {
                     }
                     (What::Grade, None) => format!("chart_{}_{size}", self.profile.tag()),
                 };
+                // A PNG says it is a LUT: any photo is one too, and an import goes by the name.
+                let stem = if format == Format::Hald && what != What::Identity { format!("{stem}_hald") } else { stem };
                 let label = format!("{} {size}³", format.badge());
                 let options = serde_json::json!({
                     "title": gettext!("Export {}", label),
@@ -1892,7 +1902,7 @@ impl App {
                     }
                 }
             }
-            Msg::ExportPhoto(_) if self.exporting.is_some() => self.ui.export.open = true,
+            Msg::ExportPhoto(_) if self.exporting.is_some() || self.batch.is_some() => self.ui.export.open = true,
             Msg::ExportPhoto(format) => {
                 self.ui.export.format = format.or(self.ui.export.format);
                 if !self.export_sheet() {
@@ -2000,6 +2010,12 @@ impl App {
                 if off {
                     self.off.push(part);
                     self.off.sort();
+                    // What ends these on the photo is in their section, which goes dim.
+                    match part {
+                        Off::Crop => self.input(Msg::CropEdit(false)),
+                        Off::Develop(rawvibes_core::develop::DevPart::WhiteBalance) => self.ui.picker = false,
+                        _ => {}
+                    }
                 }
                 match part {
                     Off::Grade(_) => self.render(),
@@ -2262,6 +2278,7 @@ impl App {
                 if self.decoded.is_none() || self.show_chart {
                     return;
                 }
+                self.off.retain(|&p| p != Off::Crop);
                 self.set_zoom(None);
                 self.editing = Some((self.crop, self.ratio, self.ratio_row));
                 self.crop_changed();
@@ -2630,6 +2647,22 @@ mod tests {
         ] {
             assert_eq!(edit_name("a", "jpg", suffix), name);
         }
+    }
+
+    /// Black & white switches the mixer's eye back on; the eye of white balance ends its picker.
+    #[test]
+    fn eyes_follow_their_tools() {
+        let mut app = App::new(Arc::new(Deaf));
+        app.queue.clear();
+        let mixer = Off::Grade(Stage::Mixer);
+        app.update(Msg::Off(mixer, true));
+        app.update(Msg::MixerMono(false));
+        assert!(app.off.contains(&mixer));
+        app.update(Msg::MixerMono(true));
+        assert!(!app.off.contains(&mixer));
+        app.ui.picker = true;
+        app.update(Msg::Off(Off::Develop(rawvibes_core::develop::DevPart::WhiteBalance), true));
+        assert!(!app.ui.picker);
     }
 
     /// A look whose LUT cannot be read stays in the sidecar through an edit, undo and paste; a reset clears it.

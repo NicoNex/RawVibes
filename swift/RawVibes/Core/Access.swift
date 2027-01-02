@@ -43,13 +43,14 @@ nonisolated enum Access {
         #endif
     }
 
-    /// `name` in `dir`, numbered if taken.
-    static func freeURL(in dir: URL, name: String) -> URL {
+    /// `name` in `dir`, numbered if taken; or the file there already that holds `data`.
+    static func freeURL(in dir: URL, name: String, holding data: Data? = nil) -> URL {
         let file = URL(filePath: name)
         let (stem, ext) = (file.deletingPathExtension().lastPathComponent, file.pathExtension)
         var free = dir.appending(path: name)
         var n = 1
         while FileManager.default.fileExists(atPath: free.path) {
+            if let data, (try? Data(contentsOf: free)) == data { return free }
             n += 1
             free = dir.appending(path: ext.isEmpty ? "\(stem) \(n)" : "\(stem) \(n).\(ext)")
         }

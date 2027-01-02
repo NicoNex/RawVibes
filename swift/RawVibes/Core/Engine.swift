@@ -71,8 +71,12 @@ final class Doc {
     private(set) var toasts: [Toast] = []
     /// Preferences asked for from inside a page (iPadOS: a sheet; the Mac has its Settings window).
     var showPrefs = false
-    /// A file this app wrote and the user may want to share or save elsewhere (iPadOS exports).
+    /// The keyboard shortcuts asked for (iPadOS: a sheet; the Mac has a window of its own).
+    var showShortcuts = false
+    /// What an export wrote, to share or save elsewhere (iPadOS: a photo, a LUT, a preset, or a batch's folder).
     var exported: URL?
+    /// Counts the times the selected mask was asked to be renamed: its name field then takes the keyboard.
+    var renameMask = 0
 
     @ObservationIgnored private var frames: [String: Frame] = [:]
     @ObservationIgnored private var translations: [String: String] = [:]
@@ -110,6 +114,16 @@ final class Doc {
         cmd("dialogAnswer", ["id": id, "paths": paths.map(\.path), "name": name, "cancelled": cancelled])
     }
 
+    /// Files from another app, the Finder or the Files app: photos to edit, and LUTs, copied into the LUT folder.
+    func open(_ urls: [URL]) {
+        let luts = urls.filter(LutImport.accepts)
+        let photos = urls.filter { !LutImport.accepts($0) }
+        if !photos.isEmpty {
+            Access.keep(photos)
+            cmd("rollAdd", ["paths": photos.map(\.path)])
+        }
+        if !luts.isEmpty { LutImport.add(luts) }
+    }
 
     /// The filmstrip photos on screen, by id, in the strip and the grid: only those are read (`rollSeen`).
     @ObservationIgnored private var seenIn: [String: Set<Int>] = [:]
@@ -155,7 +169,7 @@ final class Doc {
             rollShown = roll.enumerated().filter { $0.element["shown"] != .bool(false) }.map { ($0.offset, $0.element) }
         case "written":
             #if os(iOS)
-            // iPadOS: the export is in the app's folder; offer to share it.
+            // iPadOS: the export is in the app's folder; say so, and offer to share it.
             exported = doc.string.map { URL(filePath: $0) }
             #endif
         case "gallery":

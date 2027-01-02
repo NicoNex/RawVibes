@@ -79,10 +79,12 @@ struct PhotoCanvas: View {
             .onChange(of: scale) { report(area.size) }
             #if os(macOS)
             .background { ScrollCatcher(area: area, scale: scale) }
+            .pointerStyle(cursor)
+            // The brush draws its own.
+            .pointerVisibility(tools && s["masks"]["cursor"].string == "none" ? .hidden : .automatic)
             #endif
             .dropDestination(for: URL.self) { urls, _ in
-                Access.keep(urls)
-                engine.cmd("rollAdd", ["paths": urls.map(\.path)])
+                engine.open(urls)
                 return true
             }
         }
@@ -92,11 +94,30 @@ struct PhotoCanvas: View {
         // Another screen, or HDR switched on or off in System Settings.
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)) { _ in tellHdr() }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didChangeScreenNotification)) { n in
-            if (n.object as? NSWindow) == NSApp.mainWindow { tellHdr() }
+            if (n.object as? NSWindow) == ScrollCatcher.View.shown?.window { tellHdr() }
         }
         #endif
         .clipped()
+        .sensoryFeedback(.alignment, trigger: stops) { old, new in !new.isSubset(of: old) }
         .onChange(of: pinched) { if !pinched { endPinch() } }
+    }
+
+    private enum Stop { case middle, left, top, right, bottom, fit, actual }
+
+    /// What a hand on the photo feels itself reach: the middle of the before/after split, the photo's edges while
+    /// cropping, the whole photo and 100% while zooming.
+    private var stops: Set<Stop> {
+        var at = Set<Stop>()
+        if mode == .split, abs((s["split"].double ?? 0) - 0.5) < 0.005 { at.insert(.middle) }
+        let r = s["crop"]["rect"].doubles
+        if mode == .crop, r.count == 4 {
+            if r[0] < 1e-4 { at.insert(.left) }
+            if r[1] < 1e-4 { at.insert(.top) }
+            if r[0] + r[2] > 1 - 1e-4 { at.insert(.right) }
+            if r[1] + r[3] > 1 - 1e-4 { at.insert(.bottom) }
+        }
+        if !s["zoomed"].bool { at.insert(.fit) } else if s["zoomPercent"].int == 100 { at.insert(.actual) }
+        return at
     }
 
     private var background: Color { Color.preview(s["prefs"]["background"].string) }
@@ -129,8 +150,8 @@ struct PhotoCanvas: View {
     /// Whether this screen shows HDR (EDR): the editor then renders an extended-range frame, SDR white at 1.
     private func tellHdr() {
         #if os(macOS)
-        // The editor's own screen (the main window's), not the key window's: Settings may sit on another one.
-        let screen = NSApp.mainWindow?.screen ?? NSScreen.main
+        // The editor's own screen: Settings or the shortcuts may be the key or main window, on another one.
+        let screen = (ScrollCatcher.View.shown?.window ?? NSApp.mainWindow)?.screen ?? NSScreen.main
         let headroom = screen?.maximumPotentialExtendedDynamicRangeColorComponentValue ?? 1
         #else
         let screen = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.screen }.first
@@ -142,6 +163,23 @@ struct PhotoCanvas: View {
     // MARK: - Pointer
 
     private var tools: Bool { !s["masks"]["canvas"].isNull && s["tab"].string == "masks" }
+
+    #if os(macOS)
+    /// What a press does here: pick, draw, move or pan.
+    private var cursor: PointerStyle? {
+        if s["crop"]["editing"].bool { return s["crop"]["levelling"].bool ? .rectSelection : nil }
+        if tools {
+            switch s["masks"]["cursor"].string {
+            case "crosshair": return .rectSelection
+            case "move", "grab": return mode == .mask ? .grabActive : .grabIdle
+            case "pointer": return .link
+            default: break
+            }
+        }
+        if s["picker"].bool { return .rectSelection }
+        return s["zoomed"].bool ? (mode == nil ? .grabIdle : .grabActive) : nil
+    }
+    #endif
 
     private func drag(shown: CGRect) -> some Gesture {
         DragGesture(minimumDistance: 0, coordinateSpace: .local)
@@ -450,15 +488,14 @@ struct ZoomBar: View {
                 .contentTransition(.numericText())
             button(tr("Zoom in"), "plus.magnifyingglass", "in")
             Divider().frame(height: 16).padding(.horizontal, 4)
-            button(tr("Zoom to fit"), "arrow.down.right.and.arrow.up.left", "fit")
+            button(tr("Zoom to fit"), "arrow.up.left.and.down.right.magnifyingglass", "fit")
             button(tr("Actual size"), "1.magnifyingglass", "actual")
         }
         .animation(.snappy, value: engine.s["zoomPercent"].int)
     }
 
     private func button(_ title: String, _ icon: String, _ cmd: String) -> some View {
-        Button(title, systemImage: icon) { engine.cmd("zoom", ["cmd": cmd]) }
-            .labelStyle(.iconOnly)
+        IconButton(title, systemImage: icon) { engine.cmd("zoom", ["cmd": cmd]) }
             .buttonStyle(.borderless)
             .frame(width: hitSide(30), height: hitSide(28))
     }
@@ -487,7 +524,8 @@ private struct ClippingLegend: View {
 }
 
 #if os(macOS)
-/// The Mac's scroll wheel zooms at the pointer; a trackpad's two-finger scroll pans (pinch zooms, as on iPad).
+/// The Mac's scroll wheel zooms at the pointer; a trackpad's two-finger scroll pans (pinch zooms, as on iPad), and so
+/// does a drag with the middle button. While a mask is painted, Ctrl and the wheel size the brush, Shift its feather.
 private struct ScrollCatcher: NSViewRepresentable {
     let area: CGRect
     let scale: CGFloat
@@ -502,8 +540,34 @@ private struct ScrollCatcher: NSViewRepresentable {
         var area = CGRect.zero
         var scale: CGFloat = 2
         override var isFlipped: Bool { true }
+        /// The one on screen: it knows the editor's window.
+        static weak var shown: View?
+        override func viewDidMoveToWindow() { if window != nil { Self.shown = self } }
+
+        /// Taken here, for the drag to follow.
+        override func otherMouseDown(with e: NSEvent) { if e.buttonNumber != 2 { super.otherMouseDown(with: e) } }
+        override func otherMouseDragged(with e: NSEvent) {
+            guard e.buttonNumber == 2 else { return super.otherMouseDragged(with: e) }
+            Engine.shared.cmd("zoom", ["cmd": "pan", "dx": e.deltaX * scale, "dy": e.deltaY * scale, "button": 2])
+        }
+
+        /// Whether the wheel was the brush's.
+        private func brush(_ e: NSEvent) -> Bool {
+            let (s, masks) = (Engine.shared.s, Engine.shared.s["masks"])
+            let size = e.modifierFlags.contains(.control)
+            guard size || e.modifierFlags.contains(.shift), s["tab"].string == "masks", masks["painting"].bool, !masks["canvas"].isNull else { return false }
+            // With Shift the Mac turns a wheel sideways.
+            let turned = e.scrollingDeltaY != 0 ? e.scrollingDeltaY : e.scrollingDeltaX
+            let d = e.hasPreciseScrollingDeltas ? turned / 20 : turned
+            guard d != 0 else { return true }
+            let (key, by) = size ? ("size", 4.0) : ("feather", 5.0)
+            let v = (masks["brush"][key].double ?? 0) + by * d
+            Engine.shared.cmd("mask", ["edit": ["Brush": size ? ["Size", v] : ["Feather", min(100, max(0, v))]]])
+            return true
+        }
 
         override func scrollWheel(with e: NSEvent) {
+            if brush(e) { return }
             let p = convert(e.locationInWindow, from: nil)
             if e.hasPreciseScrollingDeltas {
                 Engine.shared.cmd("zoom", ["cmd": "pan", "dx": e.scrollingDeltaX * scale, "dy": e.scrollingDeltaY * scale, "button": 2])

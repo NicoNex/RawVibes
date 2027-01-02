@@ -17,6 +17,58 @@ struct FrameImage: View {
     }
 }
 
+extension SensoryFeedback {
+    /// A choice made or a switch flipped. The Mac's trackpad has no feel for a selection, only for alignments and levels.
+    static var tick: SensoryFeedback {
+        #if os(macOS)
+        .levelChange
+        #else
+        .selection
+        #endif
+    }
+}
+
+/// A button that shows only its symbol, its name in the tooltip (which a bare icon-only label does not give).
+struct IconButton: View {
+    let title: String
+    let systemImage: String
+    var role: ButtonRole?
+    let action: () -> Void
+
+    init(_ title: String, systemImage: String, role: ButtonRole? = nil, action: @escaping () -> Void) {
+        (self.title, self.systemImage, self.role, self.action) = (title, systemImage, role, action)
+    }
+
+    var body: some View {
+        Button(title, systemImage: systemImage, role: role, action: action)
+            .labelStyle(.iconOnly)
+            .help(title)
+    }
+}
+
+#if os(iOS)
+/// What is a window on the Mac, as iPad's sheet: with a title and a button to close it.
+struct DoneSheet<Content: View>: View {
+    let title: String
+    @ViewBuilder let content: Content
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            content
+                .navigationTitle(title)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement: .confirmationAction) { Button(tr("Done")) { dismiss() } } }
+        }
+    }
+}
+#endif
+
+/// How many columns `GridItem(.adaptive(minimum:), spacing:)` makes of `width`, for the keys that go by a row.
+nonisolated func adaptiveColumns(_ width: CGFloat, minimum: CGFloat, gap: CGFloat) -> Int {
+    max(1, Int((width + gap) / (minimum + gap)))
+}
+
 /// A control's least side: `pointer` on the Mac, a fingertip (44) on iPad.
 func hitSide(_ pointer: CGFloat) -> CGFloat {
     #if os(iOS)
@@ -54,7 +106,7 @@ struct Stars: View {
         // On the group, not a "selected" star: a library tile, which reads as one element, would pass for a picked one.
         .accessibilityElement(children: .contain)
         .accessibilityLabel("\(tr("Stars")) \(rating)/5")
-        .sensoryFeedback(.selection, trigger: rating)
+        .sensoryFeedback(.tick, trigger: rating)
     }
 }
 
@@ -76,7 +128,7 @@ struct PickCircle: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(picked ? tr("Selected") : tr("Select"))
-        .sensoryFeedback(.selection, trigger: picked)
+        .sensoryFeedback(.tick, trigger: picked)
     }
 }
 

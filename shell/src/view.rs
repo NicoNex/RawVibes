@@ -4,7 +4,7 @@ use rawvibes_core::crop::PRESETS;
 use rawvibes_core::develop::{KELVIN, WB_PRESETS};
 use rawvibes_core::export::PhotoFormat;
 use rawvibes_core::gpu::{AiMasks, Deblur};
-use rawvibes_core::grade::{BAND_HUE_RANGE, BAND_HUES};
+use rawvibes_core::grade::{BAND_HUE_RANGE, BAND_HUES, Stage};
 use rawvibes_core::grain::Film;
 use rawvibes_core::lab::{Blend, oklch_to_srgb};
 use rawvibes_core::library;
@@ -12,7 +12,7 @@ use rawvibes_core::masks::{Concept, Grip, Kind, Mask, Mode, PartField, TINTS, Ta
 use rawvibes_core::meta::{self, Policy, RawMetadata};
 use rawvibes_core::profiles::Profile;
 use rawvibes_core::segment::Model;
-use rawvibes_core::sidecar::{Label, Meta};
+use rawvibes_core::sidecar::{Label, Meta, Off};
 use serde_json::{Value, json};
 
 use crate::app::command::off_key;
@@ -215,6 +215,8 @@ pub fn state(app: &App) -> Value {
         "samples": samples,
         "mixer": mixer,
         "mixerMono": p.mixer_mono > 0.5,
+        // Black & white in effect: the tools that only change colour do nothing.
+        "grey": p.mixer_mono > 0.5 && !app.off.contains(&Off::Grade(Stage::Mixer)),
         "mixerFree": p.mixer_free > 0.5,
         "matching": app.ui.matching,
         "matchName": app.ui.match_name,

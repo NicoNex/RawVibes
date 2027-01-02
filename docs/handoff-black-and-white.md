@@ -1,7 +1,7 @@
 # Handoff: the "Black & white" section
 
-Done in the SwiftUI app (`BlackAndWhite`, `Mixer` and `GradeTools` in `swift/RawVibes/Editor/GradeTools.swift`). To do in
-Qt (`qt/qml/GradeTools.qml`, `Mixer.qml`), GTK (`build_mixer` and the sections in `gtk/src/main.rs`) and Android
+Done in every app: SwiftUI (`BlackAndWhite`, `Mixer` and `GradeTools` in `swift/RawVibes/Editor/GradeTools.swift`), Qt
+(`BlackAndWhite.qml`, `Mixer.qml`, `GradeTools.qml`), GTK (`build_mixer` and `show_mono` in `gtk/src/main.rs`) and Android
 (`Tools.kt`, `Controls.kt`). No change to the core or the sidecar, and the shell has all it needs: black & white was there already, as a
 switch hidden in the Channel mixer, which is closed by default.
 
@@ -18,7 +18,7 @@ switch hidden in the Channel mixer, which is closed by default.
 3. **The Channel mixer keeps only the colour mix**: its switch for black & white goes. "Preserve luminance" stays in both.
 4. **While the photo is grey, what acts only on colour is dimmed and disabled**: the Colour, Selective colour, Hue curves and
    Skin protection sections, and Subtractive saturation and Colour density in Film colour (Soft light still works). On the
-   Masks tab too. The Channel mixer is disabled whenever the switch is on.
+   Masks tab too. The Channel mixer is disabled whenever the switch is on; a mask's, only while the photo is grey.
    Warmth and the reference match stay: they come before the conversion and change the greys. Curves and wheels stay too:
    they come after it, and tone the photo.
 

@@ -1780,7 +1780,8 @@ impl App {
         let grey = self.grey();
         sb.colour_tools.iter().for_each(|t| t.set_sensitive(!grey));
         sb.mixer.mono_tools.set_reveal_child(mono);
-        sb.mixer_secs.mix.set_sensitive(!mono);
+        // A mask's mix still acts with black & white switched off by its eye.
+        sb.mixer_secs.mix.set_sensitive(if self.masks_tab { !grey } else { !mono });
         sb.mixer_secs.mix_eye.set_visible(!mono && !self.masks_tab);
         sb.mixer_secs.mono_eye.set_visible(mono);
     }

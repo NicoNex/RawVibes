@@ -115,7 +115,8 @@ struct GradeTools: View {
             ParamSlider(tr("Soft light"), "soft_light", range: 0...100)
             Caption(tr("Soft light deepens shadows and lifts highlights, as RawTherapee's; 30 is its default."))
         }
-        ToolSection(tr("Channel mixer"), eye: mono ? "" : eye("g:Mixer"), open: false, available: !mono) { Mixer(mask: mask) }
+        // A mask's mix still acts with black & white switched off by its eye.
+        ToolSection(tr("Channel mixer"), eye: mono ? "" : eye("g:Mixer"), open: false, available: mask ? !grey : !mono) { Mixer(mask: mask) }
     }
 }
 

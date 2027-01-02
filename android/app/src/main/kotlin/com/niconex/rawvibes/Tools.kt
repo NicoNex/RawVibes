@@ -278,7 +278,8 @@ fun tools(): List<Tool> {
             listOf(p("Subtractive saturation", "film_sat", enabled = coloured), p("Colour density", "film_density", 0.0, enabled = coloured), p("Soft light", "soft_light", 0.0))
         },
         Tool("mixer", tr("Channel mixer"), Icons.Outlined.Tune, Phase.Colour, "g:Mixer", stacked = true,
-            works = { !mono() }, hidden = { (0..2).filter { it != Picks.mixerRow }.flatMap(::mixer) }) {
+            // A mask's mix still acts with black & white switched off by its eye.
+            works = { if (Section.current() == Section.Masks) coloured() else !mono() }, hidden = { (0..2).filter { it != Picks.mixerRow }.flatMap(::mixer) }) {
             mixer(Picks.mixerRow)
         },
         // Its detail and grain, which the grade's tools do not have.

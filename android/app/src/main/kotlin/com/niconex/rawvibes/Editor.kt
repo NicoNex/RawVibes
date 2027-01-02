@@ -404,7 +404,10 @@ private val maskTools = setOf("warmth", "tone", "curves", "wheels", "color", "se
 /** Whether tab `s` offers the tool: the Masks tab the grade's that act on a mask too, and none a photo cannot use. */
 private fun Tool.on(s: Section): Boolean = (phase.section == s || (s == Section.Masks && id in maskTools)) && !(raw && developed())
 
-private fun Tool.off(): Boolean = eyed() && eye in Engine.s("off").strings
+/** Whether it shows its eye: never on a mask, as the eyes are the photo's. */
+private fun Tool.hasEye(): Boolean = eye.isNotEmpty() && eyed() && Section.current() != Section.Masks
+
+private fun Tool.off(): Boolean = hasEye() && eye in Engine.s("off").strings
 
 /** The tools in a row under the thumb, in their phases' order, each phase named over its first. */
 @Composable
@@ -483,7 +486,7 @@ private fun ToolTile(t: Tool, open: (Tool) -> Unit) {
 /** The eye that switches a tool's section off and on, as on the desktop. */
 @Composable
 private fun EyeButton(t: Tool) {
-    if (t.eye.isEmpty() || !t.eyed()) return
+    if (!t.hasEye()) return
     val off = t.off()
     IconToggleButton(!off, feltSwitch { Engine.cmd("off", "key" to t.eye, "off" to !it) }) {
         Icon(if (off) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility, if (off) tr("Enable section") else tr("Disable section"))

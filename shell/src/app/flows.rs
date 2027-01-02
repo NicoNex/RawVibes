@@ -92,6 +92,12 @@ impl App {
         self.grade.params.mixer_mono > 0.5 && !self.off.contains(&Off::Grade(Stage::Mixer))
     }
 
+    /// Whether the channel mixer shown acts: the photo's not in black & white, a mask's whenever the photo is in colour
+    /// (black & white may be switched off by its eye).
+    pub fn mixer_works(&self) -> bool {
+        if self.in_masks() { !self.grey() } else { self.grade.params.mixer_mono <= 0.5 }
+    }
+
     /// Whether the photo shows the skin found: not while grey, when its switch is out of reach.
     pub fn skin_shown(&self) -> bool {
         self.ui.skin_show && !self.grey()

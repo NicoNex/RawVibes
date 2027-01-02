@@ -53,7 +53,7 @@ use rawvibes_core::develop::{Camera, Detail, DevPart, Develop, KELVIN, WB_PRESET
 use rawvibes_core::export::{self, PhotoFormat};
 use rawvibes_core::gpu::{self, AiMasks, Deblur, Done, Job, PhotoExport, ThumbBase};
 use rawvibes_core::grade::{
-    BAND_HUE_RANGE, BAND_HUES, CURVES, Curve, Grade, HUE_HUE, HUE_SAT, LUM_SAT, LUMA, MASTER, Params, Stage,
+    BAND_HUE_RANGE, BAND_HUES, CURVES, Curve, Grade, HUE_HUE, HUE_SAT, LUM_SAT, MASTER, MONO_FILTERS, Params, Stage,
     neutral_curve,
 };
 use rawvibes_core::grain::Film;
@@ -1758,7 +1758,7 @@ impl App {
         sb.mixer.mono.set_active(self.grade.params.mixer_mono > 0.5);
         sb.mixer.keep.set_active(self.grade.params.mixer_free < 0.5);
         sb.mixer.keep_list.set_visible(!self.masks_tab);
-        sb.mixer_secs.mono.set_visible(!self.masks_tab);
+        sb.mixer.mono_sec.set_visible(!self.masks_tab);
         self.show_mono();
         for (s, i, base) in &sb.mixer.sliders {
             s.adj.set_value(base + mixer_value(&p, *i) as f64);
@@ -1781,9 +1781,9 @@ impl App {
         sb.colour_tools.iter().for_each(|t| t.set_sensitive(!grey));
         sb.mixer.mono_tools.set_reveal_child(mono);
         // A mask's mix still acts with black & white switched off by its eye.
-        sb.mixer_secs.mix.set_sensitive(if self.masks_tab { !grey } else { !mono });
-        sb.mixer_secs.mix_eye.set_visible(!mono && !self.masks_tab);
-        sb.mixer_secs.mono_eye.set_visible(mono);
+        sb.mixer.mix_sec.set_sensitive(if self.masks_tab { !grey } else { !mono });
+        sb.mixer.mix_eye.set_visible(!mono && !self.masks_tab);
+        sb.mixer.mono_eye.set_visible(mono);
     }
 
     /// Each mask's own detail, as the RAW is developed for it.
@@ -2618,6 +2618,18 @@ fn eye_section(
     sender: &ComponentSender<App>,
     part: Off,
 ) -> gtk::Box {
+    section_and_eye(title, child, open, extra, sender, part).0
+}
+
+/// `eye_section`, and its eye.
+fn section_and_eye(
+    title: &str,
+    child: &impl IsA<gtk::Widget>,
+    open: bool,
+    extra: &[gtk::Widget],
+    sender: &ComponentSender<App>,
+    part: Off,
+) -> (gtk::Box, gtk::ToggleButton) {
     let eye = gtk::ToggleButton::builder()
         .icon_name("view-reveal-symbolic")
         .tooltip_text(gettext("Disable section"))
@@ -2638,8 +2650,8 @@ fn eye_section(
     });
     EYES.with(|e| e.borrow_mut().push((part, eye.clone())));
     let mut header: Vec<gtk::Widget> = extra.to_vec();
-    header.push(eye.upcast());
-    section_with(title, child, &header, open)
+    header.push(eye.clone().upcast());
+    (section_with(title, child, &header, open), eye)
 }
 
 /// "As in camera" button for a section header.
@@ -2966,19 +2978,13 @@ fn band_css() -> String {
     css
 }
 
-/// The classic black & white filters: swatch, and the weights of red, green and blue in percent, or none for the
-/// luminance's own. Each adds up to 100: none brightens a grey.
-const MONO_FILTERS: [(&str, Option<[f64; 3]>); 6] = [
-    ("#8a8a8a", None),
-    ("#f4dc4e", Some([34.0, 66.0, 0.0])),
-    ("#ff9f3b", Some([50.0, 50.0, 0.0])),
-    ("#e5534b", Some([100.0, 0.0, 0.0])),
-    ("#57c46a", Some([0.0, 100.0, 0.0])),
-    ("#5b8def", Some([0.0, 0.0, 100.0])),
-];
-
 /// The channel mixer and black & white, two sections over one part of the grade (`Params::mixer` and `mono_mix`).
 struct MixerUi {
+    /// The two sections, and their eyes: the engine has one for both, so only the one in use shows it.
+    mix_sec: gtk::Box,
+    mono_sec: gtk::Box,
+    mix_eye: gtk::ToggleButton,
+    mono_eye: gtk::ToggleButton,
     /// Output R, G, B rows, then the monochrome filter: (slider, `mixer_value` index, base).
     sliders: Vec<(Slider, usize, f64)>,
     mono: adw::SwitchRow,
@@ -2987,14 +2993,6 @@ struct MixerUi {
     keep: adw::SwitchRow,
     /// The colour mix's "Preserve luminance": the photo's, not a mask's.
     keep_list: gtk::ListBox,
-}
-
-/// The two sections, and their eyes: the engine has one for both, so only the one in use shows it.
-struct MixerSections {
-    mix: gtk::Box,
-    mono: gtk::Box,
-    mix_eye: gtk::ToggleButton,
-    mono_eye: gtk::ToggleButton,
 }
 
 /// Reference match: empty state, or the reference with its strength.
@@ -3027,7 +3025,6 @@ struct Sidebar {
     curves: CurveEditor,
     hue_curves: CurveEditor,
     mixer: MixerUi,
-    mixer_secs: MixerSections,
     /// What only changes colour: off while the photo is grey.
     colour_tools: Vec<gtk::Box>,
     matching: MatchUi,
@@ -3336,8 +3333,8 @@ fn curve_panel(editor: &CurveEditor, names: &[(&str, &str)], hint: &str, sender:
     bx
 }
 
-/// The contents of the Channel mixer section and of Black & white.
-fn build_mixer(sender: &ComponentSender<App>) -> (gtk::Box, gtk::Box, MixerUi) {
+/// The Channel mixer section and Black & white.
+fn build_mixer(sender: &ComponentSender<App>) -> MixerUi {
     let names = [gettext("Red"), gettext("Green"), gettext("Blue")];
     let slider = |col: usize, i: usize, base: f64| {
         let s = Slider::new(&names[col], -200.0, 200.0, base, 0, Some(&format!("track-ch{col}")));
@@ -3392,10 +3389,10 @@ fn build_mixer(sender: &ComponentSender<App>) -> (gtk::Box, gtk::Box, MixerUi) {
     mono.connect_active_notify(move |m| edit(&snd, Msg::MixerMono(m.is_active())));
     let list = meta_ui::list();
     list.append(&mono);
-    let base = LUMA.map(|w| (w as f64 * 1000.0).round() / 10.0);
+    let base = MONO_FILTERS[0].1;
     let weights: [Slider; 3] = std::array::from_fn(|col| slider(col, 9 + col, base[col]));
     let tools = vbox(8);
-    tools.append(&mono_filters(base, weights.each_ref().map(|s| s.adj.clone())));
+    tools.append(&mono_filters(weights.each_ref().map(|s| s.adj.clone())));
     let page = vbox(4);
     for (col, s) in weights.into_iter().enumerate() {
         page.append(&s.root);
@@ -3421,24 +3418,37 @@ fn build_mixer(sender: &ComponentSender<App>) -> (gtk::Box, gtk::Box, MixerUi) {
     let bw = vbox(0);
     bw.append(&list);
     bw.append(&mono_tools);
-    (mix, bw, MixerUi { sliders, mono, mono_tools, keep, keep_list })
+    let part = Off::Grade(Stage::Mixer);
+    let (mix_sec, mix_eye) = section_and_eye(&gettext("Channel mixer"), &mix, false, &[], sender, part);
+    let (mono_sec, mono_eye) = section_and_eye(&gettext("Black & white"), &bw, true, &[], sender, part);
+    mono_eye.bind_property("active", &mix_eye, "active").bidirectional().build();
+    MixerUi { mix_sec, mono_sec, mix_eye, mono_eye, sliders, mono, mono_tools, keep, keep_list }
 }
 
-/// The filters to pick, the one whose weights `adjs` have ringed: none once a slider has moved away from them.
-fn mono_filters(base: [f64; 3], adjs: [gtk::Adjustment; 3]) -> gtk::Box {
-    let names =
-        [gettext("No filter"), gettext("Yellow"), gettext("Orange"), gettext("Red"), gettext("Green"), gettext("Blue")];
+/// A row of colours to pick one from, the first picked: each of the CSS class `<class>-<place>`.
+fn dot_row(names: &[String], class: &str) -> (gtk::Box, Vec<gtk::ToggleButton>) {
     let dots = gtk::Box::builder().spacing(6).halign(gtk::Align::Center).build();
     let mut buttons: Vec<gtk::ToggleButton> = Vec::new();
-    for (i, (name, (_, weights))) in names.iter().zip(MONO_FILTERS).enumerate() {
-        let weights = weights.unwrap_or(base);
+    for (i, name) in names.iter().enumerate() {
         let b = gtk::ToggleButton::builder()
             .tooltip_text(name.as_str())
-            .css_classes(["band", &format!("filter-{i}")])
+            .css_classes(["band", &format!("{class}-{i}")])
             .active(i == 0)
             .build();
         b.update_property(&[gtk::accessible::Property::Label(name)]);
         b.set_group(buttons.first());
+        dots.append(&b);
+        buttons.push(b);
+    }
+    (dots, buttons)
+}
+
+/// The filters to pick, the one whose weights `adjs` have ringed: none once a slider has moved away from them.
+fn mono_filters(adjs: [gtk::Adjustment; 3]) -> gtk::Box {
+    let names =
+        [gettext("No filter"), gettext("Yellow"), gettext("Orange"), gettext("Red"), gettext("Green"), gettext("Blue")];
+    let (dots, buttons) = dot_row(&names, "filter");
+    for (b, (_, weights)) in buttons.iter().zip(MONO_FILTERS) {
         let to = adjs.clone();
         b.connect_clicked(move |_| to.iter().zip(weights).for_each(|(a, w)| a.set_value(w)));
         for adj in &adjs {
@@ -3447,8 +3457,6 @@ fn mono_filters(base: [f64; 3], adjs: [gtk::Adjustment; 3]) -> gtk::Box {
                 b.set_active(all.iter().zip(weights).all(|(a, w)| (a.value() - w).abs() < 0.05))
             });
         }
-        dots.append(&b);
-        buttons.push(b);
     }
     dots
 }
@@ -3703,17 +3711,7 @@ fn build_sidebar(
     add(&tone, &gettext("Blacks"), -100.0, 100.0, 0, None, |p| &mut p.blacks);
     let tone_sec = eye_section(&gettext("Tone"), &tone, true, &[], sender, Off::Grade(Stage::Tone));
 
-    let (mix_box, mono_box, mixer) = build_mixer(sender);
-    let mixer_eye = Off::Grade(Stage::Mixer);
-    let mix = eye_section(&gettext("Channel mixer"), &mix_box, false, &[], sender, mixer_eye);
-    let mono = eye_section(&gettext("Black & white"), &mono_box, true, &[], sender, mixer_eye);
-    let [mix_eye, mono_eye] = EYES.with(|e| {
-        let mut eyes =
-            e.borrow().iter().filter(|(p, _)| *p == mixer_eye).map(|(_, eye)| eye.clone()).collect::<Vec<_>>();
-        eyes.split_off(eyes.len() - 2).try_into().expect("two sections, two eyes")
-    });
-    mono_eye.bind_property("active", &mix_eye, "active").bidirectional().build();
-    let mixer_secs = MixerSections { mix, mono, mix_eye, mono_eye };
+    let mixer = build_mixer(sender);
 
     let color = vbox(4);
     add(&color, &gettext("Saturation"), -100.0, 100.0, 0, None, |p| &mut p.saturation);
@@ -3769,21 +3767,8 @@ fn build_sidebar(
     let hsl = vbox(6);
     let names = band_names();
     let band_name = gtk::Label::builder().label(names[0].as_str()).css_classes(["caption-heading"]).build();
-    let dots = gtk::Box::builder().spacing(6).halign(gtk::Align::Center).build();
-    let mut first: Option<gtk::ToggleButton> = None;
-    for (i, name) in names.iter().enumerate() {
-        let b = gtk::ToggleButton::builder()
-            .tooltip_text(name.as_str())
-            .css_classes(["band", &format!("band-{i}")])
-            .build();
-        b.update_property(&[gtk::accessible::Property::Label(name)]);
-        match &first {
-            None => {
-                b.set_active(true);
-                first = Some(b.clone());
-            }
-            Some(f) => b.set_group(Some(f)),
-        }
+    let (dots, buttons) = dot_row(&names, "band");
+    for (i, (b, name)) in buttons.iter().zip(&names).enumerate() {
         let (snd, bn, name) = (sender.clone(), band_name.clone(), name.clone());
         b.connect_toggled(move |b| {
             if b.is_active() {
@@ -3791,7 +3776,6 @@ fn build_sidebar(
                 snd.input(Msg::Band(i));
             }
         });
-        dots.append(&b);
     }
     hsl.append(&dots);
     hsl.append(&band_name);
@@ -3941,9 +3925,9 @@ fn build_sidebar(
     let tools = vbox(12);
     tools.append(&warmth_sec);
     let phases = [
-        (gettext("Primaries"), vec![&tone_sec, &curves_sec, &wheels_sec, &mixer_secs.mono, &color_sec]),
+        (gettext("Primaries"), vec![&tone_sec, &curves_sec, &wheels_sec, &mixer.mono_sec, &color_sec]),
         (gettext("Secondaries"), vec![&selective_sec, &hue_sec, &skin_sec]),
-        (gettext("Finishing"), vec![&film_sec, &mixer_secs.mix]),
+        (gettext("Finishing"), vec![&film_sec, &mixer.mix_sec]),
     ];
     for (phase, sections) in phases {
         tools.append(&phase_label(&phase));
@@ -4048,7 +4032,6 @@ fn build_sidebar(
         curves,
         hue_curves,
         mixer,
-        mixer_secs,
         colour_tools,
         matching,
         scopes: scope_pics,
@@ -5680,7 +5663,7 @@ impl SimpleComponent for App {
                 // With the mixer's eye left off, the photo would stay in colour.
                 if on {
                     self.off.retain(|&p| p != Off::Grade(Stage::Mixer));
-                    self.ui.sidebar.mixer_secs.mono_eye.set_active(false);
+                    self.ui.sidebar.mixer.mono_eye.set_active(false);
                 }
                 self.show_mono();
                 self.render();

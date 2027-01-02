@@ -44,7 +44,8 @@ luminance".
 | Blue | `#5b8def` | 0 | 0 | 100 |
 
 The engine keeps the distance from the luminance weights, not the weight: `v = weight − base`, with
-`base = round(luma × 1000) / 10` (the constant `luma`; the "No filter" row). A filter is set when all three are within 0.05.
+The table is `MONO_FILTERS` in `core/src/grade.rs`, published as the constant `monoFilters` (name, swatch, weights); `base`
+is the weights of its first row, "No filter". A filter is set when all three are within 0.05.
 
 ## Commands and state
 

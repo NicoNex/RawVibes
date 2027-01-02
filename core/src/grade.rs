@@ -20,6 +20,17 @@ pub const BAND_HUE_RANGE: f32 = 0.5;
 /// Rec.709 luminance weights. Mirrors `LUMA` in `grade.wgsl`.
 pub const LUMA: [f32; 3] = [0.2126, 0.7152, 0.0722];
 
+/// The classic black & white filters, as on film: swatch, and the weights of red, green and blue in percent. The first is
+/// no filter, `LUMA` to a tenth: `Params::mono_mix` is the distance from it. Each adds up to 100: none brightens a grey.
+pub const MONO_FILTERS: [(&str, [f64; 3]); 6] = [
+    ("#8a8a8a", [21.3, 71.5, 7.2]),
+    ("#f4dc4e", [34.0, 66.0, 0.0]),
+    ("#ff9f3b", [50.0, 50.0, 0.0]),
+    ("#e5534b", [100.0, 0.0, 0.0]),
+    ("#57c46a", [0.0, 100.0, 0.0]),
+    ("#5b8def", [0.0, 0.0, 100.0]),
+];
+
 /// Resolution of each baked tone curve sent to the GPU.
 pub const CURVE_RES: usize = 1024;
 
@@ -378,6 +389,15 @@ fn sample_range(pts: &[(f32, f32)], out: &mut [f32], x0: f32, x1: f32) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn mono_filters_keep_a_grey_as_bright() {
+        use super::*;
+        for (swatch, w) in MONO_FILTERS {
+            assert!((w.iter().sum::<f64>() - 100.0).abs() < 1e-9, "{swatch}");
+        }
+        assert_eq!(MONO_FILTERS[0].1, LUMA.map(|w| (w as f64 * 1000.0).round() / 10.0));
+    }
+
     /// Bypassing every stage leaves only the input decoding: a neutral grade.
     #[test]
     fn bypassing_all_stages_is_neutral() {

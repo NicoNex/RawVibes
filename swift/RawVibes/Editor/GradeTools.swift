@@ -115,8 +115,7 @@ struct GradeTools: View {
             ParamSlider(tr("Soft light"), "soft_light", range: 0...100)
             Caption(tr("Soft light deepens shadows and lifts highlights, as RawTherapee's; 30 is its default."))
         }
-        // A mask's mix still acts with black & white switched off by its eye.
-        ToolSection(tr("Channel mixer"), eye: mono ? "" : eye("g:Mixer"), open: false, available: mask ? !grey : !mono) { Mixer(mask: mask) }
+        ToolSection(tr("Channel mixer"), eye: mono ? "" : eye("g:Mixer"), open: false, available: engine.s["mixerWorks"].bool) { Mixer(mask: mask) }
     }
 }
 
@@ -479,22 +478,18 @@ private struct PreserveLuminance: View {
 private struct BlackAndWhite: View {
     @Environment(Engine.self) private var engine
 
-    /// The classic filters, as the weights of red, green and blue in percent. Each adds up to 100: none brightens a grey.
-    private static let filters: [(name: String, hex: String, weights: [Double])] = [
-        (tr("Yellow"), "#f4dc4e", [34, 66, 0]), (tr("Orange"), "#ff9f3b", [50, 50, 0]), (tr("Red"), "#e5534b", [100, 0, 0]),
-        (tr("Green"), "#57c46a", [0, 100, 0]), (tr("Blue"), "#5b8def", [0, 0, 100]),
-    ]
-
     var body: some View {
         let s = engine.s
         let on = s["mixerMono"].bool
         SwitchRow(title: tr("Black & white"), on: on) { engine.cmd("mixerMono", ["on": $0]) }
         if on {
             let names = [tr("Red"), tr("Green"), tr("Blue")]
-            // The engine keeps the distance from the luminance weights, which are no filter.
-            let base = (0..<3).map { ((engine.c["luma"][$0].double ?? 0) * 1000).rounded() / 10 }
+            // The classic filters, as the weights in percent. The first is none: the engine keeps the distance from it.
+            let choices = engine.c["monoFilters"].array.map { f in
+                (name: f["name"].string ?? "", hex: f["swatch"].string ?? "", weights: f["weights"].doubles)
+            }
+            let base = choices.first?.weights ?? [0, 0, 0]
             let weights = (0..<3).map { base[$0] + (s["mixer"][9 + $0].double ?? 0) }
-            let choices = [(name: tr("No filter"), hex: "#8a8a8a", weights: base)] + Self.filters
             let chosen = choices.firstIndex { zip($0.weights, weights).allSatisfy { abs($0 - $1) < 0.05 } }
             HStack(spacing: 0) {
                 ForEach(Array(choices.enumerated()), id: \.offset) { n, f in

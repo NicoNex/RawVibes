@@ -291,7 +291,7 @@ private fun MonoFilters(mix: List<Param>) {
     val set by remember(mix) { derivedStateOf { monoFilters.firstOrNull { it.isSet(mix) } } }
     Row(Modifier.fillMaxWidth()) {
         for (f in monoFilters) {
-            Swatch(Color(f.swatch), tr(f.name), f == set, Modifier.weight(1f)) { mix.forEachIndexed { i, p -> p.send(f.weight(i, p)) } }
+            Swatch(hex(f.swatch), f.name, f == set, Modifier.weight(1f)) { mix.zip(f.weights).forEach { (p, w) -> p.send(w) } }
         }
     }
 }

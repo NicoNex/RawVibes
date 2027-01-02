@@ -2683,6 +2683,7 @@ mod tests {
     /// A look whose LUT cannot be read stays in the sidecar through an edit, undo and paste; a reset clears it.
     #[test]
     fn missing_looks_stay_in_the_sidecar() {
+        assert!(s["mixerWorks"] == false);
         let dir = std::env::temp_dir().join(format!("rawvibes-missing-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let photo = dir.join("P1.RW2");

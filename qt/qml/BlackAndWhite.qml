@@ -8,18 +8,10 @@ ColumnLayout {
     id: bw
     readonly property var s: Store.s
     readonly property list<string> names: [Store.tr("Red"), Store.tr("Green"), Store.tr("Blue")]
-    // The engine keeps the distance from the luminance weights, which are no filter.
-    readonly property var base: (Store.c.luma || [0.2126, 0.7152, 0.0722]).map((w) => Math.round(w * 1000) / 10)
+    // The classic filters, as the weights in percent. The first is none: the engine keeps the distance from it.
+    readonly property var filters: Store.c.monoFilters || [{ name: "", swatch: "transparent", weights: [0, 0, 0] }]
+    readonly property var base: filters[0].weights
     readonly property var weights: base.map((b, i) => b + ((s.mixer || [])[9 + i] || 0))
-    // The classic filters, as the weights in percent. Each adds up to 100: none brightens a grey.
-    readonly property var filters: [
-        { name: Store.tr("No filter"), swatch: "#8a8a8a", weights: base },
-        { name: Store.tr("Yellow"), swatch: "#f4dc4e", weights: [34, 66, 0] },
-        { name: Store.tr("Orange"), swatch: "#ff9f3b", weights: [50, 50, 0] },
-        { name: Store.tr("Red"), swatch: "#e5534b", weights: [100, 0, 0] },
-        { name: Store.tr("Green"), swatch: "#57c46a", weights: [0, 100, 0] },
-        { name: Store.tr("Blue"), swatch: "#5b8def", weights: [0, 0, 100] }
-    ]
     function setWeight(i, v) { Store.cmd("mixer", { i: 9 + i, v: v - base[i] }) }
     spacing: 6
     Switch2 {

@@ -192,8 +192,7 @@ ColumnLayout {
     Section {
         title: Store.tr("Channel mixer")
         eye: tools.mask || tools.mono ? "" : "g:Mixer"
-        // A mask's mix still acts with black & white switched off by its eye.
-        available: tools.mask ? tools.coloured : !tools.mono
+        available: tools.s.mixerWorks !== false
         open: false
         Mixer { Layout.fillWidth: true; mask: tools.mask }
     }

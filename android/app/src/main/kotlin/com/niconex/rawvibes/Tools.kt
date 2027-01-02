@@ -104,18 +104,15 @@ enum class Phase(val label: String, val section: Section) {
 /** Whether the photo has colours to change: not while it is in black & white and that is not turned off by its eye. */
 private val coloured = { !Engine.s("grey").bool }
 
-/** A classic black & white filter: the weights of red, green and blue in percent, or null for each one's resting weight. */
-class MonoFilter(val name: String, val swatch: Long, private val weights: List<Double>?) {
-    fun weight(i: Int, p: Param): Double = weights?.get(i) ?: p.rest()
-    fun isSet(mix: List<Param>): Boolean = mix.withIndex().all { (i, p) -> abs(p.current() - weight(i, p)) < 0.05 }
+/** A classic black & white filter: the weights of red, green and blue in percent. */
+class MonoFilter(val name: String, val swatch: String, val weights: List<Double>) {
+    fun isSet(mix: List<Param>): Boolean = mix.zip(weights).all { (p, w) -> abs(p.current() - w) < 0.05 }
 }
 
-/** Each adds up to 100: none brightens a grey. */
-val monoFilters = listOf(
-    MonoFilter("No filter", 0xFF8A8A8A, null), MonoFilter("Yellow", 0xFFF4DC4E, listOf(34.0, 66.0, 0.0)),
-    MonoFilter("Orange", 0xFFFF9F3B, listOf(50.0, 50.0, 0.0)), MonoFilter("Red", 0xFFE5534B, listOf(100.0, 0.0, 0.0)),
-    MonoFilter("Green", 0xFF57C46A, listOf(0.0, 100.0, 0.0)), MonoFilter("Blue", 0xFF5B8DEF, listOf(0.0, 0.0, 100.0)),
-)
+/** The filters, no filter first: its weights are the resting ones. */
+val monoFilters by lazy {
+    Engine.constants["monoFilters"].array.map { MonoFilter(it["name"].string ?: "", it["swatch"].string ?: "", it["weights"].doubles) }
+}
 
 /** The four colour wheels, in the grade's order. */
 val wheelNames = listOf("Shadows", "Midtones", "Highlights", "Global")
@@ -160,12 +157,11 @@ fun tools(): List<Tool> {
     val straighten = Param("angle", tr("Straighten"), -45.0, 45.0, 1, "°", value = { Engine.s("crop")["angle"].double }) { Engine.cmd("cropAngle", "v" to it) }
     val band = { Engine.s("hue") }
     fun hue(label: String, k: Int) = Param("hue.$k", tr(label), value = { band()[k].double }) { Engine.cmd("hue", "k" to k, "v" to it) }
-    // An output row's mix of red, green and blue, from 100 % of its own channel; black & white (row 3) from the luma weights.
+    // An output row's mix of red, green and blue, from 100 % of its own channel; black & white (row 3) from no filter.
     fun mixer(row: Int): List<Param> {
-        val luma = Engine.constants["luma"].doubles
         return listOf("Red", "Green", "Blue").mapIndexed { i, name ->
             val coeff = row * 3 + i
-            val base = if (row == 3) Math.round(luma.getOrElse(i) { 0.0 } * 1000) / 10.0 else if (row == i) 100.0 else 0.0
+            val base = if (row == 3) monoFilters[0].weights[i] else if (row == i) 100.0 else 0.0
             Param("mixer.$coeff", tr(name), -200.0, 200.0, neutral = { base }, value = { base + (Engine.s("mixer")[coeff].double ?: 0.0) }) {
                 Engine.cmd("mixer", "i" to coeff, "v" to it - base)
             }
@@ -278,8 +274,7 @@ fun tools(): List<Tool> {
             listOf(p("Subtractive saturation", "film_sat", enabled = coloured), p("Colour density", "film_density", 0.0, enabled = coloured), p("Soft light", "soft_light", 0.0))
         },
         Tool("mixer", tr("Channel mixer"), Icons.Outlined.Tune, Phase.Colour, "g:Mixer", stacked = true,
-            // A mask's mix still acts with black & white switched off by its eye.
-            works = { if (Section.current() == Section.Masks) coloured() else !mono() }, hidden = { (0..2).filter { it != Picks.mixerRow }.flatMap(::mixer) }) {
+            works = { Engine.s("mixerWorks").bool }, hidden = { (0..2).filter { it != Picks.mixerRow }.flatMap(::mixer) }) {
             mixer(Picks.mixerRow)
         },
         // Its detail and grain, which the grade's tools do not have.

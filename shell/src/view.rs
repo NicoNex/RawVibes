@@ -39,7 +39,7 @@ pub fn constants() -> Value {
         "bandNames": band_names(),
         "bands": band_colours(),
         "hueStrip": hue_strip(),
-        "luma": rawvibes_core::grade::LUMA,
+        "monoFilters": mono_filters(),
         "profiles": profiles,
         "profileNames": Profile::ALL.iter().map(|p| p.name()).collect::<Vec<_>>(),
         "kelvinRange": KELVIN,
@@ -217,6 +217,7 @@ pub fn state(app: &App) -> Value {
         // The photo's: a mask has no black & white.
         "mixerMono": app.grade.params.mixer_mono > 0.5,
         "grey": app.grey(),
+        "mixerWorks": app.mixer_works(),
         "mixerFree": app.grade.params.mixer_free > 0.5,
         "matching": app.ui.matching,
         "matchName": app.ui.match_name,
@@ -615,6 +616,13 @@ fn mix_hint() -> String {
         "Mix: every LUT gets the same input; outputs are averaged in OKLab weighted by intensity \
          (below 100% the rest is the neutral image). Conversions apply to the result.",
     )
+}
+
+fn mono_filters() -> Vec<Value> {
+    let names =
+        [gettext("No filter"), gettext("Yellow"), gettext("Orange"), gettext("Red"), gettext("Green"), gettext("Blue")];
+    let filters = names.into_iter().zip(rawvibes_core::grade::MONO_FILTERS);
+    filters.map(|(name, (swatch, weights))| json!({ "name": name, "swatch": swatch, "weights": weights })).collect()
 }
 
 fn band_names() -> [String; 8] {

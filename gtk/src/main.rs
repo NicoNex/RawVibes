@@ -794,7 +794,7 @@ impl App {
     fn render(&mut self) {
         self.sync_mask_canvas();
         let mut grade = self.graded();
-        grade.params.overlay = if self.skin_show { 2 } else { self.overlay as u32 };
+        grade.params.overlay = if self.skin_show && !self.grey() { 2 } else { self.overlay as u32 };
         if self.show_chart {
             grade.masks.clear(); // they are the photo's
         } else if self.masks_tab {
@@ -1754,16 +1754,35 @@ impl App {
         sb.film.set_selected(Film::index(&self.grade.params) as u32);
         sb.curves.set_all(&curves);
         sb.hue_curves.set_all(&curves);
-        sb.mixer.mono.set_active(p.mixer_mono > 0.5);
-        sb.mixer.show_mono(p.mixer_mono > 0.5);
-        sb.mixer.keep.set_active(p.mixer_free < 0.5);
-        sb.mixer.switches.set_visible(!self.masks_tab);
+        // The photo's: a mask has no black & white.
+        sb.mixer.mono.set_active(self.grade.params.mixer_mono > 0.5);
+        sb.mixer.keep.set_active(self.grade.params.mixer_free < 0.5);
+        sb.mixer.keep_list.set_visible(!self.masks_tab);
+        sb.mixer_secs.mono.set_visible(!self.masks_tab);
+        self.show_mono();
         for (s, i, base) in &sb.mixer.sliders {
             s.adj.set_value(base + mixer_value(&p, *i) as f64);
         }
         self.show_band(self.band);
         SHOWING.set(false);
         self.ui.masks.sync();
+    }
+
+    /// Whether the photo is in black & white now: the tools that only change colour do nothing.
+    fn grey(&self) -> bool {
+        self.grade.params.mixer_mono > 0.5 && !self.off.contains(&Off::Grade(Stage::Mixer))
+    }
+
+    /// The tools as black & white leaves them: with the photo grey, those that only change colour are off.
+    fn show_mono(&self) {
+        let sb = &self.ui.sidebar;
+        let mono = self.grade.params.mixer_mono > 0.5;
+        let grey = self.grey();
+        sb.colour_tools.iter().for_each(|t| t.set_sensitive(!grey));
+        sb.mixer.mono_tools.set_reveal_child(mono);
+        sb.mixer_secs.mix.set_sensitive(!mono);
+        sb.mixer_secs.mix_eye.set_visible(!mono && !self.masks_tab);
+        sb.mixer_secs.mono_eye.set_visible(mono);
     }
 
     /// Each mask's own detail, as the RAW is developed for it.
@@ -2923,6 +2942,9 @@ fn band_css() -> String {
         format!("#{r:02x}{g:02x}{b:02x}")
     };
     let mut css = String::new();
+    for (i, (swatch, _)) in MONO_FILTERS.iter().enumerate() {
+        css += &format!(".filter-{i} {{ background: {swatch}; }}\n");
+    }
     for (i, &h) in BAND_HUES.iter().enumerate() {
         let hue: Vec<String> =
             [-1.0, -0.5, 0.0, 0.5, 1.0].iter().map(|t| hex(0.72, 0.13, h + t * BAND_HUE_RANGE)).collect();
@@ -2943,26 +2965,35 @@ fn band_css() -> String {
     css
 }
 
-/// Channel mixer controls: one page of three sliders per output channel,
-/// and one for black & white, all views of `Params::mixer`.
+/// The classic black & white filters: swatch, and the weights of red, green and blue in percent, or none for the
+/// luminance's own. Each adds up to 100: none brightens a grey.
+const MONO_FILTERS: [(&str, Option<[f64; 3]>); 6] = [
+    ("#8a8a8a", None),
+    ("#f4dc4e", Some([34.0, 66.0, 0.0])),
+    ("#ff9f3b", Some([50.0, 50.0, 0.0])),
+    ("#e5534b", Some([100.0, 0.0, 0.0])),
+    ("#57c46a", Some([0.0, 100.0, 0.0])),
+    ("#5b8def", Some([0.0, 0.0, 100.0])),
+];
+
+/// The channel mixer and black & white, two sections over one part of the grade (`Params::mixer` and `mono_mix`).
 struct MixerUi {
-    rows: adw::ToggleGroup,
-    pages: gtk::Stack,
     /// Output R, G, B rows, then the monochrome filter: (slider, `mixer_value` index, base).
     sliders: Vec<(Slider, usize, f64)>,
     mono: adw::SwitchRow,
+    /// What black & white shows while on.
+    mono_tools: gtk::Revealer,
     keep: adw::SwitchRow,
-    /// The two switches: the photo's, not a mask's.
-    switches: gtk::ListBox,
+    /// The colour mix's "Preserve luminance": the photo's, not a mask's.
+    keep_list: gtk::ListBox,
 }
 
-impl MixerUi {
-    /// The sliders of the black & white mix, or of the channels'.
-    fn show_mono(&self, on: bool) {
-        self.rows.set_sensitive(!on);
-        let page = self.rows.active_name().map(|n| n.to_string()).unwrap_or_else(|| "0".into());
-        self.pages.set_visible_child_name(if on { "mono" } else { &page });
-    }
+/// The two sections, and their eyes: the engine has one for both, so only the one in use shows it.
+struct MixerSections {
+    mix: gtk::Box,
+    mono: gtk::Box,
+    mix_eye: gtk::ToggleButton,
+    mono_eye: gtk::ToggleButton,
 }
 
 /// Reference match: empty state, or the reference with its strength.
@@ -2995,6 +3026,9 @@ struct Sidebar {
     curves: CurveEditor,
     hue_curves: CurveEditor,
     mixer: MixerUi,
+    mixer_secs: MixerSections,
+    /// What only changes colour: off while the photo is grey.
+    colour_tools: Vec<gtk::Box>,
     matching: MatchUi,
     scopes: [gtk::Picture; 3],
     skin: gtk::DrawingArea,
@@ -3301,67 +3335,121 @@ fn curve_panel(editor: &CurveEditor, names: &[(&str, &str)], hint: &str, sender:
     bx
 }
 
-fn build_mixer(sender: &ComponentSender<App>) -> (gtk::Box, MixerUi) {
+/// The contents of the Channel mixer section and of Black & white.
+fn build_mixer(sender: &ComponentSender<App>) -> (gtk::Box, gtk::Box, MixerUi) {
     let names = [gettext("Red"), gettext("Green"), gettext("Blue")];
+    let slider = |col: usize, i: usize, base: f64| {
+        let s = Slider::new(&names[col], -200.0, 200.0, base, 0, Some(&format!("track-ch{col}")));
+        let snd = sender.clone();
+        s.connect(move |v| edit(&snd, Msg::Mixer(i, v - base)));
+        s
+    };
+    let keep_row = || {
+        adw::SwitchRow::builder()
+            .title(gettext("Preserve luminance"))
+            .subtitle(gettext("The mix changes colour, not brightness"))
+            .active(true)
+            .build()
+    };
+
     let rows = toggles(&[("0", names[0].as_str()), ("1", names[1].as_str()), ("2", names[2].as_str())]);
     let pages = gtk::Stack::builder().transition_type(gtk::StackTransitionType::Crossfade).vhomogeneous(false).build();
     let mut sliders = Vec::new();
     // Output rows: 100% of their own channel by default.
     for row in 0..3 {
         let page = vbox(4);
-        for (col, name) in names.iter().enumerate() {
+        for col in 0..3 {
             let base = if row == col { 100.0 } else { 0.0 };
-            let s = Slider::new(name, -200.0, 200.0, base, 0, Some(&format!("track-ch{col}")));
-            let (snd, i) = (sender.clone(), row * 3 + col);
-            s.connect(move |v| edit(&snd, Msg::Mixer(i, v - base)));
+            let s = slider(col, row * 3 + col, base);
             page.append(&s.root);
-            sliders.push((s, i, base));
+            sliders.push((s, row * 3 + col, base));
         }
         pages.add_named(&page, Some(&row.to_string()));
     }
-    // Black & white: luminance weights by default, plus a colour filter.
-    let mono_page = vbox(4);
-    for (col, w) in LUMA.into_iter().enumerate() {
-        let base = (w as f64 * 1000.0).round() / 10.0;
-        let s = Slider::new(&names[col], -200.0, 200.0, base, 0, Some(&format!("track-ch{col}")));
-        let snd = sender.clone();
-        s.connect(move |v| edit(&snd, Msg::Mixer(9 + col, v - base)));
-        mono_page.append(&s.root);
-        sliders.push((s, 9 + col, base));
-    }
-    mono_page.append(&caption(&gettext(
-        "Like a colour filter on black & white film: more red brightens skin and darkens skies.",
-    )));
-    pages.add_named(&mono_page, Some("mono"));
     let p = pages.clone();
     rows.connect_active_name_notify(move |g| {
         if let Some(n) = g.active_name() {
             p.set_visible_child_name(&n);
         }
     });
-
-    let mono = adw::SwitchRow::builder().title(gettext("Black & white")).use_markup(false).build();
-    let keep = adw::SwitchRow::builder()
-        .title(gettext("Preserve luminance"))
-        .subtitle(gettext("The mix changes colour, not brightness"))
-        .active(true)
-        .build();
-    let list = gtk::ListBox::builder().selection_mode(gtk::SelectionMode::None).css_classes(["boxed-list"]).build();
-    list.append(&mono);
-    list.append(&keep);
-    let snd = sender.clone();
-    mono.connect_active_notify(move |m| edit(&snd, Msg::MixerMono(m.is_active())));
+    let keep = keep_row();
     let snd = sender.clone();
     keep.connect_active_notify(move |k| edit(&snd, Msg::MixerFree(!k.is_active())));
-
-    let bx = vbox(8);
-    bx.append(&list);
-    bx.append(&rows);
-    bx.append(&pages);
-    bx.append(&caption(&gettext(
+    let keep_list = meta_ui::list();
+    keep_list.append(&keep);
+    let mix = vbox(8);
+    mix.append(&keep_list);
+    mix.append(&rows);
+    mix.append(&pages);
+    mix.append(&caption(&gettext(
         "Each output channel is a mix of the scene's red, green and blue; 100% of its own channel is no change.",
     )));
-    (bx, MixerUi { rows, pages, sliders, mono, keep, switches: list })
+
+    // Black & white: luminance weights by default, plus a colour filter.
+    let mono = adw::SwitchRow::builder().title(gettext("Black & white")).use_markup(false).build();
+    let snd = sender.clone();
+    mono.connect_active_notify(move |m| edit(&snd, Msg::MixerMono(m.is_active())));
+    let list = meta_ui::list();
+    list.append(&mono);
+    let base = LUMA.map(|w| (w as f64 * 1000.0).round() / 10.0);
+    let weights: [Slider; 3] = std::array::from_fn(|col| slider(col, 9 + col, base[col]));
+    let tools = vbox(8);
+    tools.append(&mono_filters(base, weights.each_ref().map(|s| s.adj.clone())));
+    let page = vbox(4);
+    for (col, s) in weights.into_iter().enumerate() {
+        page.append(&s.root);
+        sliders.push((s, 9 + col, base[col]));
+    }
+    tools.append(&page);
+    // The same switch: it speaks through the other.
+    let mono_keep = keep_row();
+    mono_keep.bind_property("active", &keep, "active").bidirectional().build();
+    let keep_mono = meta_ui::list();
+    keep_mono.append(&mono_keep);
+    tools.append(&keep_mono);
+    tools.append(&caption(&gettext(
+        "Like a colour filter on black & white film: more red brightens skin and darkens skies.",
+    )));
+    tools.append(&caption(&gettext(
+        "The tools that only change colours are off. To tone the photo, use the colour wheels or the red, green and blue curves.",
+    )));
+    let mono_tools =
+        gtk::Revealer::builder().child(&tools).transition_type(gtk::RevealerTransitionType::SlideDown).build();
+    // The gap folds with them.
+    tools.set_margin_top(8);
+    let bw = vbox(0);
+    bw.append(&list);
+    bw.append(&mono_tools);
+    (mix, bw, MixerUi { sliders, mono, mono_tools, keep, keep_list })
+}
+
+/// The filters to pick, the one whose weights `adjs` have ringed: none once a slider has moved away from them.
+fn mono_filters(base: [f64; 3], adjs: [gtk::Adjustment; 3]) -> gtk::Box {
+    let names =
+        [gettext("No filter"), gettext("Yellow"), gettext("Orange"), gettext("Red"), gettext("Green"), gettext("Blue")];
+    let dots = gtk::Box::builder().spacing(6).halign(gtk::Align::Center).build();
+    let mut buttons: Vec<gtk::ToggleButton> = Vec::new();
+    for (i, (name, (_, weights))) in names.iter().zip(MONO_FILTERS).enumerate() {
+        let weights = weights.unwrap_or(base);
+        let b = gtk::ToggleButton::builder()
+            .tooltip_text(name.as_str())
+            .css_classes(["band", &format!("filter-{i}")])
+            .active(i == 0)
+            .build();
+        b.update_property(&[gtk::accessible::Property::Label(name)]);
+        b.set_group(buttons.first());
+        let to = adjs.clone();
+        b.connect_clicked(move |_| to.iter().zip(weights).for_each(|(a, w)| a.set_value(w)));
+        for adj in &adjs {
+            let (b, all) = (b.clone(), adjs.clone());
+            adj.connect_value_changed(move |_| {
+                b.set_active(all.iter().zip(weights).all(|(a, w)| (a.value() - w).abs() < 0.05))
+            });
+        }
+        dots.append(&b);
+        buttons.push(b);
+    }
+    dots
 }
 
 fn build_match(sender: &ComponentSender<App>) -> MatchUi {
@@ -3614,8 +3702,17 @@ fn build_sidebar(
     add(&tone, &gettext("Blacks"), -100.0, 100.0, 0, None, |p| &mut p.blacks);
     let tone_sec = eye_section(&gettext("Tone"), &tone, true, &[], sender, Off::Grade(Stage::Tone));
 
-    let (mixer_box, mixer) = build_mixer(sender);
-    let mixer_sec = eye_section(&gettext("Channel mixer"), &mixer_box, false, &[], sender, Off::Grade(Stage::Mixer));
+    let (mix_box, mono_box, mixer) = build_mixer(sender);
+    let mixer_eye = Off::Grade(Stage::Mixer);
+    let mix = eye_section(&gettext("Channel mixer"), &mix_box, false, &[], sender, mixer_eye);
+    let mono = eye_section(&gettext("Black & white"), &mono_box, true, &[], sender, mixer_eye);
+    let [mix_eye, mono_eye] = EYES.with(|e| {
+        let mut eyes =
+            e.borrow().iter().filter(|(p, _)| *p == mixer_eye).map(|(_, eye)| eye.clone()).collect::<Vec<_>>();
+        eyes.split_off(eyes.len() - 2).try_into().expect("two sections, two eyes")
+    });
+    mono_eye.bind_property("active", &mix_eye, "active").bidirectional().build();
+    let mixer_secs = MixerSections { mix, mono, mix_eye, mono_eye };
 
     let color = vbox(4);
     add(&color, &gettext("Saturation"), -100.0, 100.0, 0, None, |p| &mut p.saturation);
@@ -3626,8 +3723,10 @@ fn build_sidebar(
     let color_sec = eye_section(&gettext("Colour"), &color, true, &[], sender, Off::Grade(Stage::Color));
 
     let film = vbox(4);
-    add(&film, &gettext("Subtractive saturation"), -100.0, 100.0, 0, Some("track-film-sat"), |p| &mut p.film_sat);
-    add(&film, &gettext("Colour density"), 0.0, 100.0, 0, Some("track-film-density"), |p| &mut p.film_density);
+    let dyes = vbox(4);
+    add(&dyes, &gettext("Subtractive saturation"), -100.0, 100.0, 0, Some("track-film-sat"), |p| &mut p.film_sat);
+    add(&dyes, &gettext("Colour density"), 0.0, 100.0, 0, Some("track-film-density"), |p| &mut p.film_density);
+    film.append(&dyes);
     film.append(&caption(&gettext(
         "Film makes colour by adding dye, so richer colours are also deeper. Subtractive saturation saturates the way dye does; density deepens saturated colours. Greys are untouched.",
     )));
@@ -3841,15 +3940,16 @@ fn build_sidebar(
     let tools = vbox(12);
     tools.append(&warmth_sec);
     let phases = [
-        (gettext("Primaries"), vec![&tone_sec, &curves_sec, &wheels_sec, &color_sec]),
+        (gettext("Primaries"), vec![&tone_sec, &curves_sec, &wheels_sec, &mixer_secs.mono, &color_sec]),
         (gettext("Secondaries"), vec![&selective_sec, &hue_sec, &skin_sec]),
-        (gettext("Finishing"), vec![&film_sec, &mixer_sec]),
+        (gettext("Finishing"), vec![&film_sec, &mixer_secs.mix]),
     ];
     for (phase, sections) in phases {
         tools.append(&phase_label(&phase));
         sections.into_iter().for_each(|s| tools.append(s));
     }
     grade.append(&tools);
+    let colour_tools = vec![color_sec, selective_sec, hue_sec, skin_sec, dyes];
 
     let vig = vbox(4);
     add(&vig, &gettext("Amount"), -100.0, 100.0, 0, None, |p| &mut p.vignette);
@@ -3947,6 +4047,8 @@ fn build_sidebar(
         curves,
         hue_curves,
         mixer,
+        mixer_secs,
+        colour_tools,
         matching,
         scopes: scope_pics,
         skin,
@@ -5574,8 +5676,13 @@ impl SimpleComponent for App {
             Msg::RestoreGrade(_, grade) => self.apply_grade(*grade),
             Msg::MixerMono(on) => {
                 self.grade.params.mixer_mono = if on { 1.0 } else { 0.0 };
+                // With the mixer's eye left off, the photo would stay in colour.
+                if on {
+                    self.off.retain(|&p| p != Off::Grade(Stage::Mixer));
+                    self.ui.sidebar.mixer_secs.mono_eye.set_active(false);
+                }
+                self.show_mono();
                 self.render();
-                self.ui.sidebar.mixer.show_mono(on);
             }
             Msg::MixerFree(free) => {
                 self.grade.params.mixer_free = if free { 1.0 } else { 0.0 };
@@ -6044,7 +6151,12 @@ impl SimpleComponent for App {
                     self.off.sort();
                 }
                 match part {
-                    Off::Grade(_) => self.render(),
+                    Off::Grade(stage) => {
+                        if stage == Stage::Mixer {
+                            self.show_mono();
+                        }
+                        self.render()
+                    }
                     Off::Looks => self.layers_changed(Layers::Look, false, &sender),
                     Off::Develop(_) if self.camera().is_some() => self.develop_changed(&sender),
                     Off::Develop(_) => {}

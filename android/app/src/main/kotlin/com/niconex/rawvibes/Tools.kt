@@ -10,6 +10,7 @@ import androidx.compose.material.icons.outlined.Colorize
 import androidx.compose.material.icons.outlined.Contrast
 import androidx.compose.material.icons.outlined.Crop
 import androidx.compose.material.icons.outlined.Face
+import androidx.compose.material.icons.outlined.FilterBAndW
 import androidx.compose.material.icons.outlined.FilterVintage
 import androidx.compose.material.icons.outlined.Grain
 import androidx.compose.material.icons.outlined.Layers
@@ -46,6 +47,8 @@ class Param(
     val decimals: Int = 0,
     val unit: String = "",
     val neutral: () -> Double? = { null },
+    /** Whether it answers now: what acts only on colour does not while the photo is grey. */
+    val enabled: () -> Boolean = { true },
     val value: () -> Double?,
     val send: (Double) -> Unit,
 ) {
@@ -64,8 +67,8 @@ class Param(
 }
 
 /** A grade parameter (`set`, `params.<key>`). */
-private fun p(label: String, key: String, min: Double = -100.0, max: Double = 100.0, decimals: Int = 0, unit: String = "") =
-    Param("params.$key", tr(label), min, max, decimals, unit, value = { Engine.s("params")[key].double }) { Engine.cmd("set", "key" to key, "v" to it) }
+private fun p(label: String, key: String, min: Double = -100.0, max: Double = 100.0, decimals: Int = 0, unit: String = "", enabled: () -> Boolean = { true }) =
+    Param("params.$key", tr(label), min, max, decimals, unit, enabled = enabled, value = { Engine.s("params")[key].double }) { Engine.cmd("set", "key" to key, "v" to it) }
 
 /** A development detail (`detail`, `develop.detail.<key>`), resting at its default. */
 private fun d(label: String, key: String, min: Double = -100.0, max: Double = 100.0, decimals: Int = 0) = Param(
@@ -98,6 +101,22 @@ enum class Phase(val label: String, val section: Section) {
     Mask("Detail", Section.Masks),
 }
 
+/** Whether the photo has colours to change: not while it is in black & white and that is not turned off by its eye. */
+private val coloured = { !Engine.s("grey").bool }
+
+/** A classic black & white filter: the weights of red, green and blue in percent, or null for each one's resting weight. */
+class MonoFilter(val name: String, val swatch: Long, private val weights: List<Double>?) {
+    fun weight(i: Int, p: Param): Double = weights?.get(i) ?: p.rest()
+    fun isSet(mix: List<Param>): Boolean = mix.withIndex().all { (i, p) -> abs(p.current() - weight(i, p)) < 0.05 }
+}
+
+/** Each adds up to 100: none brightens a grey. */
+val monoFilters = listOf(
+    MonoFilter("No filter", 0xFF8A8A8A, null), MonoFilter("Yellow", 0xFFF4DC4E, listOf(34.0, 66.0, 0.0)),
+    MonoFilter("Orange", 0xFFFF9F3B, listOf(50.0, 50.0, 0.0)), MonoFilter("Red", 0xFFE5534B, listOf(100.0, 0.0, 0.0)),
+    MonoFilter("Green", 0xFF57C46A, listOf(0.0, 100.0, 0.0)), MonoFilter("Blue", 0xFF5B8DEF, listOf(0.0, 0.0, 100.0)),
+)
+
 /** The four colour wheels, in the grade's order. */
 val wheelNames = listOf("Shadows", "Midtones", "Highlights", "Global")
 
@@ -118,6 +137,10 @@ class Tool(
     val changes: () -> Boolean = { false },
     /** What it moves that `params` does not show now: the wheels' colours, the other bands, the mixer's other rows. */
     val hidden: () -> List<Param> = { emptyList() },
+    /** Whether the edit has a use for it now: none for the colour tools while the photo is grey. */
+    val works: () -> Boolean = { true },
+    /** Whether it has its eye now: black & white shares the channel mixer's, and has it while on. */
+    val eyed: () -> Boolean = { true },
     val params: () -> List<Param>,
 ) {
     /** Everything a reset puts back. */
@@ -225,10 +248,14 @@ fun tools(): List<Tool> {
                 Param("wheels.$i", tr(name), value = { Engine.s("wheels")[i]["luma"].double }) { Engine.cmd("wheelLuma", "i" to i, "v" to it) }
             }
         },
-        Tool("color", tr("Colour"), Icons.Outlined.Palette, Phase.Colour, "g:Color") {
+        // Before the mixer, which it replaces while on.
+        Tool("mono", tr("Black & white"), Icons.Outlined.FilterBAndW, Phase.Colour, "g:Mixer", stacked = true, changes = mono, eyed = mono) {
+            if (mono()) mixer(3) else emptyList()
+        },
+        Tool("color", tr("Colour"), Icons.Outlined.Palette, Phase.Colour, "g:Color", works = coloured) {
             listOf(p("Saturation", "saturation"), p("Vibrance", "vibrance"), p("Hue", "hue", -180.0, 180.0), p("Shadow saturation", "sat_shadows"), p("Highlight saturation", "sat_highlights"))
         },
-        Tool("selective", tr("Selective colour"), Icons.Outlined.Colorize, Phase.Colour, "g:Selective", hidden = {
+        Tool("selective", tr("Selective colour"), Icons.Outlined.Colorize, Phase.Colour, "g:Selective", works = coloured, hidden = {
             // The editor moves the band picked: each is picked for its turn, then the one shown again.
             val shown = Engine.s("band").int ?: 0
             (0..7).filter { it != shown }.flatMap { b ->
@@ -243,16 +270,16 @@ fun tools(): List<Tool> {
         }) {
             listOf(hue("Hue", 0), hue("Saturation", 1), hue("Luminance", 2))
         },
-        Tool("huecurves", tr("Hue curves"), Icons.Outlined.Waves, Phase.Colour, "g:HueCurves", changes = { curved(4..6) }) { emptyList() },
-        Tool("skin", tr("Skin protection"), Icons.Outlined.Face, Phase.Colour, "g:Skin") {
+        Tool("huecurves", tr("Hue curves"), Icons.Outlined.Waves, Phase.Colour, "g:HueCurves", changes = { curved(4..6) }, works = coloured) { emptyList() },
+        Tool("skin", tr("Skin protection"), Icons.Outlined.Face, Phase.Colour, "g:Skin", works = coloured) {
             listOf(p("Protection", "skin", 0.0), p("Evenness", "skin_even", 0.0), p("Skin hue", "skin_hue"), p("Hue range", "skin_range"))
         },
         Tool("film", tr("Film colour"), Icons.Outlined.FilterVintage, Phase.Colour, "g:Film") {
-            listOf(p("Subtractive saturation", "film_sat"), p("Colour density", "film_density", 0.0), p("Soft light", "soft_light", 0.0))
+            listOf(p("Subtractive saturation", "film_sat", enabled = coloured), p("Colour density", "film_density", 0.0, enabled = coloured), p("Soft light", "soft_light", 0.0))
         },
         Tool("mixer", tr("Channel mixer"), Icons.Outlined.Tune, Phase.Colour, "g:Mixer", stacked = true,
-            hidden = { if (mono()) emptyList() else (0..2).filter { it != Picks.mixerRow }.flatMap(::mixer) }) {
-            mixer(if (mono()) 3 else Picks.mixerRow)
+            works = { !mono() }, hidden = { (0..2).filter { it != Picks.mixerRow }.flatMap(::mixer) }) {
+            mixer(Picks.mixerRow)
         },
         // Its detail and grain, which the grade's tools do not have.
         Tool("maskdetail", tr("Presence and noise"), Icons.Outlined.Grain, Phase.Mask, "") { maskDetailParams() },

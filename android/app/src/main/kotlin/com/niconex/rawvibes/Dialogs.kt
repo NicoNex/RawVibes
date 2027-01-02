@@ -218,9 +218,9 @@ fun ExportSheet() {
             names.getOrNull(fi)?.substringAfter(" · ", "")?.takeIf { it.isNotEmpty() }?.let { Hint(it) }
             if (fmt["lossy"].bool) {
                 Spacer(Modifier.height(12.dp))
-                ParamSlider(Param("quality", tr("Quality"), 1.0, 100.0, neutral = { 90.0 }, value = { Engine.s("export")["quality"].double }) {
+                ParamSlider(Param("quality", tr("Quality"), 1.0, 100.0, neutral = { 90.0 }, enabled = { !Engine.s("export")["busy"].bool }, value = { Engine.s("export")["quality"].double }) {
                     settings(Engine.s("export")["format"].key, it.toInt())
-                }, enabled = !busy)
+                })
             }
             Spacer(Modifier.height(8.dp))
             Fact(tr("Size"), e["size"].string ?: "")

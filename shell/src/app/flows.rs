@@ -87,10 +87,20 @@ impl App {
         self.schedule_save();
     }
 
+    /// Whether the photo is in black & white now: the tools that only change colour do nothing.
+    pub fn grey(&self) -> bool {
+        self.grade.params.mixer_mono > 0.5 && !self.off.contains(&Off::Grade(Stage::Mixer))
+    }
+
+    /// Whether the photo shows the skin found: not while grey, when its switch is out of reach.
+    pub fn skin_shown(&self) -> bool {
+        self.ui.skin_show && !self.grey()
+    }
+
     /// The grade the canvas shows, its vignette placed for the zoomed view (or, `whole`, the whole photo).
     pub(super) fn canvas_grade(&self, whole: bool) -> Grade {
         let mut grade = self.graded();
-        grade.params.overlay = if self.ui.skin_show { 2 } else { self.overlay as u32 };
+        grade.params.overlay = if self.skin_shown() { 2 } else { self.overlay as u32 };
         if self.show_chart {
             grade.masks.clear(); // they are the photo's
         } else if self.in_masks() {

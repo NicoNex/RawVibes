@@ -2663,6 +2663,21 @@ mod tests {
         app.ui.picker = true;
         app.update(Msg::Off(Off::Develop(rawvibes_core::develop::DevPart::WhiteBalance), true));
         assert!(!app.ui.picker);
+        // A mask has no black & white of its own: on its tab too, the state says what the photo's is.
+        let part =
+            serde_json::json!({ "shape": { "Linear": { "from": [0.5, 0.0], "to": [0.5, 1.0] } }, "opacity": 100.0 });
+        let mask = serde_json::json!({ "on": true, "amount": 100.0, "parts": [part] });
+        app.grade.masks.push(serde_json::from_value(mask).unwrap());
+        (app.editor.mask, app.ui.tab) = (Some(0), "masks".into());
+        app.update(Msg::MixerFree(true));
+        app.update(Msg::SkinShow(true));
+        let s = crate::view::state(&app);
+        assert!(["mixerMono", "grey", "mixerFree"].iter().all(|k| s[k] == true));
+        // Nor is the skin shown on a grey photo.
+        assert!(s["skinShow"] == false);
+        app.update(Msg::Off(mixer, true));
+        let s = crate::view::state(&app);
+        assert!(s["mixerMono"] == true && s["grey"] == false && s["skinShow"] == true);
     }
 
     /// A look whose LUT cannot be read stays in the sidecar through an edit, undo and paste; a reset clears it.

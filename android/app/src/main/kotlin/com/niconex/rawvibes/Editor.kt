@@ -154,6 +154,10 @@ fun EditorScreen(scale: Float, openSettings: () -> Unit) {
         active = t?.id
     }
 
+    // Undo or a paste can turn the photo grey under a tool that only changes colours.
+    val idle = tool != null && !tool.works()
+    LaunchedEffect(idle) { if (idle) open(null) }
+
     BackHandler {
         when {
             tool != null -> open(null)
@@ -185,7 +189,11 @@ fun EditorScreen(scale: Float, openSettings: () -> Unit) {
             } else {
                 var index by remember(active) { mutableIntStateOf(0) }
                 val params = rememberParams(tool?.params)
-                val adjuster = tool?.let { Adjuster(params, index.coerceIn(0, maxOf(0, params.lastIndex))) { index = it } }
+                // Of the sliders that answer now: the finger moves one of them, the one picked or else the first.
+                val live = params.filter { it.enabled() }
+                val picked = params.getOrNull(index)?.takeIf { it.enabled() } ?: live.firstOrNull()
+                val at = maxOf(0, params.indexOf(picked))
+                val adjuster = tool?.let { Adjuster(live, maxOf(0, live.indexOf(picked))) { i -> index = params.indexOf(live[i]) } }
                 // Without a tool, the finger draws the masks on the Masks tab; with one it moves the tool's slider.
                 PhotoCanvas(scale, adjuster, Modifier.weight(1f).fillMaxWidth(), masking = section == Section.Masks && tool == null)
                 AnimatedContent(
@@ -196,7 +204,7 @@ fun EditorScreen(scale: Float, openSettings: () -> Unit) {
                     contentKey = { it?.id },
                     label = "tools",
                 ) { t ->
-                    if (t == null) SectionTray(all, section, trays, most, adjust, { adjust = it }, ::open) else ToolPanel(t, index, most, { index = it }) { open(null) }
+                    if (t == null) SectionTray(all, section, trays, most, adjust, { adjust = it }, ::open) else ToolPanel(t, at, most, { index = it }) { open(null) }
                 }
             }
         }
@@ -384,8 +392,8 @@ var navigationOnLight by mutableStateOf<Boolean?>(null)
 /** Back to the photos. */
 private fun leave() = Engine.cmd("libraryShow")
 
-/** Whether the tool works on the photo open: development tools need a RAW. */
-private fun Tool.usable(): Boolean = Engine.s("hasPhoto").bool && (!raw || Engine.s("raw").bool) && !(id == "crop" && Engine.s("chart").bool)
+/** Whether the tool works on the photo open: development tools need a RAW, colour tools a photo in colour. */
+private fun Tool.usable(): Boolean = Engine.s("hasPhoto").bool && works() && (!raw || Engine.s("raw").bool) && !(id == "crop" && Engine.s("chart").bool)
 
 /** The photo open is not a RAW (known only once it is loaded). */
 private fun developed(): Boolean = Engine.s("canvas").string == "image" && Engine.s("hasPhoto").bool && !Engine.s("raw").bool
@@ -396,7 +404,7 @@ private val maskTools = setOf("warmth", "tone", "curves", "wheels", "color", "se
 /** Whether tab `s` offers the tool: the Masks tab the grade's that act on a mask too, and none a photo cannot use. */
 private fun Tool.on(s: Section): Boolean = (phase.section == s || (s == Section.Masks && id in maskTools)) && !(raw && developed())
 
-private fun Tool.off(): Boolean = eye in Engine.s("off").strings
+private fun Tool.off(): Boolean = eyed() && eye in Engine.s("off").strings
 
 /** The tools in a row under the thumb, in their phases' order, each phase named over its first. */
 @Composable
@@ -475,14 +483,15 @@ private fun ToolTile(t: Tool, open: (Tool) -> Unit) {
 /** The eye that switches a tool's section off and on, as on the desktop. */
 @Composable
 private fun EyeButton(t: Tool) {
-    if (t.eye.isEmpty()) return
+    if (t.eye.isEmpty() || !t.eyed()) return
     val off = t.off()
     IconToggleButton(!off, feltSwitch { Engine.cmd("off", "key" to t.eye, "off" to !it) }) {
         Icon(if (off) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility, if (off) tr("Enable section") else tr("Disable section"))
     }
 }
 
-private fun resetTool(params: List<Param>) = params.filter(Param::moved).forEach { it.send(it.rest()) }
+/** Those a reset puts back: one that does not answer now keeps its value. */
+private fun List<Param>.resettable() = filter { it.moved() && it.enabled() }
 
 /** A tool open on a phone: its name and actions, what it offers over its sliders, the sliders as chips, one slider large. */
 @Composable
@@ -501,13 +510,14 @@ private fun ToolPanel(t: Tool, index: Int, most: Dp, select: (Int) -> Unit, done
                 // One slider has its own; this is for all of them together.
                 if (params.size > 1) {
                     val all = rememberParams(t.all)
-                    val moved by remember(all) { derivedStateOf { all.any(Param::moved) } }
-                    IconButton(felt(HapticFeedbackType.Reject) { resetTool(all) }, enabled = moved) { Icon(Icons.Outlined.RestartAlt, tr("Reset all")) }
+                    val moved by remember(all) { derivedStateOf { all.resettable().isNotEmpty() } }
+                    IconButton(felt(HapticFeedbackType.Reject) { all.resettable().forEach { it.send(it.rest()) } }, enabled = moved) { Icon(Icons.Outlined.RestartAlt, tr("Reset all")) }
                 }
                 FilledIconButton(felt(HapticFeedbackType.Confirm, done), shapes = IconButtonDefaults.shapes()) { Icon(Icons.Outlined.Check, tr("Done")) }
             }
             ToolExtras(t, index)
             if (t.stacked) params.forEach { ParamSlider(it) } else ParamPicker(params, index, select)
+            ToolNotes(t)
             if (t.id != "crop") when {
                 params.size > 1 -> Hint(tr("Or drag across the photo; up or down picks another slider."))
                 params.size == 1 -> Hint(tr("Or drag across the photo."))
@@ -551,19 +561,20 @@ private fun SidePanel(all: List<Tool>, section: Section, modifier: Modifier) {
 private fun ToolCard(t: Tool) {
     var open by rememberSaveable(t.id) { mutableStateOf(t.phase != Phase.Effects) }
     val usable = t.usable()
+    val shown = open && usable
     Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh, shape = RoundedCornerShape(20.dp), modifier = Modifier.alpha(if (usable) 1f else 0.5f)) {
         Column(Modifier.animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec())) {
             Row(
-                Modifier.fillMaxWidth().clickable(role = Role.Button) { open = !open }.padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                Modifier.fillMaxWidth().clickable(usable, role = Role.Button) { open = !open }.padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(t.icon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
                 Spacer(Modifier.width(12.dp))
                 Text(t.name, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
                 if (usable) EyeButton(t)
-                Icon(if (open) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, null, Modifier.padding(12.dp))
+                Icon(if (shown) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, null, Modifier.padding(12.dp))
             }
-            if (open && usable) {
+            if (shown) {
                 Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp)) {
                     if (t.id == "crop") {
                         val editing = Engine.s("crop")["editing"].bool
@@ -571,6 +582,7 @@ private fun ToolCard(t: Tool) {
                     }
                     ToolExtras(t)
                     rememberParams(t.params).forEach { ParamSlider(it) }
+                    ToolNotes(t)
                 }
             }
         }

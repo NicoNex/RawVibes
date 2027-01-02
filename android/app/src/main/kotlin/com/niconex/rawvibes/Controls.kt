@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
@@ -64,6 +65,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.material3.Surface
@@ -84,7 +86,7 @@ import kotlin.math.pow
 /** `v` as the slider shows it: its decimals and unit, a sign on a range across zero. */
 fun Param.text(v: Double): String {
     val n = String.format(Locale.getDefault(), "%.${decimals}f", v)
-    return (if (bipolar() && v > 0) "+$n" else n) + unit
+    return (if (bipolar() && steps(v) > 0) "+$n" else n) + unit
 }
 
 /** `v` on the parameter's steps and inside its range. */
@@ -96,16 +98,17 @@ fun Param.snap(v: Double): Double = steps(v.coerceIn(min, max)) / 10.0.pow(decim
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun ParamSlider(param: Param, modifier: Modifier = Modifier, enabled: Boolean = true, header: Boolean = true) {
+fun ParamSlider(param: Param, modifier: Modifier = Modifier, header: Boolean = true) {
     // Derived: a tick of another slider in the same state slot does not redraw this one.
     val value by remember(param) { derivedStateOf { param.current() } }
     val moved by remember(param) { derivedStateOf { param.moved() } }
     var dragging by remember(param) { mutableStateOf<Double?>(null) }
     val shown = dragging ?: value
     val haptics = LocalHapticFeedback.current
+    val enabled = param.enabled()
     Column(modifier) {
         // Without its header where chips above name the slider and show its value.
-        if (header) Row(verticalAlignment = Alignment.CenterVertically) {
+        if (header) Row(Modifier.alpha(if (enabled) 1f else 0.38f), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 param.label,
                 style = MaterialTheme.typography.labelLarge,
@@ -253,13 +256,43 @@ fun ToolExtras(tool: Tool, index: Int? = null) {
             }
             Hint(tr("Drag towards a colour to tint that range; double tap to reset."))
         }
+        "mono" -> {
+            SwitchRow(tr("Black & white"), Engine.s("mixerMono").bool) { Engine.cmd("mixerMono", "on" to it) }
+            val mix = rememberParams(tool.params)
+            if (mix.isNotEmpty()) MonoFilters(mix)
+        }
         "mixer" -> {
-            val mono = Engine.s("mixerMono").bool
-            SwitchRow(tr("Black & white"), mono) { Engine.cmd("mixerMono", "on" to it) }
-            SwitchRow(tr("Preserve luminance"), !Engine.s("mixerFree").bool) { Engine.cmd("mixerFree", "on" to !it) }
-            if (!mono) ChoiceRow(listOf(tr("Red"), tr("Green"), tr("Blue")), Picks.mixerRow) { Picks.mixerRow = it }
+            // The photo's: a mask has only its own mix.
+            if (Section.current() != Section.Masks) PreserveLuminance()
+            ChoiceRow(listOf(tr("Red"), tr("Green"), tr("Blue")), Picks.mixerRow) { Picks.mixerRow = it }
         }
         "grain" -> ChoiceRow(c["films"].strings, Engine.s("film").int ?: 0) { Engine.cmd("film", "i" to it) }
+    }
+}
+
+/** What a tool shows under its sliders. */
+@Composable
+fun ToolNotes(tool: Tool) {
+    if (tool.id == "mono" && Engine.s("mixerMono").bool) {
+        PreserveLuminance()
+        Hint(tr("Like a colour filter on black & white film: more red brightens skin and darkens skies."))
+        Hint(tr("The tools that only change colours are off. To tone the photo, use the colour wheels or the red, green and blue curves."))
+    }
+}
+
+/** One switch of the engine's, for the colour mix and for black & white. */
+@Composable
+private fun PreserveLuminance() =
+    SwitchRow(tr("Preserve luminance"), !Engine.s("mixerFree").bool) { Engine.cmd("mixerFree", "on" to !it) }
+
+/** The classic filters, the one whose weights `mix` has ringed: none once a slider has moved away from them. */
+@Composable
+private fun MonoFilters(mix: List<Param>) {
+    val set by remember(mix) { derivedStateOf { monoFilters.firstOrNull { it.isSet(mix) } } }
+    Row(Modifier.fillMaxWidth()) {
+        for (f in monoFilters) {
+            Swatch(Color(f.swatch), tr(f.name), f == set, Modifier.weight(1f)) { mix.forEachIndexed { i, p -> p.send(f.weight(i, p)) } }
+        }
     }
 }
 
@@ -386,11 +419,13 @@ fun rememberParams(params: (() -> List<Param>)?): List<Param> {
 @Composable
 fun ParamPicker(params: List<Param>, index: Int, select: (Int) -> Unit) {
     val at = index.coerceIn(0, maxOf(0, params.lastIndex))
-    if (params.size > 1) LazyRow(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    // Starts at the one picked: while the photo is grey, the film's is the last.
+    if (params.size > 1) LazyRow(Modifier.padding(top = 4.dp), rememberLazyListState(at), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         itemsIndexed(params) { i, p ->
             FilterChip(
                 selected = i == at,
                 onClick = felt(HapticFeedbackType.SegmentTick) { select(i) },
+                enabled = p.enabled(),
                 // Derived: a tick of the slider redraws the one chip.
                 label = {
                     val text by remember(p) { derivedStateOf { "${p.label}  ${p.text(p.current())}" } }

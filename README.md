@@ -111,11 +111,19 @@ RAW development, curves, colour wheels and masks under your thumb.
 
 ### macOS: SwiftUI
 
-<img src="docs/screenshots/macos-swiftui-soon.svg" alt="RawVibes for macOS in SwiftUI: the app is available, its screenshot is coming soon" width="100%">
+A native Mac app in Liquid Glass, with the menu bar, the trackpad's gestures and its haptics.
+
+<img src="docs/screenshots/macos-swiftui.jpg" alt="RawVibes for macOS in SwiftUI: grading a Lumix S9 RAW of an Icelandic glacier lagoon, with the tools in a floating glass panel and the filmstrip below" width="100%">
 
 ### iPad: SwiftUI
 
-<img src="docs/screenshots/ipad-swiftui-soon.svg" alt="RawVibes for iPad in SwiftUI: the app builds from source, its screenshot is coming soon" width="100%">
+The same app, for fingers and Pencil. Photos and LUTs are exported to the Files app, where the editor then takes you; a photo
+can go to Photos too, and a LUT to a camera's memory card.
+
+<p align="center">
+<img src="docs/screenshots/ipad-grade.jpg" alt="RawVibes on an iPad grading a RAW photo from Iceland: histogram, warmth and tone in a floating panel" width="49%">
+<img src="docs/screenshots/ipad-luts.jpg" alt="RawVibes on an iPad browsing a folder of .cube LUTs, each shown on the photo being edited" width="49%">
+</p>
 
 ---
 
